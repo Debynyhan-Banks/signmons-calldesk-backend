@@ -26,7 +26,7 @@
     "evidence/APP-013/p08-key-correction-20261110/binding.py": "02c8ba41a789fc92090dcf04130360dd7a35ca77a407117e7852ae3a47209cbb",
     "evidence/APP-013/p08-key-correction-20261110/candidate.json": "d384d310122470abe16b4dd034b91e8faa47e5f5db89b2d512534784f474e112",
     "evidence/APP-013/p08-key-correction-20261110/key_check.mjs": "cbe1d93ff750a0f1bc98ad517731cc597861a5440a67fdd96db7c98442fab021",
-    "evidence/APP-013/p08-key-correction-20261110/source-manifest.json": "976a676eea6b59d4e3ad203554949b170805de1a9f06f8be482b145b9bc16fd2",
+    "evidence/APP-013/p08-key-correction-20261110/source-manifest.json": "e7f1829c1e5c6a0b0322038cc86a81baeb06ebfc30a6d098662a24a636b2bc90",
     "evidence/APP-013/p08-key-correction-20261110/test_key_check.mjs": "56b1013c6c7b0c7e64182576495cc758a3955afdb69ac9f21080a8c8ab0f0fcc",
     "evidence/APP-013/p08-live-binder-local-20261029/source/coordinator.py": "829b0ea7d693862c78a4febd774229ba7c101fba059462476101059bdd86b8ab",
     "evidence/APP-013/p08-local-preparation-20261022/operator-bridge.mjs": "080f8a2a4493598d0c15ad5212b55b52604809a76119a7803a2e80016bcde851",

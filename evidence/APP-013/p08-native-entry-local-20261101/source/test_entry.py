@@ -2113,6 +2113,15 @@ class JournalContractIntegrationTests(unittest.TestCase):
         fixture = self.fixture(scenario)
         if auth_only:
             fixture.e['purpose']='NATIVE_AUTH_QUALIFICATION_ONLY'
+            # Match the existing AQ1 recovery fixture's admission margin.
+            # The inherited 1800-second cutoff equals the full AQ1 reserve.
+            for field in ('cutoff','workEnd','cleanupEnd','purgeEnd'):
+                stamp=entry.restore.timestamp(fixture.e['plan']['window'][field])+120
+                fixture.e['plan']['window'][field]=datetime.datetime.fromtimestamp(stamp,datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            stamp=entry.restore.timestamp(fixture.e['payment']['workEnd'])+120
+            fixture.e['payment']['workEnd']=datetime.datetime.fromtimestamp(stamp,datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            fixture.e['qualification']['qualifiedUntil']=fixture.e['plan']['window']['cleanupEnd']
+            fixture.e['qualification']['scopeSha256']=a.digest({k:fixture.e[k] for k in ('plan','target','database','resources','limits','payment')})
             fixture.seal()
         before_merge = []
         original = fixture.factory
