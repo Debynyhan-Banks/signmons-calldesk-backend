@@ -16,5 +16,5 @@
   "reuse/operator-bridge.mjs": "ab76b595592ea1e5a3c73ebe7ce0320faf2e388db40d4354216d9892a8120e71",
   "reuse/operator-bridge.test.mjs": "aa79fc01fcfe42f0c8629e0c54b1edf0f4c6d1b025309effdbb3b8aaafbf7b66",
   "reuse/launch-authority.mjs": "d1b531faf377f5bdca2f665f853870f5f241a0ba5f5501bd7bf854aab319452b",
-  "reuse/backend-lock.json": "5322d485db54dd743082203ed471d5c03a564ce3450a68af95cdf4f2da4b1d05"
+  "reuse/backend-lock.json": "28f5e9ecb42c864a671c20cbc4217da1b5b3ef022441dc5ded06d8b0e7100880"
 }
