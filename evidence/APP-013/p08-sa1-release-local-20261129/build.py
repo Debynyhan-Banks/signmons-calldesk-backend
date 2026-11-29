@@ -67,6 +67,8 @@ class Build(Operation):
     def preflight(self):
         need(self.call('owner')==[{'account':c.OWNER,'status':'ACTIVE'}],'BUILD_OWNER')
         need(self.call('owner_token')=={'ready':True},'OWNER_TOKEN')
+        coverage=self.call('cache')
+        need(type(coverage) is dict and set(coverage)=={'horizonVerified'} and coverage['horizonVerified'] is True,'OWNER_CREDENTIAL_HORIZON')
         identity=self.call('identity')
         need(identity=={'email':IDENTITY,'disabled':False} and identity['disabled'] is False,'BUILD_IDENTITY_STATE')
         bucket=self.call('bucket');repo=self.call('repository')
@@ -246,7 +248,9 @@ class Build(Operation):
                  (self.j['requestSha256'] is None or matches(DIGEST,self.j['requestSha256'])) and
                  set(self.j['uncertain'])<=set(self.j['intents']),'BUILD_JOURNAL_SCOPE')
             need(self.call('owner',cleanup=True)==[{'account':c.OWNER,'status':'ACTIVE'}],'BUILD_OWNER')
-            self.call('owner_token',cleanup=True)
+            need(self.call('owner_token',cleanup=True)=={'ready':True},'OWNER_TOKEN')
+            coverage=self.call('cache',cleanup=True)
+            need(type(coverage) is dict and set(coverage)=={'horizonVerified'} and coverage['horizonVerified'] is True,'OWNER_CREDENTIAL_HORIZON')
             return self.cleanup()
         finally:self.close()
     def adoption_receipt(self,result,independent_ref=None):

@@ -217,6 +217,8 @@ class DeploymentLifecycle(Operation):
     def owner(self,cleanup=False):
         c.need(self.call('owner',cleanup=cleanup)==[{'account':c.OWNER,'status':'ACTIVE'}],'DEPLOY_OWNER')
         c.need(self.call('owner_token',cleanup=cleanup)=={'ready':True},'DEPLOY_TOKEN')
+        coverage=self.call('cache',cleanup=cleanup)
+        c.need(type(coverage) is dict and set(coverage)=={'horizonVerified'} and coverage['horizonVerified'] is True,'OWNER_CREDENTIAL_HORIZON')
     def run(self):
         try:
             self.start({'intents':[],'uncertain':[],'deployed':False,'deployAcknowledged':False,'readyObserved':False,'failure':None})
@@ -279,7 +281,7 @@ class DeploymentLifecycle(Operation):
                        all(type(i) is int and 0<=i<len(self.co.resources) and self.co.resources[i][0]!='tag' for i in self.j[name]),'DEPLOY_JOURNAL')
             c.need(set(self.j['uncertain'])<=set(self.j['intents']) and all(type(self.j[k]) is bool for k in ('deployed','deployAcknowledged','readyObserved'))
                    and self.j['failure'] in (None,'INTERRUPTED','DEPLOY_OUTCOME_UNKNOWN'),'DEPLOY_JOURNAL')
-            required=cleanup_seconds(self.co,self.j)+36
+            required=cleanup_seconds(self.co,self.j)+sum(t.call_seconds(n,self.p['inventory'][n],True) for n in ('owner','owner_token','cache'))
             c.need(self.clock()+required<self.gate(True),'INDEPENDENT_BRANCH_TIME')
             self.owner(True);return self.cleanup()
         finally:self.close()

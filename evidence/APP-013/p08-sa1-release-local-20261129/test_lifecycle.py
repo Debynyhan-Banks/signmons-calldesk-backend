@@ -160,7 +160,8 @@ class LifecycleTests(unittest.TestCase):
         calls=[]
         def process(argv,deadline,env,limit=1048576,input_bytes=None):
             calls.append((argv,deadline,dict(env),input_bytes));return b'{"sessionsAbsent":true}'
-        with patch.object(t,'authorize_native',return_value=c.validate_stage(p)),patch.object(time,'time',return_value=NOW), \
+        with patch.object(t,'authorize_native',return_value=c.validate_stage(p)),patch.object(time,'time',return_value=NOW) as wall, \
+             patch.object(time,'monotonic',return_value=0) as mono, \
              patch.object(launch,'canonical_root',return_value=self.root),patch.object(c,'read_receipt',side_effect=self.ports.receipt_reader), \
              patch.object(t,'owned_process',side_effect=process):
             native=t.NativeTransport(p);op=launch.Operation(p,native,self.root,clock=time.time,monotonic=time.monotonic,pause=time.sleep)
@@ -176,7 +177,12 @@ class LifecycleTests(unittest.TestCase):
             with self.assertRaises(c.Stop):native.stage_io.io._run(['/bin/echo','foreign'],'sql',b'foreign',{})
             native.stage_io.io.password=''
             with patch.object(native.stage_io.io.legacy,'private_input',side_effect=EOFError()),self.assertRaises(EOFError):co.close_sessions()
-            self.assertEqual(len(calls),1);op.close();self.assertEqual(native.stage_io.io.password,'')
+            self.assertEqual(len(calls),1)
+            wall.return_value=NOW+2399;mono.return_value=2399
+            with patch.object(native.stage_io.io.legacy,'private_input',side_effect=AssertionError('PROMPT_AFTER_RESERVE_EXHAUSTION')),self.assertRaisesRegex(c.Stop,'HIDDEN_INPUT_DEADLINE'):
+                co.close_sessions()
+            self.assertEqual(len(calls),1);self.assertIsNone(native.stage_io.cap.input_end)
+            op.close();self.assertEqual(native.stage_io.io.password,'')
     def test_session_failure_prevents_retirement_receipt(self):
         self.ports.overrides['sessions']='{"sessionsAbsent":false}'
         result=self.driver().run();self.assertIn('SQL_SESSION_CLOSEOUT_UNKNOWN',result['residuals'])
@@ -184,18 +190,20 @@ class LifecycleTests(unittest.TestCase):
     def test_independent_first_retirement_fits_actual_maximum_durations(self):
         d=self.driver();d.cleanup=lambda:{'status':'INERT_SKIP_NORMAL_FOR_RECOVERY_TEST'};d.run()
         self.assertTrue(any(self.ports.states.values()));self.now=NOW+2400;self.elapsed=2400
-        independent=self.driver('closeout');self.assertEqual(l.cleanup_seconds(independent.co,independent.j or d.j)+36,586)
+        independent=self.driver('closeout');self.assertEqual(l.cleanup_seconds(independent.co,independent.j or d.j)+sum(t.call_seconds(n,self.p['inventory'][n],True) for n in ('owner','owner_token','cache')),594)
         original=self.ports.call
         def bounded(name,v,end,cleanup):
             value=original(name,v,end,cleanup);self.pause(t.call_seconds(name,self.p['inventory'][name],cleanup));return value
         self.ports.call=bounded
         result=independent.closeout();self.assertEqual(result['status'],'DEPLOYED_RETIRED',result)
-        self.assertEqual(self.now,NOW+2986);self.assertTrue(all(result['counts'][k]<=self.p['limits'][k] for k in self.p['limits']))
+        self.assertEqual(self.now,NOW+2994);self.assertTrue(all(result['counts'][k]<=self.p['limits'][k] for k in self.p['limits']))
     def test_qualification_actual_retired_projection_and_future_window(self):
         p=plan('DEPLOY_QUALIFY');ports=Ports(p)
         with tempfile.TemporaryDirectory() as root:
             result=q.DeploymentQualification(p,ports,Path(root).resolve(),clock=lambda:NOW,monotonic=lambda:0,pause=lambda _:None).run()
         self.assertEqual(result['status'],'DEPLOY_PREREQUISITES_QUALIFIED',result)
+        self.assertEqual(result['receipt']['observations']['credentialCoverageScope'],'THIS_QUALIFICATION_ONLY')
+        self.assertEqual(result['receipt']['observations']['credentialCoveredUntil'],p['window']['purgeEnd'])
         self.assertEqual(ports.mutations,[]);self.assertEqual(result['counts']['sql'],2)
         for field in ('unsafe','schemaCreate','databaseTemp'):
             with self.subTest(field=field),tempfile.TemporaryDirectory() as root:
@@ -204,6 +212,42 @@ class LifecycleTests(unittest.TestCase):
                 self.assertEqual(result['status'],'QUALIFICATION_UNKNOWN')
         bad=copy.deepcopy(self.p);bad['resources']['release']['scope']['notBefore']=iso(NOW+3959)
         with self.assertRaises(c.Stop):t.validate_plan(bad)
+
+    def test_credential_checks_precede_activation_and_independent_retirement(self):
+        result=self.driver().run();self.assertEqual(result['status'],'DEPLOY_AWAITING_INDEPENDENT')
+        self.assertEqual([(n,cl) for n,_,cl in self.ports.calls[:3]],[('owner',False),('owner_token',False),('cache',False)])
+        self.assertEqual(result['counts']['cache'],1)
+        before=len(self.ports.calls);independent=self.driver('closeout');result=independent.closeout()
+        self.assertEqual(result['status'],'DEPLOYED_RETIRED');self.assertEqual(result['counts']['cache'],2)
+        self.assertEqual([(n,cl) for n,_,cl in self.ports.calls[before:before+3]],[('owner',True),('owner_token',True),('cache',True)])
+        count=len(self.ports.calls)
+        with self.assertRaises(c.Stop):independent.call('cache',cleanup=True)
+        self.assertEqual(len(self.ports.calls),count)
+
+    def test_failed_or_invalid_coverage_leaves_zero_activation_mutations(self):
+        for value in (None,{'horizonVerified':False},{'horizonVerified':1},RuntimeError('PRIVATE_SENTINEL'),KeyboardInterrupt()):
+            with self.subTest(value=type(value).__name__),tempfile.TemporaryDirectory() as root:
+                self.root=Path(root).resolve();self.now=NOW;self.elapsed=0;self.ports=Ports(self.p)
+                self.ports.overrides['cache']=(lambda value=value:(_ for _ in ()).throw(value)) if isinstance(value,BaseException) else value
+                result=self.driver().run();self.assertEqual(result['status'],'DEPLOY_UNCONFIRMED')
+                self.assertEqual(self.ports.mutations,[]);self.assertEqual(result['counts']['cache'],1)
+                self.assertNotIn('PRIVATE_SENTINEL',''.join(x.read_text() for x in self.root.glob('*.json')))
+
+    def test_failed_independent_coverage_preserves_unretired_residuals(self):
+        d=self.driver();d.cleanup=lambda:{'status':'INERT_SKIP_NORMAL_FOR_RECOVERY_TEST'};d.run()
+        self.assertTrue(any(self.ports.states.values()));before=len(self.ports.calls);mutations=len(self.ports.mutations)
+        self.ports.fail=('cache',True)
+        with self.assertRaises(RuntimeError):self.driver('closeout').closeout()
+        self.assertEqual([(n,cl) for n,_,cl in self.ports.calls[before:]],[('owner',True),('owner_token',True),('cache',True)])
+        self.assertEqual(len(self.ports.mutations),mutations);self.assertFalse((self.root/'independent-result.json').exists())
+        self.ports.fail=None
+        with self.assertRaises(FileExistsError):self.driver('closeout').closeout()
+
+    def test_independent_maximum_branch_refuses_six_seconds_late(self):
+        d=self.driver();d.cleanup=lambda:{'status':'INERT_SKIP_NORMAL_FOR_RECOVERY_TEST'};d.run()
+        self.now=NOW+2406;self.elapsed=2406;before=len(self.ports.calls)
+        with self.assertRaisesRegex(c.Stop,'INDEPENDENT_BRANCH_TIME'):self.driver('closeout').closeout()
+        self.assertEqual(len(self.ports.calls),before);self.assertTrue(any(self.ports.states.values()))
 
 
 if __name__=='__main__':unittest.main()

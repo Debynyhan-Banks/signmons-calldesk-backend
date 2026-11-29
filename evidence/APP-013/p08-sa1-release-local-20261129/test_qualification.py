@@ -4,11 +4,20 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import contextlib
+import datetime as dt
+import io
+import os
+import socket
+import sqlite3
+import sys
+import time
 from unittest.mock import patch
 from types import SimpleNamespace
 import contract as c
 import transport as t
 import qualification as q
+import launch
 from test_release import plan,OP,BUILD_ID,NOW,INPUTS,iso
 
 
@@ -28,7 +37,7 @@ class Ports:
             return {'bindings':[{'role':'roles/cloudbuild.serviceAgent','members':['serviceAccount:service-123456789012@gcp-sa-cloudbuild.iam.gserviceaccount.com']}] if name=='project_policy' else []}
         return {'owner':[{'account':c.OWNER,'status':'ACTIVE'}],'cache':{'horizonVerified':True},
                 'project':{'projectId':'signmons','projectNumber':'123456789012','lifecycleState':'ACTIVE'},
-                'billing':{'projectId':'signmons','billingEnabled':True,'billingAccountName':'billingAccounts/ABC-DEF-GHI'},
+                'billing':{'projectId':'signmons','billingEnabled':True,'billingAccountName':'billingAccounts/ABCDEF-123456-ABCDEF'},
                 'billing_account':{'open':True},'identity':{'email':t.IDENTITY,'disabled':False},
                 'service_agent':{'email':'service-123456789012@gcp-sa-cloudbuild.iam.gserviceaccount.com','disabled':False},
                 'bucket':{'name':'signmons_cloudbuild','projectNumber':'123456789012','location':'US','storageClass':'STANDARD'},
@@ -47,6 +56,9 @@ class CollectorTests(unittest.TestCase):
     def test_prerequisites_only_and_receipt_binding(self):
         result,ports=self.run_case();self.assertEqual(result['status'],'BUILD_PREREQUISITES_QUALIFIED')
         receipt=result['receipt'];self.assertEqual(receipt['observations']['buildPrincipalAccess'],'PENDING_POST_GRANT')
+        self.assertEqual(receipt['observations']['credentialCoverageScope'],'THIS_QUALIFICATION_ONLY')
+        self.assertEqual(receipt['observations']['credentialCoveredUntil'],plan('BUILD_QUALIFY')['window']['purgeEnd'])
+        self.assertGreater(c.timestamp(receipt['qualifiedUntil']),c.timestamp(receipt['observations']['credentialCoveredUntil']))
         self.assertEqual(result['counts'],{'cli':12,'https':14,'sql':0,'cache':1})
         p=plan();p['operationId']=BUILD_ID;p['resources']['qualificationResourcesSha256']=receipt['resourcesSha256']
         receipt['execution']='EXTERNAL';c.qualification_receipt(p,receipt,c.validate_stage(p))
@@ -88,6 +100,108 @@ class CollectorTests(unittest.TestCase):
                 if raw==b'null':self.assertIsNone(c.strict_json(raw))
                 else:
                     with self.assertRaises(c.Stop):c.strict_json(raw)
+
+    def test_billing_pin_and_malformed_values_through_collector(self):
+        p=plan('BUILD_QUALIFY');name='billingAccounts/ABCDEF-123456-ABCDEF'
+        self.assertEqual(p['resources']['billingAccountSha256'],c.digest(name.encode()))
+        with patch.dict(p['resources'],billingAccountSha256=c.digest(name)),patch(__name__+'.plan',return_value=p):
+            self.assertEqual(self.run_case()[0]['status'],'QUALIFICATION_UNKNOWN')
+        for value in (None,False,12,{},'',name+'/',name.lower(),'billingAccounts/--','billingAccounts/000000-000000-000000'):
+            with self.subTest(value=value):
+                raw={'projectId':'signmons','billingEnabled':True,'billingAccountName':value}
+                self.assertEqual(self.run_case({'billing':raw})[0]['status'],'QUALIFICATION_UNKNOWN')
+
+
+class NativeCredentialTests(unittest.TestCase):
+    """Real Operation reservation and NativeTransport dispatch; synthetic SQLite only."""
+    @contextlib.contextmanager
+    def native(self,stage,expiry_offset=None,token='SYNTHETIC_OWNER_TOKEN_1234567890',claimed=None):
+        p=plan(stage);p['execution']='EXTERNAL'
+        acl=t.load('p08-narrow-access-check-local-20261101/source/access_check.py','sa1_test_cache')
+        restore=t.load('p08-restoration-local-20261028/source/restore.py','sa1_test_restore')
+        with tempfile.TemporaryDirectory(dir='/private/tmp') as folder:
+            root=Path(folder).resolve();operation=root/'operation';operation.mkdir(mode=0o700)
+            config=root/'synthetic-config';config.mkdir(mode=0o700);(config/'configurations').mkdir(mode=0o700)
+            (config/'active_config').write_text('default\n')
+            (config/'configurations/config_default').write_text('[core]\naccount = '+c.OWNER+'\nproject = signmons\n')
+            end=c.timestamp(p['window']['purgeEnd'])
+            expiry=end+1 if expiry_offset is None else end+expiry_offset
+            db=config/'access_tokens.db';connection=sqlite3.connect(db);connection.execute(acl.CACHE_SCHEMA)
+            stamp=dt.datetime.fromtimestamp(expiry,dt.timezone.utc).replace(tzinfo=None).isoformat(' ')
+            connection.execute('INSERT INTO access_tokens(account_id,access_token,token_expiry) VALUES (?,?,?)',(c.OWNER,token,stamp))
+            connection.execute('INSERT INTO access_tokens(account_id,access_token,token_expiry) VALUES (?,?,?)',('foreign@example.invalid','FOREIGN_SECRET_MUST_NOT_READ',stamp))
+            connection.commit();connection.close();db.chmod(0o600)
+            original=t.load
+            def load(path,name):
+                if name=='sa1_cache':return acl
+                if name=='sa1_cache_environment':return SimpleNamespace(local_environment_gate=lambda:restore.local_environment_gate(env={},config_root=config))
+                return original(path,name)
+            with patch.object(t,'authorize_native',return_value=c.validate_stage(p)),patch.object(time,'time',return_value=NOW), \
+                 patch.object(launch,'canonical_root',return_value=operation),patch.object(t,'load',side_effect=load), \
+                 patch.object(acl,'CONFIG_ROOT',config),patch.dict(os.environ,{},clear=True), \
+                 patch.object(socket.socket,'connect',side_effect=AssertionError('NETWORK_FORBIDDEN')), \
+                 patch.object(t,'owned_process',side_effect=AssertionError('CLI_FORBIDDEN')):
+                native=t.NativeTransport(p);native.owner_token=token if claimed is None else claimed
+                obj=launch.Operation(p,native,operation,clock=time.time,monotonic=time.monotonic,pause=time.sleep)
+                obj.start({})
+                before={str(x.relative_to(config)):(x.read_bytes(),x.stat().st_mtime_ns) for x in config.rglob('*') if x.is_file()}
+                try:yield p,native,obj,acl,config
+                finally:
+                    obj.close()
+                    self.assertEqual(before,{str(x.relative_to(config)):(x.read_bytes(),x.stat().st_mtime_ns) for x in config.rglob('*') if x.is_file()})
+                    self.assertNotIn(token,''.join(x.read_text() for x in operation.glob('*.json')))
+                    self.assertEqual(native.owner_token,'')
+
+    def test_stage_purge_horizon_with_real_cache_reader(self):
+        for stage in c.LIMITS:
+            for offset in (-1,0,1):
+                with self.subTest(stage=stage,offset=offset),self.native(stage,offset) as (p,native,obj,acl,config):
+                    with patch.object(acl,'read_cached_token',wraps=acl.read_cached_token) as read:
+                        if offset<=0:
+                            with self.assertRaisesRegex(acl.Stop,'CACHED_TOKEN_EXPIRED'):obj.call('cache')
+                        else:self.assertEqual(obj.call('cache'),{'horizonVerified':True})
+                        self.assertEqual(read.call_args.args,(config,c.timestamp(p['window']['purgeEnd'])))
+                        self.assertEqual(read.call_count,1)
+                    self.assertEqual(obj.counts['cache'],1)
+                    with self.assertRaises(c.Stop):obj.call('cache')
+
+    def test_missing_or_mismatched_current_owner_token_refuses(self):
+        for stage in ('BUILD','DEPLOY'):
+            for claimed in ('','DIFFERENT_SYNTHETIC_OWNER_TOKEN'):
+                with self.subTest(stage=stage,claimed=claimed),self.native(stage,claimed=claimed) as (_,native,obj,acl,config):
+                    with self.assertRaisesRegex(c.Stop,'OWNER_TOKEN_CACHE_MISMATCH'):obj.call('cache')
+                    self.assertEqual(obj.calls,1)
+
+    def test_native_billing_and_project_projection_preserve_distinct_hash_conventions(self):
+        name='billingAccounts/ABCDEF-123456-ABCDEF'
+        with self.native('BUILD_QUALIFY') as (p,native,obj,acl,config):
+            number='123456789012';raw={'projectId':'signmons','projectNumber':number,'lifecycleState':'ACTIVE'}
+            with patch.object(t,'owned_process',return_value=c.canonical(raw).encode()):obj.call('project')
+            self.assertEqual(native.context['number'],number)
+            values=[name,None,{},23,'billingAccounts/--',name.lower(),name+'/','billingAccounts/000000-000000-000000']
+            for value in values:
+                raw={'projectId':'signmons','billingEnabled':True,'billingAccountName':value}
+                with self.subTest(value=value),patch.object(t,'owned_process',return_value=c.canonical(raw).encode()):
+                    if value==name:self.assertEqual(obj.call('billing'),raw)
+                    else:
+                        with self.assertRaises(c.Stop):obj.call('billing')
+            native.p['resources']['billingAccountSha256']=c.digest(name)
+            with patch.object(t,'owned_process',return_value=c.canonical({'billingAccountName':name}).encode()):
+                with self.assertRaisesRegex(c.Stop,'BILLING_ACCOUNT'):obj.call('billing')
+
+    def test_installed_sdk_billing_serialization_and_actual_collector(self):
+        sdk=Path('/opt/homebrew/Caskroom/gcloud-cli/583.0.0/google-cloud-sdk');old=list(sys.path)
+        try:
+            sys.path[:0]=[str(sdk/'lib'),str(sdk/'lib/third_party')]
+            from apitools.base.py import encoding
+            from googlecloudsdk.generated_clients.apis.cloudbilling.v1 import cloudbilling_v1_messages as messages
+            from googlecloudsdk.core.resource import resource_printer
+            value=encoding.DictToMessage({'projectId':'signmons','billingEnabled':True,'billingAccountName':'billingAccounts/ABCDEF-123456-ABCDEF'},messages.ProjectBillingInfo)
+            with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{'CLOUDSDK_CONFIG':root,'CLOUDSDK_CORE_DISABLE_FILE_LOGGING':'true'}):
+                out=io.StringIO();resource_printer.Print(value,'json(projectId,billingEnabled,billingAccountName)',out=out,single=True)
+            parsed=c.strict_json(out.getvalue());result,_=CollectorTests().run_case({'billing':parsed})
+            self.assertEqual(result['status'],'BUILD_PREREQUISITES_QUALIFIED')
+        finally:sys.path[:]=old
 
 
 class RegistryTests(unittest.TestCase):

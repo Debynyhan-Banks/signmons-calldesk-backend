@@ -47,6 +47,12 @@ def load(relative,name):
     finally:sys.path[:]=old
 
 
+def billing_digest(value):
+    # Existing billing authority pins UTF-8 bytes; project pins remain canonical JSON.
+    need(c.matches(r'billingAccounts/[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}',value),'BILLING_ACCOUNT_SHAPE')
+    return c.digest(value.encode('utf-8'))
+
+
 def target(p):return p['resources'].get('targetOperationId',p['operationId'])
 
 
@@ -58,7 +64,7 @@ def vectors(p):
        'project':{'kind':'cli','args':['projects','describe','signmons','--format=json(projectId,projectNumber,lifecycleState)']},
        'billing':{'kind':'cli','args':['billing','projects','describe','signmons','--format=json(projectId,billingEnabled,billingAccountName)']},
        'billing_account':{'kind':'cli','args':['billing','accounts','describe','<OBSERVED_BILLING>','--format=json(open)']}}
-    if qualify:v['cache']={'kind':'cache','descriptor':'EXISTING_OWNER_HORIZON_ONLY'}
+    v['cache']={'kind':'cache','descriptor':'EXISTING_OWNER_HORIZON_ONLY'}
     if build:
         v.update({'identity':{'kind':'cli','args':['iam','service-accounts','describe',IDENTITY,'--project=signmons','--format=json(email,disabled)']},
           'bucket':{'kind':'cli','args':['storage','buckets','describe',BUCKET,'--raw','--format=json']},
@@ -92,9 +98,9 @@ def validate_plan(p):
     need(p['inventory']==vectors(p),'BUILD_INVENTORY')
     # Conservative whole-stage branches, including both closeouts; narrower packets must still cover them.
     minimum={'BUILD_QUALIFY':{'cli':12,'https':22,'sql':0,'cache':1},
-             'BUILD':{'cli':29,'https':194,'sql':0,'cache':0},
+             'BUILD':{'cli':29,'https':194,'sql':0,'cache':2},
              'DEPLOY_QUALIFY':{'cli':21,'https':13,'sql':2,'cache':1},
-             'DEPLOY':{'cli':118,'https':2,'sql':9,'cache':0}}[p['stage']]
+             'DEPLOY':{'cli':118,'https':2,'sql':9,'cache':2}}[p['stage']]
     need(all(p['limits'][k]>=n for k,n in minimum.items()),'STAGE_BRANCH_BUDGET')
     return times
 
@@ -244,13 +250,15 @@ class NativeTransport:
                 number=value.get('projectNumber');need(c.matches(r'[1-9][0-9]{5,24}',number) and
                     c.digest(number)==self.p['resources']['projectNumberSha256'],'PROJECT_NUMBER');self.context['number']=number
             if name=='billing':
-                account=value.get('billingAccountName');need(c.matches(r'billingAccounts/[A-Z0-9-]+',account) and
-                    c.digest(account)==self.p['resources']['billingAccountSha256'],'BILLING_ACCOUNT');self.context['billing']=account.split('/')[1]
+                account=value.get('billingAccountName');need(billing_digest(account)==self.p['resources']['billingAccountSha256'],'BILLING_ACCOUNT');self.context['billing']=account.split('/')[1]
         elif kind=='cache':
             load('p08-restoration-local-20261028/source/restore.py','sa1_cache_environment').local_environment_gate()
             acl=load('p08-narrow-access-check-local-20261101/source/access_check.py','sa1_cache')
             with acl.http_deadline(min(8,end-now)):
-                self.owner_token=acl.read_cached_token(acl.CONFIG_ROOT,c.timestamp(self.p['resources']['qualifiedUntil']))
+                cached=acl.read_cached_token(acl.CONFIG_ROOT,self.times['purgeEnd'])
+            if not self.p['stage'].endswith('_QUALIFY'):
+                need(bool(self.owner_token) and cached==self.owner_token,'OWNER_TOKEN_CACHE_MISMATCH')
+            self.owner_token=cached;cached=None
             value={'horizonVerified':True}
         elif kind=='https':value=self.http_call(name,variables,absolute)
         else:

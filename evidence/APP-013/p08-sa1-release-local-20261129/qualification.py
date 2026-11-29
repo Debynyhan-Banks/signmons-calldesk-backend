@@ -122,13 +122,15 @@ class Qualification(Operation):
                and c.matches(r'[1-9][0-9]{5,24}',project.get('projectNumber')) and
                c.digest(project['projectNumber'])==self.p['resources']['projectNumberSha256'],'QUALIFY_PROJECT')
         c.need(type(billing) is dict and billing.get('projectId')=='signmons' and billing.get('billingEnabled') is True and
-               c.digest(billing.get('billingAccountName'))==self.p['resources']['billingAccountSha256'] and
+               t.billing_digest(billing.get('billingAccountName'))==self.p['resources']['billingAccountSha256'] and
                type(account) is dict and account.get('open') is True,'QUALIFY_BILLING')
         self.number=project['projectNumber']
         services=t.SERVICES if self.p['stage']=='BUILD_QUALIFY' else ('run.googleapis.com','secretmanager.googleapis.com','iam.googleapis.com','serviceusage.googleapis.com')
         for service in services:
             c.need(self.call('services',{'service':service})=={'name':'projects/'+self.number+'/services/'+service,'state':'ENABLED'},'QUALIFY_SERVICE')
         self.observations={k:self.p['resources'][k] for k in ('projectNumberSha256','billingAccountSha256')}
+        self.observations.update(credentialCoverageScope='THIS_QUALIFICATION_ONLY',
+                                 credentialCoveredUntil=self.p['window']['purgeEnd'])
     def permissions(self,sets):
         for kind,permissions in sets.items():
             raw=self.call('owner_permissions',{'kind':kind})

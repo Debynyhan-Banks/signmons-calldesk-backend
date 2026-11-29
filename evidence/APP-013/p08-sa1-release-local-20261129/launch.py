@@ -25,13 +25,16 @@ class Operation:
         if not proof:c.need(self.root==canonical_root(self.p),'BUILD_CANONICAL_ROOT')
         self.lock=None;self.release_lock=None;self.j=None;self.last=self.origin=clock();self.mono_start=monotonic()
         self.phase_end=None;self.persistence=True;self.previous_handlers={};self.counts=dict.fromkeys(self.p['limits'],0)
-        self.named={};self.calls=0
+        self.named={};self.calls=0;self.cache_phases=set()
         for ordinal,path in enumerate(sorted(self.root.glob('call-*.json')),1):
             c.need(path.name==f'call-{ordinal:04d}.json','CALL_LEDGER_ORDER');row=self.read(path)
             c.need(type(row) is dict and set(row)=={'operationId','planSha256','name','kind','cleanup','variablesSha256'}
                  and row['operationId']==self.p['operationId'] and row['planSha256']==c.digest(self.p)
                  and row['name'] in self.p['inventory'] and row['kind']==self.p['inventory'][row['name']]['kind']
                  and type(row['cleanup']) is bool and c.matches(c.DIGEST,row['variablesSha256']),'CALL_LEDGER')
+            if row['kind']=='cache':
+                c.need(row['cleanup'] not in self.cache_phases,'CACHE_LEDGER_PHASE')
+                self.cache_phases.add(row['cleanup'])
             self.counts[row['kind']]+=1;self.named[row['name']]=self.named.get(row['name'],0)+1;self.calls+=1
         c.need(all(self.counts[k]<=self.p['limits'][k] for k in self.counts),'CALL_LEDGER_LIMIT')
         if not proof:
@@ -81,8 +84,10 @@ class Operation:
         self.pause(seconds);self.gate(cleanup)
     def call(self,name,variables=None,cleanup=False):
         c.need(name in self.p['inventory'],'BUILD_VECTOR');end=self.gate(cleanup)
-        kind=self.p['inventory'][name]['kind'];reserved={'BUILD':{'cli':12,'https':20},'DEPLOY':{'cli':60,'https':4,'sql':8}}.get(self.p['stage'],{})
+        kind=self.p['inventory'][name]['kind'];reserved={'BUILD':{'cli':12,'https':20,'cache':1},'DEPLOY':{'cli':60,'https':4,'sql':8,'cache':1}}.get(self.p['stage'],{})
         c.need(self.counts[kind]<self.p['limits'][kind]-(0 if cleanup else reserved.get(kind,0)),'BUILD_CALL_LIMIT')
+        if kind=='cache':
+            c.need(cleanup==(self.mode=='closeout') and cleanup not in self.cache_phases,'CACHE_PHASE_CONSUMED')
         one=name in ('upload','submit','build_token','cancel','deploy') or name.endswith(('_add','_remove','_enable','_disable'))
         if one:c.need(self.named.get(name,0)==0,'MUTATION_CONSUMED')
         if name=='poll':c.need(self.named.get(name,0)<(180 if cleanup else 168),'POLL_LIMIT')
@@ -90,6 +95,7 @@ class Operation:
         self.calls+=1;variables=variables or {}
         self.reserve(self.root/f'call-{self.calls:04d}.json',{'operationId':self.p['operationId'],'planSha256':c.digest(self.p),
                      'name':name,'kind':kind,'cleanup':cleanup,'variablesSha256':c.digest(variables)})
+        if kind=='cache':self.cache_phases.add(cleanup)
         self.counts[kind]+=1;self.named[name]=self.named.get(name,0)+1
         self.dispatch_reservation=(self.calls,name,c.digest(variables),cleanup)
         try:value=self.ports.call(name,variables,end,cleanup)

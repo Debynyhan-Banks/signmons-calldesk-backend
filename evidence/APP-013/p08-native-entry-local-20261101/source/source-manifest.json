@@ -16,7 +16,7 @@
     "p08-connected-packet-20261110/bootstrap_open.py": "f0c1959493a8889c169ba9ea968ec1aec0b4f33644946edabbbfeb5607771ebb",
     "p08-coordinator-auth-local-20261031/source/authority.mjs": "4a962ad4da98453180fc6151acb3f4c9a83304283196cff2a263aa4369cefe4b",
     "p08-https-output-category-local-20261029/source/qualification_launch.py": "80418916046e92f793e6109c7b7ece0da254c4b13663d02ef7c463d8c23380e5",
-    "p08-https-output-category-local-20261029/source/source-manifest.json": "a5bd531c9f31dece141c88120be0f063cc0c2d58430b1e741324daec85100247",
+    "p08-https-output-category-local-20261029/source/source-manifest.json": "b7cd1165935b9f937251e0b96bd912ed6cca7295529e8705d6001732811ca34e",
     "p08-key-correction-20261110/binding.py": "bd66eb3999419aa1eab2228055ad36745456e9abc74841882f038a83c7bea853",
     "p08-key-correction-20261110/candidate.json": "d384d310122470abe16b4dd034b91e8faa47e5f5db89b2d512534784f474e112",
     "p08-live-binder-local-20261029/source/coordinator.py": "829b0ea7d693862c78a4febd774229ba7c101fba059462476101059bdd86b8ab",
@@ -30,9 +30,9 @@
     "p08-real-client-binding-local-20261031/source/recovery-sequence.mjs": "3919b7971929563fde5164d6d1e4ff6083b2bac662c5c501f207534016e2ca70",
     "p08-restoration-local-20261028/source/restore.py": "a0bf4bc90cca0bd52935915d710ccb44e065dd3deed841a12ab49cb3ac4a1cb9",
     "p08-role-contract-local-20261029/source/qualification_launch.py": "76722d3265cda655b6b2433bc83d3bbcee06c12c6d0f66c07cad9fe2ae2e7e18",
-    "p08-sa1-release-local-20261129/contract.py": "eacee9e1668c6a0587a16765b9130d3faa5482d4da10333f5d998b734b520c24",
+    "p08-sa1-release-local-20261129/contract.py": "fb92a755bc1ac80e43fe2718a9c436a06004ee9c66871745054d04b533597075",
     "p08-sa1-release-local-20261129/release-binding.json": "e3fa0375ffb129e329526044ef05271c01dae4482a53671c348b696ec92ed155",
-    "p08-sa1-release-local-20261129/source-manifest.json": "7ab4cee6921a2ba6fc6cdef7eca3560a69794238445bf52447646213db580a35"
+    "p08-sa1-release-local-20261129/source-manifest.json": "7780339306ce543c8ad491e94e69927f88f3a5f38ac05871b394a977b7ec4199"
   },
   "status": "LOCAL_IMPLEMENTATION_NO_OPERATION_APPROVED"
 }

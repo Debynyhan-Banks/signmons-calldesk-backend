@@ -70,7 +70,7 @@ def plan(stage='BUILD'):
        'window':{k:iso(NOW+d) for k,d in zip(c.WINDOW_KEYS,c.OFFSETS[stage])},'limits':dict(c.LIMITS[stage]),
        'allowanceUsd':1,'qualification':None,'sdkReview':None,'decision':None}
     p['retention']={'cloudArtifacts':'RETAIN_REVIEWED_EXISTING_POLICY','privatePurge':p['window']['purgeEnd']}
-    r={'projectNumberSha256':c.digest('123456789012'),'billingAccountSha256':c.digest('billingAccounts/ABC-DEF-GHI')}
+    r={'projectNumberSha256':c.digest('123456789012'),'billingAccountSha256':c.digest(b'billingAccounts/ABCDEF-123456-ABCDEF')}
     if stage.endswith('_QUALIFY'):r.update(targetOperationId=BUILD_ID,qualifiedUntil=iso(NOW+7200))
     else:r['qualificationResourcesSha256']='d'*64
     if stage=='BUILD':
@@ -102,7 +102,7 @@ class Ports:
             if name==kind+'_add':self.members[kind]=True;return {}
             if name==kind+'_remove':self.members[kind]=False;return {}
         if name=='principal_permissions':return {'permissions':(['artifactregistry.repositories.uploadArtifacts','artifactregistry.repositories.downloadArtifacts'] if variables['kind']=='repository' else ['logging.logEntries.create','serviceusage.services.use'])}
-        return {'owner':[{'account':c.OWNER,'status':'ACTIVE'}],'owner_token':{'ready':True},
+        return {'owner':[{'account':c.OWNER,'status':'ACTIVE'}],'owner_token':{'ready':True},'cache':{'horizonVerified':True},
                 'identity':{'email':t.IDENTITY,'disabled':False},'bucket':{'name':'signmons_cloudbuild'},
                 'repository':{'name':t.REPOSITORY,'format':'DOCKER'},'tags':[],'object_absence':{'absent':True},
                 'upload':{'bucket':'signmons_cloudbuild','name':artifact.object_name(self.p['operationId']),'generation':'123','size':str(len(self.archive))},
@@ -180,9 +180,9 @@ class BuildTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name).resolve();self.root.chmod(0o700)
         self.p=plan();self.ports=Ports(self.p,self.archive);self.now=NOW;self.elapsed=0
-    def driver(self,ports=None):
+    def driver(self,ports=None,mode='run'):
         return b.Build(self.p,ports or self.ports,self.root,clock=lambda:self.now,
-                       monotonic=lambda:self.elapsed,pause=self.pause)
+                       monotonic=lambda:self.elapsed,pause=self.pause,mode=mode)
     def pause(self,seconds):self.now+=seconds;self.elapsed+=seconds
     def test_archive_exact_and_repeatable(self):
         self.assertEqual(c.digest(self.original),artifact.SHA256);self.assertNotEqual(self.archive,self.original)
@@ -342,9 +342,53 @@ class BuildTests(unittest.TestCase):
                 self.root=Path(root).resolve();self.now=NOW;self.elapsed=0;ports=Ports(self.p,self.archive);raw=ports.build();raw[field]={} if field in ('source','results') else [] if field=='steps' else 'foreign'
                 ports.overrides['poll']=raw;self.assertEqual(self.driver(ports).run()['status'],'BUILD_UNCONFIRMED')
     def test_insufficient_shared_budget_refuses_before_dispatch(self):
-        for kind in ('cli','https'):
+        for kind in ('cli','https','cache'):
             p=copy.deepcopy(self.p);p['limits'][kind]=1
             with self.assertRaisesRegex(c.Stop,'STAGE_BRANCH_BUDGET'):t.validate_plan(p)
+
+    def test_credential_coverage_before_mutation_and_independent_read_is_reserved(self):
+        normal=self.driver().run();self.assertEqual(normal['status'],'BUILD_AWAITING_INDEPENDENT')
+        self.assertEqual(self.ports.calls[:3],[('owner',False),('owner_token',False),('cache',False)])
+        self.assertEqual(normal['counts']['cache'],1)
+        before=len(self.ports.calls);independent=self.driver(mode='closeout')
+        result=independent.closeout();self.assertEqual(result['status'],'BUILT')
+        self.assertEqual(self.ports.calls[before:before+3],[('owner',True),('owner_token',True),('cache',True)])
+        self.assertEqual(result['counts']['cache'],2)
+        count=len(self.ports.calls)
+        with self.assertRaises(c.Stop):independent.call('cache',cleanup=True)
+        self.assertEqual(len(self.ports.calls),count)
+
+    def test_missing_invalid_or_failed_coverage_cannot_create_build_resources(self):
+        for value in (None,{'horizonVerified':False},{'horizonVerified':1},RuntimeError('PRIVATE_SENTINEL'),KeyboardInterrupt()):
+            with self.subTest(value=type(value).__name__),tempfile.TemporaryDirectory() as folder:
+                self.root=Path(folder).resolve();self.now=NOW;self.elapsed=0
+                ports=Ports(self.p,self.archive)
+                ports.overrides['cache']=(lambda value=value:(_ for _ in ()).throw(value)) if isinstance(value,BaseException) else value
+                result=self.driver(ports).run();self.assertEqual(result['status'],'BUILD_UNCONFIRMED')
+                self.assertEqual(result['counts']['cache'],1);self.assertFalse(any(ports.members.values()))
+                self.assertFalse(any(n.endswith(('_add','_remove')) or n in ('upload','submit','build_token') for n,_ in ports.calls))
+                self.assertNotIn('PRIVATE_SENTINEL',''.join(x.read_text() for x in self.root.glob('*.json')))
+
+    def test_failed_independent_coverage_is_consumed_without_cleanup_dispatch(self):
+        d=self.driver();d.cleanup=lambda:{'status':'INERT_SKIP_NORMAL_FOR_RECOVERY_TEST'};d.run()
+        self.assertTrue(all(self.ports.members.values()));before=len(self.ports.calls)
+        self.ports.fail=('cache',True)
+        with self.assertRaises(RuntimeError):self.driver(mode='closeout').closeout()
+        self.assertEqual(self.ports.calls[before:],[('owner',True),('owner_token',True),('cache',True)])
+        self.assertTrue(all(self.ports.members.values()));self.assertTrue((self.root/'independent-attempt.json').exists())
+        self.assertFalse((self.root/'independent-result.json').exists())
+        self.ports.fail=None
+        with self.assertRaises(FileExistsError):self.driver(mode='closeout').closeout()
+
+    def test_cache_phase_boundaries_are_durable_even_without_forward_cache(self):
+        d=self.driver();d.start({})
+        with self.assertRaisesRegex(c.Stop,'CACHE_PHASE_CONSUMED'):d.call('cache',cleanup=True)
+        d.close();independent=self.driver(mode='closeout');independent.resume()
+        self.assertEqual(independent.call('cache',cleanup=True),{'horizonVerified':True})
+        with self.assertRaisesRegex(c.Stop,'CACHE_PHASE_CONSUMED'):independent.call('cache',cleanup=True)
+        independent.close();again=self.driver(mode='closeout')
+        with self.assertRaisesRegex(c.Stop,'CACHE_PHASE_CONSUMED'):again.call('cache',cleanup=True)
+        again.close()
     def test_explicit_stage_and_owned_purge_after_admission_closes(self):
         launch.validate(self.p,'BUILD');launch.validate(self.p,'BUILD_CLOSEOUT')
         with self.assertRaises(c.Stop):launch.validate(self.p,'DEPLOY')

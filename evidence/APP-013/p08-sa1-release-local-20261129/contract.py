@@ -180,9 +180,9 @@ def validate_release(value, base, base_sha, reader=None, *, for_deployment=False
 
 OWNER = 'debynyhan@signmons.com'
 LIMITS = {'BUILD_QUALIFY': {'cli':20,'https':40,'sql':0,'cache':1},
-          'BUILD': {'cli':40,'https':220,'sql':0,'cache':0},
+          'BUILD': {'cli':40,'https':220,'sql':0,'cache':2},
           'DEPLOY_QUALIFY': {'cli':30,'https':20,'sql':4,'cache':1},
-          'DEPLOY': {'cli':140,'https':12,'sql':16,'cache':0}}
+          'DEPLOY': {'cli':140,'https':12,'sql':16,'cache':2}}
 OFFSETS = {'BUILD_QUALIFY':(0,60,900,1020,1020,1080),
            'DEPLOY_QUALIFY':(0,60,900,1020,1020,1080),
            'BUILD':(0,1200,2700,3060,3420,3480),
