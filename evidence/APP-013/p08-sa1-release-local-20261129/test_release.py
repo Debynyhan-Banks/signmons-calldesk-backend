@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from functools import lru_cache
 from unittest.mock import patch
 
 import contract as c
@@ -18,6 +19,9 @@ import artifact
 import build as b
 import transport as t
 import deployment
+import launch
+import io
+import tarfile
 
 OP = '11111111-2222-4333-8444-555555555555'
 BUILD_ID = '22222222-3333-4444-8555-666666666666'
@@ -30,71 +34,84 @@ def iso(value):
     return dt.datetime.fromtimestamp(value, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
+INPUTS={'node':'docker.io/library/node@sha256:'+'b'*64,'builder':'gcr.io/cloud-builders/docker@sha256:'+'c'*64}
+
+@lru_cache(maxsize=1)
+def upload_fixture():return artifact.prepared_upload(OP,INPUTS)
+
+
 def release_fixture(operation=OP, job=JOB, start=NOW, end=NOW+2400):
-    raw = (c.APP/'p08-key-correction-20261110/candidate.json').read_bytes()
-    base = json.loads(raw)
-    scope = {'version': 1, 'operationId': operation, 'jobId': job,
-             'revision': 'signmons-calldesk-staging-sa1' + operation.replace('-', '')[:12],
-             'notBefore': iso(start), 'expiresAt': iso(end)}
-    common = {'sourceCommit': artifact.SOURCE, 'archiveSha256': artifact.SHA256, 'image': IMAGE}
-    receipts = {}
-    for kind, extra in [('BUILD', {'status': 'BUILT', 'sourceVerified': True, 'registryDigestVerified': True, 'grantsAbsent': True}),
-                        ('DEPLOY', {'status': 'DEPLOYED_RETIRED', 'revision': scope['revision'], 'scopeSha256': c.digest(scope),
-                                    'readyObserved': True, 'independentRetirementVerified': True})]:
-        receipts[f'APP013_P08_SA1_{kind}_FIXTURE.json'] = c.canonical(common | extra | {'operationId': BUILD_ID, 'execution': 'EXTERNAL'}).encode()
+    raw=(c.APP/'p08-key-correction-20261110/candidate.json').read_bytes();base=json.loads(raw)
+    scope={'version':1,'operationId':operation,'jobId':job,'revision':'signmons-calldesk-staging-sa1'+operation.replace('-','')[:12],
+           'notBefore':iso(start),'expiresAt':iso(end)}
+    common={'sourceCommit':artifact.SOURCE,'archiveSha256':artifact.SHA256,'image':IMAGE};receipts={}
     def ref(kind):
-        name = f'APP013_P08_SA1_{kind}_FIXTURE.json'
-        return {'commit': '1'*40, 'path': name, 'sha256': c.digest(receipts[name])}
-    value = common | {'version': 1, 'status': 'ADOPTED', 'baseBindingSha256': c.digest(raw),
-                      'revision': scope['revision'], 'scope': scope, 'buildReceipt': ref('BUILD'), 'deployReceipt': ref('DEPLOY')}
-    return value, base, c.digest(raw), lambda reference: receipts[reference['path']]
+        name='APP013_P08_SA1_'+kind+'_FIXTURE.json'
+        return {'commit':'1'*40,'path':name,'sha256':c.digest(receipts[name])}
+    for kind in ('BUILD','DEPLOY'):
+        extra=({'status':'BUILT','sourceVerified':True,'registryDigestVerified':True,'grantsAbsent':True,
+                'uploadedArchiveSha256':'d'*64,'uploadedArchiveBytes':610000,'effectiveDockerfileSha256':'e'*64,
+                'requestSha256':'f'*64,'resolvedInputs':INPUTS,'buildId':BUILD_ID,'terminalState':'SUCCESS'} if kind=='BUILD' else
+               {'status':'DEPLOYED_RETIRED','revision':scope['revision'],'scopeSha256':c.digest(scope),'readyObserved':True,
+                'independentRetirementVerified':True,'buildReceiptSha256':ref('BUILD')['sha256']})
+        payload=common|extra|{'version':2,'operationId':BUILD_ID if kind=='BUILD' else JOB,'execution':'EXTERNAL'}
+        receipts['APP013_P08_SA1_'+kind+'_CLOSE_FIXTURE.json']=c.canonical({'version':2,'operationId':payload['operationId'],
+             'execution':'EXTERNAL','status':'INDEPENDENTLY_VERIFIED','evidenceSha256':c.digest(payload)}).encode()
+        receipts['APP013_P08_SA1_'+kind+'_FIXTURE.json']=c.canonical(payload|{'independentCloseout':ref(kind+'_CLOSE')}).encode()
+    value=common|{'version':2,'status':'ADOPTED','baseBindingSha256':c.digest(raw),'revision':scope['revision'],'scope':scope,
+                  'buildReceipt':ref('BUILD'),'deployReceipt':ref('DEPLOY')}
+    return value,base,c.digest(raw),lambda reference:receipts[reference['path']]
 
 
-def plan():
-    p = {'version': 1, 'execution': 'PROOF_ONLY', 'owner': 'Debynyhan Banks', 'operationId': OP,
-         'sourceCommit': artifact.SOURCE, 'toolCommit': '0'*40,
-         'sourceManifestSha256': c.digest((c.HERE/'source-manifest.json').read_bytes()),
-         'archiveSha256': artifact.SHA256, 'configSha256': t.CONFIG,
-         'archivePath': '/private/tmp/sa1-proof/source.tar.gz', 'configPath': '/private/tmp/sa1-proof/build.yaml',
-         'tag': 'sa1-'+OP.replace('-', ''), 'machine': 'e2-highcpu-8', 'providerTimeoutSeconds': 1200,
-         'window': {k: iso(NOW + delta) for k, delta in [('start', -10), ('cutoff', 120), ('workEnd', 1500), ('cleanupEnd', 1800)]},
-         'allowanceUsd': 1, 'maxCalls': 60, 'maxPolls': 3, 'pollSeconds': 1,
-         'qualification': None, 'sdkReview': None, 'decision': None}
-    p['inventory'] = t.vectors(p)
-    return p
+def plan(stage='BUILD'):
+    p={'version':2,'stage':stage,'execution':'PROOF_ONLY','owner':'Debynyhan Banks','ownerPrincipal':c.OWNER,'operationId':OP,
+       'sourceCommit':artifact.SOURCE,'toolCommit':'0'*40,'sourceManifestSha256':c.digest((c.HERE/'source-manifest.json').read_bytes()),
+       'dependencyManifests':{n:c.digest((c.APP/n).read_bytes()) for n in c.DEPENDENCY_MANIFESTS},
+       'window':{k:iso(NOW+d) for k,d in zip(c.WINDOW_KEYS,c.OFFSETS[stage])},'limits':dict(c.LIMITS[stage]),
+       'allowanceUsd':1,'qualification':None,'sdkReview':None,'decision':None}
+    p['retention']={'cloudArtifacts':'RETAIN_REVIEWED_EXISTING_POLICY','privatePurge':p['window']['purgeEnd']}
+    r={'projectNumberSha256':c.digest('123456789012'),'billingAccountSha256':c.digest('billingAccounts/ABC-DEF-GHI')}
+    if stage.endswith('_QUALIFY'):r.update(targetOperationId=BUILD_ID,qualifiedUntil=iso(NOW+7200))
+    else:r['qualificationResourcesSha256']='d'*64
+    if stage=='BUILD':
+        data,pins=upload_fixture();r.update(resolvedInputs=INPUTS,upload=copy.deepcopy(pins))
+    if stage.startswith('DEPLOY'):
+        value,base,sha,reader=release_fixture(operation=JOB,start=NOW+5000,end=NOW+7400);value['status']='PREPARED';value['deployReceipt']=None
+        r.update(release=value,returnUrl='https://fixture.invalid/pay')
+        if stage=='DEPLOY':r.update(roleAclSha256='a'*64,runtimeEnvironmentSha256='b'*64)
+    p['resources']=r;p['inventory']=t.vectors(p);return p
 
 
 class Ports:
-    proof = True
-    def __init__(self, p, archive):
-        self.p = p; self.archive = archive; self.members = {k: False for k, _ in t.GRANTS}
-        self.calls = []; self.overrides = {}; self.fail = None; self.closed = False
-    def call(self, name, variables, deadline, cleanup):
-        self.calls.append((name, cleanup))
-        if self.fail == (name, cleanup):
-            raise RuntimeError('PRIVATE_SENTINEL')
+    proof=True
+    def __init__(self,p,archive):
+        self.p=p;self.archive=archive;self.members={k:False for k,_ in t.GRANTS}
+        self.calls=[];self.overrides={};self.fail=None;self.closed=False
+    def build(self,status='SUCCESS'):
+        raw=artifact.build_request(self.p['operationId'],self.p['resources']['resolvedInputs'],'123')
+        return raw|{'id':BUILD_ID,'projectId':'signmons','status':status,'createTime':iso(NOW+420),
+             'results':{'buildStepImages':['sha256:'+'c'*64]*2,'images':[{'name':raw['images'][0],'digest':'sha256:'+'a'*64}]},
+             'sourceProvenance':{'resolvedStorageSource':raw['source']['storageSource']}}
+    def call(self,name,variables,deadline,cleanup):
+        self.calls.append((name,cleanup))
+        if self.fail==(name,cleanup):raise RuntimeError('PRIVATE_SENTINEL')
         if name in self.overrides:
-            value = self.overrides[name]
-            return value() if callable(value) else copy.deepcopy(value)
-        for kind, role in t.GRANTS:
-            if name == kind+'_policy':
-                return {'bindings': [{'role': role, 'members': [t.MEMBER]}] if self.members[kind] else []}
-            if name == kind+'_add':
-                self.members[kind] = True; return {}
-            if name == kind+'_remove':
-                self.members[kind] = False; return {}
-        return {'owner': [{'account':'debynyhan@signmons.com', 'status':'ACTIVE'}],
-                'identity': {'email':t.IDENTITY, 'disabled':False}, 'bucket':{'name':'signmons_cloudbuild'},
-                'repository':{'name':'projects/signmons/locations/us-east5/repositories/signmons','format':'DOCKER'},
-                'tags':[], 'submit':{'id':BUILD_ID, 'projectId':'signmons'},
-                'poll':{'id':BUILD_ID, 'projectId':'signmons', 'status':'SUCCESS',
-                        'images':[c.IMAGE_PREFIX+':'+self.p['tag']],
-                        'serviceAccount':'projects/signmons/serviceAccounts/'+t.IDENTITY,
-                        'results':{'images':[{'name':c.IMAGE_PREFIX+':'+self.p['tag'],'digest':'sha256:'+'a'*64}]},
-                        'sourceProvenance':{'resolvedStorageSource':{'bucket':'signmons_cloudbuild','object':'source/fixture.gz','generation':'123'}}},
-                'source':self.archive, 'registry':{'image_summary':{'fully_qualified_digest':IMAGE,'digest':'sha256:'+'a'*64}}}[name]
-    def close(self):
-        self.closed = True
+            value=self.overrides[name];return value() if callable(value) else copy.deepcopy(value)
+        for kind,role in t.GRANTS:
+            if name==kind+'_policy':return {'bindings':[{'role':role,'members':[t.MEMBER]}] if self.members[kind] else []}
+            if name==kind+'_add':self.members[kind]=True;return {}
+            if name==kind+'_remove':self.members[kind]=False;return {}
+        if name=='principal_permissions':return {'permissions':(['artifactregistry.repositories.uploadArtifacts','artifactregistry.repositories.downloadArtifacts'] if variables['kind']=='repository' else ['logging.logEntries.create','serviceusage.services.use'])}
+        return {'owner':[{'account':c.OWNER,'status':'ACTIVE'}],'owner_token':{'ready':True},
+                'identity':{'email':t.IDENTITY,'disabled':False},'bucket':{'name':'signmons_cloudbuild'},
+                'repository':{'name':t.REPOSITORY,'format':'DOCKER'},'tags':[],'object_absence':{'absent':True},
+                'upload':{'bucket':'signmons_cloudbuild','name':artifact.object_name(self.p['operationId']),'generation':'123','size':str(len(self.archive))},
+                'source':self.archive,'principal_source':self.archive,'build_token':{'principal':t.IDENTITY,'expiresAt':NOW+1020},
+                'submit':{'name':'projects/signmons/locations/global/operations/test','metadata':{'@type':'type.googleapis.com/google.devtools.cloudbuild.v1.BuildOperationMetadata','build':self.build('QUEUED')}},
+                'poll':self.build(),'cancel':{},'reconcile':{'builds':[self.build()]},
+                'registry':{'name':t.REPOSITORY+'/packages/signmons-calldesk-backend/tags/sa1-'+self.p['operationId'].replace('-',''),
+                            'version':t.REPOSITORY+'/packages/signmons-calldesk-backend/versions/sha256:'+'a'*64}}[name]
+    def close(self):self.closed=True
 
 
 class ContractTests(unittest.TestCase):
@@ -145,7 +162,7 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(c.Stop):c.match_native(value,native,resources)
         c.match_native(value,native,resources,{'workEnd':iso(NOW+2000)})
     def test_json_duplicates_and_nonfinite(self):
-        for raw in (b'{"x":1,"x":2}',b'{"x":NaN}',b'\xff',b'{'*131073):
+        for raw in (b'{"x":1,"x":2}',b'{"x":NaN}',b'\xff',b'{'*131073,b'['*40+b'0'+b']'*40,b'{"n":1e999}'):
             with self.assertRaises(c.Stop):c.strict_json(raw)
     def test_manifest_tamper_at_every_new_dependency(self):
         actual=c.local_bytes
@@ -158,7 +175,7 @@ class ContractTests(unittest.TestCase):
 class BuildTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.archive=artifact.reconstruct()
+        cls.original=artifact.reconstruct();cls.archive=upload_fixture()[0]
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name).resolve();self.root.chmod(0o700)
@@ -168,8 +185,14 @@ class BuildTests(unittest.TestCase):
                        monotonic=lambda:self.elapsed,pause=self.pause)
     def pause(self,seconds):self.now+=seconds;self.elapsed+=seconds
     def test_archive_exact_and_repeatable(self):
-        self.assertEqual(c.digest(self.archive),artifact.SHA256)
-        self.assertEqual(artifact.reconstruct(),self.archive)
+        self.assertEqual(c.digest(self.original),artifact.SHA256);self.assertNotEqual(self.archive,self.original)
+        self.assertEqual(artifact.reconstruct(),self.original);self.assertEqual(artifact.render_upload(INPUTS['node'])[0],self.archive)
+        def entries(raw):
+            with tarfile.open(fileobj=io.BytesIO(raw),mode='r:gz') as archive:
+                return {r.name:(r.mode,archive.extractfile(r).read()) for r in archive}
+        before,after=entries(self.original),entries(self.archive);self.assertEqual(set(before),set(after))
+        changed=[n for n in before if before[n]!=after[n]];self.assertEqual(changed,['Dockerfile'])
+        self.assertEqual(before['Dockerfile'][0],after['Dockerfile'][0]);self.assertEqual(after['Dockerfile'][1].count(INPUTS['node'].encode()),2)
     def test_archive_rejects_link_traversal_or_blob_drift(self):
         original=json.loads((c.HERE/'build-inputs.json').read_text())
         for field,value in [('mode',0o120777),('gitBlob','0'*40),('sha256','0'*64)]:
@@ -178,27 +201,28 @@ class BuildTests(unittest.TestCase):
         bad=copy.deepcopy(original);bad['files']['../Dockerfile']=bad['files'].pop('Dockerfile')
         with self.assertRaises(c.Stop):artifact.reconstruct(manifest=bad)
     def test_success_one_submission_cleanup_and_receipt(self):
-        d=self.driver();r=d.run();self.assertEqual(r['status'],'BUILT');self.assertTrue(r['grantsAbsent'])
+        d=self.driver();r=d.run();self.assertEqual(r['status'],'BUILD_AWAITING_INDEPENDENT');r=self.driver().closeout();self.assertEqual(r['status'],'BUILT');self.assertTrue(r['grantsAbsent'])
         self.assertFalse(any(self.ports.members.values()));self.assertEqual(self.ports.calls.count(('submit',False)),1)
         with self.assertRaises(c.Stop):d.adoption_receipt(r)
         with self.assertRaises(FileExistsError):self.driver().run()
         self.assertEqual(self.ports.calls.count(('submit',False)),1)
     def test_all_command_failures_contain_and_never_retry(self):
-        names=list(t.vectors(self.p))
+        probe=self.driver();probe.run();names={n for n,_ in self.ports.calls}
         for name in names:
             for cleanup in ([True] if name.endswith('_remove') else [False]):
                 with self.subTest(name=name),tempfile.TemporaryDirectory() as root:
-                    old=self.root;self.root=Path(root).resolve();self.root.chmod(0o700)
+                    old=self.root;self.root=Path(root).resolve();self.now=NOW;self.elapsed=0;self.root.chmod(0o700)
                     ports=Ports(self.p,self.archive);ports.fail=(name,cleanup)
                     result=self.driver(ports).run();self.root=old
+                    self.assertIn((name,cleanup),ports.calls)
                     self.assertLessEqual(ports.calls.count(('submit',False)),1)
-                    self.assertNotEqual(result['status'],'BUILT')
+                    self.assertNotIn(result['status'],('BUILT','BUILD_AWAITING_INDEPENDENT'))
                     self.assertNotIn('PRIVATE_SENTINEL',''.join(p.read_text() for p in Path(root).glob('*.json')))
                     for kind in ports.members:
                         if name!=kind+'_remove':self.assertFalse(ports.members[kind])
     def test_preexisting_and_conditional_grants_preserved(self):
         self.ports.members['bucket']=True
-        result=self.driver().run();self.assertNotEqual(result['status'],'BUILT');self.assertTrue(self.ports.members['bucket'])
+        result=self.driver().run();self.assertNotIn(result['status'],('BUILT','BUILD_AWAITING_INDEPENDENT'));self.assertTrue(self.ports.members['bucket'])
         self.assertFalse(any(n.endswith(('_add','_remove')) for n,_ in self.ports.calls))
         with self.assertRaises(c.Stop):b.policy_membership({'bindings':None},t.GRANTS[0][1])
         self.assertEqual(b.policy_membership({'bindings':[{'role':t.GRANTS[0][1],'members':[t.MEMBER],
@@ -207,10 +231,10 @@ class BuildTests(unittest.TestCase):
         package='projects/signmons/locations/us-east5/repositories/signmons/packages/signmons-calldesk-backend'
         row={'tag':package+'/tags/old-fixture','version':package+'/versions/sha256:'+'b'*64}
         self.ports.overrides['tags']=[row]
-        self.assertEqual(self.driver().run()['status'],'BUILT')
+        self.assertEqual(self.driver().run()['status'],'BUILD_AWAITING_INDEPENDENT')
         with tempfile.TemporaryDirectory() as root:
-            self.root=Path(root).resolve();self.root.chmod(0o700);ports=Ports(self.p,self.archive)
-            ports.overrides['tags']=[{**row,'tag':package+'/tags/'+self.p['tag']}]
+            self.root=Path(root).resolve();self.now=NOW;self.elapsed=0;self.root.chmod(0o700);ports=Ports(self.p,self.archive)
+            ports.overrides['tags']=[{**row,'tag':package+'/tags/'+'sa1-'+OP.replace('-','')}]
             self.assertNotEqual(self.driver(ports).run()['status'],'BUILT')
             self.assertFalse(any(n.endswith('_add') for n,_ in ports.calls))
 
@@ -220,7 +244,7 @@ class BuildTests(unittest.TestCase):
                ('poll',{'id':BUILD_ID,'projectId':'signmons','status':'FAILURE'}),('tags',[{'tag':'unknown','version':None}])]
         for name,value in cases:
             with self.subTest(name=name),tempfile.TemporaryDirectory() as root:
-                old=self.root;self.root=Path(root).resolve();self.root.chmod(0o700)
+                old=self.root;self.root=Path(root).resolve();self.now=NOW;self.elapsed=0;self.root.chmod(0o700)
                 ports=Ports(self.p,self.archive);ports.overrides[name]=value
                 r=self.driver(ports).run();self.root=old
                 self.assertNotEqual(r['status'],'BUILT');self.assertFalse(any(ports.members.values()))
@@ -229,13 +253,13 @@ class BuildTests(unittest.TestCase):
         try:
             with self.assertRaises(c.Stop):self.driver().run()
         finally:d.unlock()
-        self.pause(121)
+        self.pause(1201)
         with self.assertRaises(c.Stop):self.driver().run()
         self.assertEqual(self.ports.calls,[])
     def test_rollback_and_monotonic_stall(self):
         d=self.driver();self.now-=1
         with self.assertRaises(c.Stop):d.gate()
-        self.now=NOW;self.elapsed=2000
+        self.now=NOW;self.elapsed=2800
         with self.assertRaises(c.Stop):d.gate()
     def test_sigterm_runs_owned_cleanup_and_restores_handler(self):
         handler=signal.getsignal(signal.SIGTERM)
@@ -244,17 +268,18 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(r['failure'],'INTERRUPTED');self.assertFalse(any(self.ports.members.values()))
         self.assertEqual(signal.getsignal(signal.SIGTERM),handler)
     def test_polling_is_finite_and_cleanup_reserved(self):
-        self.ports.overrides['poll']={'id':BUILD_ID,'projectId':'signmons','status':'WORKING'}
+        self.ports.overrides['poll']=self.ports.build('WORKING')
         r=self.driver().run()
-        self.assertEqual(self.ports.calls.count(('poll',False)),self.p['maxPolls'])
+        self.assertEqual(self.ports.calls.count(('poll',False)),168)
         self.assertEqual(r['status'],'BUILD_UNCONFIRMED');self.assertTrue(r['grantsAbsent'])
-        self.assertLessEqual(r['calls'],self.p['maxCalls'])
+        self.assertLessEqual(r['calls'],sum(self.p['limits'].values()))
     def test_native_operation_cannot_move_attempt_to_another_root(self):
         p=copy.deepcopy(self.p);p['execution']='EXTERNAL'
-        with self.assertRaisesRegex(c.Stop,'BUILD_CANONICAL_ROOT'):t.validate_plan(p)
+        native=object.__new__(t.NativeTransport);native.p=p;native.mode='run'
+        with self.assertRaisesRegex(c.Stop,'BUILD_CANONICAL_ROOT'):b.Build(p,native,self.root)
     def test_preflight_deadline_is_not_extended_by_a_late_response(self):
         def owner():
-            self.pause(181)
+            self.pause(1201)
             return [{'account':'debynyhan@signmons.com','status':'ACTIVE'}]
         self.ports.overrides['owner']=owner
         r=self.driver().run();self.assertEqual(r['status'],'BUILD_UNCONFIRMED')
@@ -286,9 +311,69 @@ class BuildTests(unittest.TestCase):
     def test_native_rejects_extra_inventory_without_process(self):
         p=copy.deepcopy(self.p);p['inventory']['arbitrary']=['auth','print-access-token']
         with self.assertRaises(c.Stop):t.validate_plan(p)
+    def test_native_fixed_upload_and_build_request_boundary(self):
+        p=copy.deepcopy(self.p);p['execution']='EXTERNAL';wire=[]
+        def http(method,url,body,headers,deadline,limit=1048576):
+            wire.append((method,url,body,headers));return 200,{},b'{}'
+        with patch.object(t,'authorize_native',return_value=c.validate_stage(p)),patch.object(time,'time',return_value=NOW), \
+             patch.object(launch,'canonical_root',return_value=self.root),patch.object(artifact,'prepared_upload',return_value=upload_fixture()), \
+             patch.object(t,'bounded_http',side_effect=http):
+            native=t.NativeTransport(p);op=launch.Operation(p,native,self.root,clock=time.time,monotonic=time.monotonic,pause=time.sleep)
+            op.start({});native.owner_token='SYNTHETIC_OWNER_TOKEN_1234567890'
+            op.call('upload');op.call('submit',{'generation':'123'})
+            self.assertEqual(wire[0][0],'POST');self.assertIn('ifGenerationMatch=0',wire[0][1]);self.assertEqual(wire[0][2],self.archive)
+            self.assertEqual(json.loads(wire[1][2]),artifact.build_request(OP,INPUTS,'123'))
+            self.assertTrue(wire[1][1].startswith('https://cloudbuild.googleapis.com/v1/projects/signmons/locations/global/builds?'))
+            self.assertFalse(any(url.endswith('/b') for _,url,_,_ in wire))
+            with self.assertRaises(c.Stop):op.call('upload')
+            with self.assertRaises(c.Stop):op.call('poll',{'buildId':BUILD_ID,'url':'https://evil.invalid'})
+            with self.assertRaises(c.Stop):native._request('POST','https://storage.googleapis.com/storage/v1/b',{},time.monotonic()+1)
+            self.assertEqual(len(wire),2);op.close();self.assertIsNone(native.upload_bytes)
+    def test_uncertain_create_empty_or_ambiguous_reconciliation_consumed(self):
+        for response in ({'builds':[]},{'builds':[self.ports.build(),self.ports.build()]},{'nextPageToken':'next'}):
+            with self.subTest(response=response.keys()),tempfile.TemporaryDirectory() as root:
+                self.root=Path(root).resolve();self.now=NOW;self.elapsed=0;ports=Ports(self.p,self.archive);ports.overrides['submit']=None;ports.overrides['reconcile']=response
+                result=self.driver(ports).run();self.assertIn('PROVIDER_TERMINAL_UNKNOWN',result['residuals'])
+                result=self.driver(ports).closeout();self.assertIn('PROVIDER_TERMINAL_UNKNOWN',result['residuals'])
+                self.assertLessEqual(sum(n=='reconcile' for n,_ in ports.calls),3);self.assertEqual(ports.calls.count(('submit',False)),1)
+    def test_builder_source_generation_and_request_drift_refused(self):
+        for field in ('source','steps','timeout','queueTtl','serviceAccount','results','createTime'):
+            with self.subTest(field=field),tempfile.TemporaryDirectory() as root:
+                self.root=Path(root).resolve();self.now=NOW;self.elapsed=0;ports=Ports(self.p,self.archive);raw=ports.build();raw[field]={} if field in ('source','results') else [] if field=='steps' else 'foreign'
+                ports.overrides['poll']=raw;self.assertEqual(self.driver(ports).run()['status'],'BUILD_UNCONFIRMED')
+    def test_insufficient_shared_budget_refuses_before_dispatch(self):
+        for kind in ('cli','https'):
+            p=copy.deepcopy(self.p);p['limits'][kind]=1
+            with self.assertRaisesRegex(c.Stop,'STAGE_BRANCH_BUDGET'):t.validate_plan(p)
+    def test_explicit_stage_and_owned_purge_after_admission_closes(self):
+        launch.validate(self.p,'BUILD');launch.validate(self.p,'BUILD_CLOSEOUT')
+        with self.assertRaises(c.Stop):launch.validate(self.p,'DEPLOY')
+        d=self.driver();d.start({});d.close()
+        with patch.object(launch,'canonical_root',return_value=self.root):
+            with self.assertRaises(c.Stop):launch.purge(self.p,self.root,clock=lambda:NOW)
+            foreign=self.root/'foreign';foreign.write_text('preserve')
+            with self.assertRaises(c.Stop):launch.purge(self.p,self.root,clock=lambda:NOW+3400)
+            self.assertEqual(foreign.read_text(),'preserve');foreign.unlink()
+            interrupted=self.root/'journal.tmp';interrupted.write_bytes(b'{"partial":');interrupted.chmod(0o600)
+            launch.purge(self.p,self.root,clock=lambda:NOW+3400)
+            self.assertFalse(self.root.exists())
+        self.root.mkdir(mode=0o700);self.now=NOW+3400
+        with self.assertRaises(c.Stop):self.driver().start({})
 
 
 class ProcessTests(unittest.TestCase):
+    def test_http_dripping_or_slow_close_stays_inside_original_deadline(self):
+        class Response:
+            code=200;headers={}
+            def read(self,limit):return b'{}'
+            def close(self):pass
+        for phase in ('read','close'):
+            response=Response();setattr(response,phase,lambda *a:time.sleep(.3))
+            opener=type('Opener',(),{'open':lambda *a,**kw:response})()
+            start=time.monotonic()
+            with patch.object(t.urllib.request,'build_opener',return_value=opener),self.assertRaises(Exception):
+                t.bounded_http('GET','https://fixture.invalid',None,{},start+.12)
+            self.assertLess(time.monotonic()-start,.2)
     def test_bounded_local_process_success_and_invalid_output(self):
         raw=t.owned_process([sys.executable,'-I','-B','-c','print("{}")'],time.monotonic()+3,{})
         self.assertEqual(c.strict_json(raw),{})

@@ -9,6 +9,7 @@ import sys
 import signal
 import threading
 import time
+import datetime as dt
 from contract import (APP, UUID, DIGEST, IMAGE_PREFIX, digest, matches, need, strict_json, Stop)
 from transport import validate_plan, NativeTransport, GRANTS, MEMBER, IDENTITY, ARCHIVE
 
@@ -53,249 +54,209 @@ def source_object(value):
     return 'gs://' + value['bucket'] + '/' + value['object'] + '#' + value['generation']
 
 
-class Build:
-    def __init__(self, plan, ports, root, clock=time.time, monotonic=time.monotonic, pause=time.sleep):
-        self.p = copy.deepcopy(plan); self.times = validate_plan(self.p)
-        proof = self.p['execution'] == 'PROOF_ONLY'
-        need((proof and getattr(ports, 'proof', False) is True) or
-             (not proof and type(ports) is NativeTransport and ports.p == self.p and
-              clock is time.time and monotonic is time.monotonic and pause is time.sleep), 'BUILD_PORT_AUTHORITY')
-        self.ports, self.clock, self.monotonic, self.pause = ports, clock, monotonic, pause
-        self.disk = storage(); self.root = self.disk.private_root(root)
-        if not proof:
-            need(self.root == Path('/private/tmp/signmons-sa1-build-' + self.p['operationId']), 'BUILD_CANONICAL_ROOT')
-        self.lock = None; self.j = None; self.last = clock(); self.origin = self.last
-        self.mono_start = monotonic(); self.phase_end = None; self.calls = 0
-        self.persistence = True
-        self.previous_handlers = {}
-        ledgers = sorted(self.root.glob('call-*.json'))
-        for ordinal, path in enumerate(ledgers, 1):
-            need(path.name == f'call-{ordinal:03d}.json', 'BUILD_CALL_LEDGER')
-            row = self.disk.read(path)
-            need(type(row) is dict and set(row) == {'operationId', 'planSha256', 'name', 'cleanup'} and
-                 row['operationId'] == self.p['operationId'] and row['planSha256'] == digest(self.p) and
-                 row['name'] in self.p['inventory'] and type(row['cleanup']) is bool, 'BUILD_CALL_LEDGER')
-        self.calls = len(ledgers)
 
-    def reserve(self, path, value):
-        self.disk.reserve(path, value)
-        fd = os.open(self.root, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-    def signals(self):
-        if threading.current_thread() is threading.main_thread():
-            def interrupt(signum, frame):
-                raise KeyboardInterrupt()
-            for signum in (signal.SIGINT, signal.SIGTERM):
-                self.previous_handlers[signum] = signal.signal(signum, interrupt)
-
-    def restore_signals(self):
-        for signum, handler in self.previous_handlers.items():
-            signal.signal(signum, handler)
-        self.previous_handlers.clear()
-
-    def lock_entry(self):
-        self.lock = os.open(self.root / 'entry.lock', os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        try:
-            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BaseException:
-            os.close(self.lock); self.lock = None; raise Stop('BUILD_RUNNING') from None
-
-    def unlock(self):
-        if self.lock is not None:
-            os.close(self.lock); self.lock = None
-
-    def gate(self, cleanup=False):
-        now = self.clock(); elapsed = self.monotonic() - self.mono_start
-        need(now >= self.last and elapsed >= 0 and now - self.origin <= elapsed + 2, 'BUILD_CLOCK')
-        self.last = now
-        end = self.times['cleanupEnd' if cleanup else 'workEnd']
-        if self.phase_end is not None:
-            end = min(end, self.phase_end)
-        need(self.times['start'] <= now < end, 'BUILD_DEADLINE')
-        # Bound wall-clock rollback/stall using the monotonic interval too.
-        need(elapsed < end - self.origin, 'BUILD_MONOTONIC_DEADLINE')
-        return end
-
-    def save(self):
-        try:
-            self.disk.atomic(self.root / 'journal.json', self.j)
-        except BaseException:
-            self.persistence = False
-            raise
-
-    def call(self, name, variables=None, cleanup=False):
-        deadline = self.gate(cleanup)
-        need(self.calls < self.p['maxCalls'] - (0 if cleanup else 12), 'BUILD_CALL_LIMIT')
-        self.calls += 1
-        self.reserve(self.root / f'call-{self.calls:03d}.json', {'operationId': self.p['operationId'],
-                     'planSha256': digest(self.p), 'name': name, 'cleanup': cleanup})
-        value = self.ports.call(name, variables or {}, deadline, cleanup)
-        self.gate(cleanup)
-        return value
-
+import contract as c
+import transport as t
+import artifact
+from launch import Operation
+SOURCE = c.APPLICATION_SOURCE
+class Build(Operation):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        need(self.p['stage']=='BUILD','BUILD_STAGE')
     def preflight(self):
-        need(self.call('owner') == [{'account': 'debynyhan@signmons.com', 'status': 'ACTIVE'}], 'BUILD_OWNER')
-        need(self.call('identity') == {'email': IDENTITY, 'disabled': False}, 'BUILD_IDENTITY_STATE')
-        need(self.call('bucket') == {'name': 'signmons_cloudbuild'}, 'BUILD_BUCKET')
-        repo = self.call('repository')
-        need(type(repo) is dict and set(repo) == {'name', 'format'} and repo['format'] == 'DOCKER' and
-             repo['name'] == 'projects/signmons/locations/us-east5/repositories/signmons', 'BUILD_REPOSITORY')
-        tags = self.call('tags'); need(type(tags) is list and len(tags) <= 1000, 'BUILD_TAGS')
-        package = 'projects/signmons/locations/us-east5/repositories/signmons/packages/signmons-calldesk-backend'
-        seen = set()
+        need(self.call('owner')==[{'account':c.OWNER,'status':'ACTIVE'}],'BUILD_OWNER')
+        need(self.call('owner_token')=={'ready':True},'OWNER_TOKEN')
+        identity=self.call('identity')
+        need(identity=={'email':IDENTITY,'disabled':False} and identity['disabled'] is False,'BUILD_IDENTITY_STATE')
+        bucket=self.call('bucket');repo=self.call('repository')
+        need(type(bucket) is dict and bucket.get('name')=='signmons_cloudbuild','BUILD_BUCKET')
+        need(type(repo) is dict and repo.get('name')==t.REPOSITORY and repo.get('format')=='DOCKER','BUILD_REPOSITORY')
+        if self.p['execution']=='EXTERNAL':
+            from qualification import build_resources
+            ref=c.receipt_reference(self.p['qualification']);qualified=c.strict_json(c.read_receipt(ref))['observations']
+            number=str(bucket.get('projectNumber'));need(c.digest(number)==self.p['resources']['projectNumberSha256'],'BUILD_PROJECT_DRIFT')
+            current=build_resources(bucket,repo,number)
+            need(all(qualified.get(k)==v for k,v in current.items()),'BUILD_RETENTION_DRIFT')
+        tags=self.call('tags');need(type(tags) is list and len(tags)<=1000,'BUILD_TAGS')
+        package=t.REPOSITORY+'/packages/signmons-calldesk-backend';seen=set()
         for row in tags:
-            need(type(row) is dict and set(row) == {'tag', 'version'} and
-                 matches(re.escape(package) + r'/tags/[A-Za-z0-9_.-]+', row['tag']) and
-                 matches(re.escape(package) + '/versions/sha256:' + DIGEST, row['version']), 'BUILD_TAG_OUTPUT')
-            need(row['tag'] not in seen, 'BUILD_TAG_DUPLICATE'); seen.add(row['tag'])
-            need(row['tag'] != package + '/tags/' + self.p['tag'], 'BUILD_TAG_EXISTS')
-        for kind, role in GRANTS:
-            need(policy_membership(self.call(kind + '_policy'), role) == 'ABSENT', 'BUILD_GRANT_PREEXISTS')
-        for kind, role in GRANTS:
-            self.gate(); need(self.clock() < self.times['cutoff'], 'BUILD_START_CUTOFF')
-            self.j['intents'].append(kind); self.save()
-            self.call(kind + '_add')
-            need(policy_membership(self.call(kind + '_policy'), role) == 'EXACT', 'BUILD_GRANT_UNCONFIRMED')
-
+            need(type(row) is dict and set(row)=={'tag','version'} and matches(re.escape(package)+r'/tags/[A-Za-z0-9_.-]+',row['tag'])
+                 and matches(re.escape(package)+'/versions/sha256:'+DIGEST,row['version']),'BUILD_TAG_OUTPUT')
+            need(row['tag'] not in seen and row['tag']!=package+'/tags/sa1-'+self.p['operationId'].replace('-',''),'BUILD_TAG_EXISTS');seen.add(row['tag'])
+        need(self.call('object_absence')=={'absent':True},'BUILD_OBJECT_EXISTS')
+        for kind,role in GRANTS:need(policy_membership(self.call(kind+'_policy'),role)=='ABSENT','BUILD_GRANT_PREEXISTS')
+        for kind,role in GRANTS:
+            self.j['intents'].append(kind);self.save()
+            try:self.call(kind+'_add')
+            except BaseException:self.j['uncertain'].append(kind);raise
+            need(policy_membership(self.call(kind+'_policy'),role)=='EXACT','BUILD_GRANT_UNCONFIRMED')
+        self.wait(420)
+    def upload_and_qualify(self):
+        self.j['uploaded']=True;self.save()
+        raw=self.call('upload');obj=artifact.object_name(self.p['operationId']);pin=self.p['resources']['upload']
+        need(type(raw) is dict and raw.get('bucket')=='signmons_cloudbuild' and raw.get('name')==obj and
+             matches(r'[1-9][0-9]{0,24}',raw.get('generation')) and raw.get('size')==str(pin['bytes']),'UPLOAD_ACK')
+        self.j['generation']=raw['generation'];self.save()
+        variables={'generation':self.j['generation']}
+        data=self.call('source',variables);need(type(data) is bytes and len(data)==pin['bytes'] and digest(data)==pin['sha256'],'UPLOAD_HASH')
+        token=self.call('build_token');need(type(token) is dict and token.get('principal')==IDENTITY and
+             type(token.get('expiresAt')) in (int,float) and self.clock()+60<token['expiresAt']<=self.clock()+602,'BUILD_TOKEN_HORIZON')
+        for kind,permissions in [('repository',['artifactregistry.repositories.uploadArtifacts','artifactregistry.repositories.downloadArtifacts']),
+                                  ('project',['logging.logEntries.create','serviceusage.services.use'])]:
+            value=self.call('principal_permissions',{'kind':kind})
+            need(type(value) is dict and set(value)=={'permissions'} and type(value['permissions']) is list and
+                 sorted(value['permissions'])==sorted(permissions),'BUILD_EFFECTIVE_ACCESS')
+        data=self.call('principal_source',variables)
+        need(type(data) is bytes and len(data)==pin['bytes'] and digest(data)==pin['sha256'],'BUILD_PRINCIPAL_SOURCE')
+        self.j['principalVerified']=True;self.save()
+    def owned(self,raw):
+        need(type(raw) is dict and matches(UUID,raw.get('id')) and raw.get('projectId')=='signmons','BUILD_POLL_ID')
+        expected=artifact.build_request(self.p['operationId'],self.p['resources']['resolvedInputs'],self.j['generation'])
+        for key in ('source','images','tags','serviceAccount','timeout','queueTtl'):need(raw.get(key)==expected[key],'BUILD_OUTPUT_PINS')
+        need(raw.get('options')==expected['options'],'BUILD_OPTIONS')
+        steps=raw.get('steps');need(type(steps) is list and len(steps)==2 and all(type(a) is dict and
+             set(b)<=set(a)<=set(b)|{'timing','pullTiming','status','exitCode'} and
+             all(a.get(k)==v for k,v in b.items()) for a,b in zip(steps,expected['steps'])),'BUILD_STEPS')
+        need(not any(raw.get(k) for k in ('substitutions','secrets','availableSecrets','buildTriggerId','logsBucket','artifacts','approval')),'BUILD_UNREQUESTED_CONFIGURATION')
+        try:created=dt.datetime.fromisoformat(raw['createTime'].replace('Z','+00:00'))
+        except (KeyError,ValueError,TypeError,AttributeError):raise c.Stop('BUILD_CREATE_TIME') from None
+        need(created.tzinfo is not None and self.times['start']<=created.timestamp()<=self.times['workEnd'],'BUILD_CREATE_TIME')
+        need(self.j['buildId'] is None or raw['id']==self.j['buildId'],'BUILD_FOREIGN_ID')
+        state=raw.get('status');need(state in ('PENDING','QUEUED','WORKING','SUCCESS','FAILURE','INTERNAL_ERROR','TIMEOUT','CANCELLED','EXPIRED'),'BUILD_STATUS')
+        return state
+    def success(self,raw,cleanup=False):
+        pin=self.p['resources']['upload'];resolved=self.p['resources']['resolvedInputs'];result=raw.get('results')
+        need(type(result) is dict and result.get('buildStepImages')==[resolved['builder'].split('@')[1]]*2,'BUILDER_PROVENANCE')
+        images=result.get('images');name=c.IMAGE_PREFIX+':sa1-'+self.p['operationId'].replace('-','')
+        need(type(images) is list and len(images)==1 and type(images[0]) is dict and images[0].get('name')==name
+             and matches('sha256:'+DIGEST,images[0].get('digest')),'BUILD_IMAGE')
+        source=raw.get('sourceProvenance',{}).get('resolvedStorageSource')
+        need(source=={'bucket':'signmons_cloudbuild','object':artifact.object_name(self.p['operationId']),'generation':self.j['generation']},'BUILD_SOURCE_OBJECT')
+        data=self.call('source',{'generation':self.j['generation']},cleanup)
+        need(type(data) is bytes and len(data)==pin['bytes'] and digest(data)==pin['sha256'],'BUILD_SOURCE_PROVENANCE')
+        registry=self.call('registry',cleanup=cleanup)
+        need(type(registry) is dict and registry.get('name')==t.REPOSITORY+'/packages/signmons-calldesk-backend/tags/sa1-'+self.p['operationId'].replace('-','')
+             and registry.get('version')==t.REPOSITORY+'/packages/signmons-calldesk-backend/versions/'+images[0]['digest'],'BUILD_REGISTRY_DIGEST')
+        self.j['image']=c.IMAGE_PREFIX+'@'+images[0]['digest'];self.j['sourceVerified']=True
+        self.j['registryDigestVerified']=True;self.save()
     def observe(self):
-        self.phase_end = min(self.times['workEnd'], self.clock() + 1300)
-        self.j['submitted'] = True; self.save()  # Uncertain submit consumes the attempt.
-        need(self.clock() < self.times['cutoff'], 'BUILD_START_CUTOFF')
-        raw = self.call('submit')
-        need(type(raw) is dict and matches(UUID, raw.get('id')) and raw.get('projectId') == 'signmons', 'BUILD_SUBMIT_OUTPUT')
-        self.j['buildId'] = raw['id']; self.save()
-        final = None
-        for ordinal in range(self.p['maxPolls']):
-            raw = self.call('poll', {'buildId': self.j['buildId']})
-            need(type(raw) is dict and raw.get('id') == self.j['buildId'] and raw.get('projectId') == 'signmons', 'BUILD_POLL_ID')
-            state = raw.get('status')
-            need(state in ('QUEUED', 'WORKING', 'SUCCESS', 'FAILURE', 'INTERNAL_ERROR', 'TIMEOUT', 'CANCELLED', 'EXPIRED'), 'BUILD_STATUS')
-            if state == 'SUCCESS':
-                final = raw; break
-            if state not in ('QUEUED', 'WORKING'):
-                raise Stop('BUILD_TERMINAL_FAILURE')
-            if ordinal + 1 < self.p['maxPolls']:
-                self.pause(min(self.p['pollSeconds'], max(0, self.gate() - self.clock())))
-        need(final is not None, 'BUILD_OBSERVATION_UNKNOWN')
-        need(final.get('images') == [IMAGE_PREFIX + ':' + self.p['tag']] and
-             final.get('serviceAccount') == 'projects/signmons/serviceAccounts/' + IDENTITY, 'BUILD_OUTPUT_PINS')
-        images = final.get('results', {}).get('images')
-        need(type(images) is list and len(images) == 1 and type(images[0]) is dict and
-             images[0].get('name') == IMAGE_PREFIX + ':' + self.p['tag'] and
-             matches('sha256:' + DIGEST, images[0].get('digest')), 'BUILD_IMAGE')
-        image = IMAGE_PREFIX + '@' + images[0]['digest']
-        provenance = final.get('sourceProvenance', {}).get('resolvedStorageSource')
-        source = source_object(provenance)
-        raw = self.call('source', {'sourceObjectGeneration': source})
-        need(type(raw) is bytes and len(raw) == 610516 and digest(raw) == ARCHIVE, 'BUILD_SOURCE_PROVENANCE')
-        registry = self.call('registry')
-        summary = registry.get('image_summary') if type(registry) is dict else None
-        need(type(summary) is dict and summary.get('fully_qualified_digest') == image and
-             summary.get('digest') == images[0]['digest'], 'BUILD_REGISTRY_DIGEST')
-        self.j['image'] = image; self.j['sourceVerified'] = True
-        self.j['registryDigestVerified'] = True; self.save()
-
+        need(self.clock()<self.times['cutoff'],'BUILD_START_CUTOFF')
+        request=artifact.build_request(self.p['operationId'],self.p['resources']['resolvedInputs'],self.j['generation'])
+        self.j['requestSha256']=digest(request);self.j['submitted']=True;self.save()
+        response=self.call('submit',{'generation':self.j['generation']})
+        need(type(response) is dict and type(response.get('metadata')) is dict and
+             response['metadata'].get('@type')=='type.googleapis.com/google.devtools.cloudbuild.v1.BuildOperationMetadata','BUILD_OPERATION_OUTPUT')
+        raw=response['metadata'].get('build');self.owned(raw)
+        need(c.matches(r'projects/(signmons|[0-9]+)/locations/global/operations/[A-Za-z0-9_-]+',response.get('name')),'BUILD_OPERATION_NAME')
+        self.j['buildId']=raw['id'];self.save()
+        for ordinal in range(168):
+            raw=self.call('poll',{'buildId':self.j['buildId']});state=self.owned(raw)
+            if state not in ('PENDING','QUEUED','WORKING'):
+                self.j['terminal']=state;self.save()
+                if state=='SUCCESS':self.success(raw);return
+                raise c.Stop('BUILD_TERMINAL_FAILURE')
+            self.wait(5)
+        raise c.Stop('BUILD_OBSERVATION_UNKNOWN')
     def run(self):
-        self.lock_entry(); self.signals()
         try:
-            self.gate(); need(self.clock() < self.times['cutoff'], 'BUILD_START_CUTOFF')
-            self.reserve(self.root / 'attempt.json', {'operationId': self.p['operationId'], 'planSha256': digest(self.p)})
-            self.j = {'operationId': self.p['operationId'], 'planSha256': digest(self.p), 'intents': [],
-                      'submitted': False, 'buildId': None, 'image': None, 'sourceVerified': False,
-                      'registryDigestVerified': False, 'failure': None}
+            self.start({'intents':[],'uncertain':[],'uploaded':False,'generation':None,'submitted':False,'buildId':None,
+                        'terminal':None,'image':None,'sourceVerified':False,'registryDigestVerified':False,
+                        'principalVerified':False,'requestSha256':None,'failure':None})
             try:
-                self.save(); self.phase_end = min(self.times['workEnd'], self.clock() + 180)
-                self.preflight(); self.observe()
+                self.phase_end=min(self.times['cutoff'],self.clock()+1200)
+                self.preflight();self.upload_and_qualify();self.phase_end=None;self.observe()
             except BaseException as error:
-                # Classification deliberately ignores arbitrary exception payloads.
-                self.j['failure'] = ('INTERRUPTED' if isinstance(error, (KeyboardInterrupt, SystemExit)) else
-                                     'BUILD_TERMINAL_FAILURE' if isinstance(error, Stop) and error.args == ('BUILD_TERMINAL_FAILURE',) else
-                                     'BUILD_OUTCOME_UNKNOWN')
-                try:
-                    self.save()
-                except BaseException:
-                    self.persistence = False
+                self.j['failure']='INTERRUPTED' if isinstance(error,(KeyboardInterrupt,SystemExit)) else 'BUILD_OUTCOME_UNKNOWN'
+                try:self.save()
+                except BaseException:self.persistence=False
             return self.cleanup()
-        finally:
-            self.ports.close(); self.restore_signals(); self.unlock()
-
+        finally:self.close()
+    def provider_closeout(self):
+        if not self.j['submitted']:return []
+        residual=[]
+        try:
+            if self.j['buildId'] is None:
+                for _ in range(2 if self.mode=='closeout' else 1):
+                    response=self.call('reconcile',cleanup=True)
+                    need(type(response) is dict and set(response)<={'builds','nextPageToken'} and not response.get('nextPageToken'),'BUILD_RECONCILE_PAGE')
+                    rows=response.get('builds',[]);need(type(rows) is list and len(rows)<=1,'BUILD_RECONCILE_AMBIGUOUS')
+                    if rows:
+                        self.owned(rows[0]);self.j['buildId']=rows[0]['id'];self.save();break
+            need(self.j['buildId'] is not None,'BUILD_ID_UNKNOWN')
+            for ordinal in range(6):
+                raw=self.call('poll',{'buildId':self.j['buildId']},True);state=self.owned(raw)
+                if state not in ('PENDING','QUEUED','WORKING'):
+                    self.j['terminal']=state;self.save();return []
+                if not self.named.get('cancel',0):self.call('cancel',{'buildId':self.j['buildId']},True)
+                if ordinal<5:self.wait(2,True)
+            residual.append('PROVIDER_TERMINAL_UNKNOWN')
+        except BaseException:residual.append('PROVIDER_TERMINAL_UNKNOWN')
+        return residual
     def cleanup(self):
-        self.phase_end = min(self.times['cleanupEnd'], self.clock() + 180)
-        states = {}; residuals = []
-        for kind, role in GRANTS:
-            if kind not in self.j['intents']:
-                states[kind] = 'NOT_OWNED'; continue
-            absent = self.root / (kind + '-absent.json')
-            removal = self.root / (kind + '-remove-attempt.json')
-            proof = {'operationId': self.p['operationId'], 'planSha256': digest(self.p), 'kind': kind}
+        self.phase_end=None;residuals=self.provider_closeout();states={}
+        for kind,role in GRANTS:
+            if kind not in self.j['intents']:states[kind]='NOT_OWNED';continue
+            proof={'operationId':self.p['operationId'],'planSha256':digest(self.p),'kind':kind}
+            absent=self.root/(kind+'-absent.json');checked=self.root/(kind+'-cleanup-check.json')
             try:
                 if absent.exists():
-                    need(self.disk.read(absent) == proof, 'BUILD_CLEANUP_MARKER')
-                    # Never touch a later membership after previously verified absence.
-                    need(policy_membership(self.call(kind + '_policy', cleanup=True), role) == 'ABSENT', 'BUILD_LATER_MEMBERSHIP')
-                    states[kind] = 'VERIFIED_ABSENT'; continue
-                checked = self.root / (kind + '-cleanup-check.json')
-                prior_check = checked.exists()
-                if prior_check:
-                    need(self.disk.read(checked) == proof, 'BUILD_CLEANUP_MARKER')
+                    need(self.read(absent)==proof and policy_membership(self.call(kind+'_policy',cleanup=True),role)=='ABSENT','BUILD_LATER_MEMBERSHIP')
                 else:
-                    self.reserve(checked, proof)
-                membership = policy_membership(self.call(kind + '_policy', cleanup=True), role)
-                need(membership != 'CONDITIONAL', 'BUILD_GRANT_OWNERSHIP_UNKNOWN')
-                if membership != 'ABSENT':
-                    # One durable removal attempt: uncertainty cannot remove a later grant on retry.
-                    need(not prior_check, 'BUILD_CLEANUP_OWNERSHIP_UNCERTAIN')
-                    self.reserve(removal, proof)
-                    self.call(kind + '_remove', cleanup=True)
-                need(policy_membership(self.call(kind + '_policy', cleanup=True), role) == 'ABSENT', 'BUILD_CLEANUP_UNKNOWN')
-                self.reserve(absent, proof); states[kind] = 'VERIFIED_ABSENT'
-            except BaseException:
-                states[kind] = 'UNKNOWN'; residuals.append(kind)
-        all_absent = all(v == 'VERIFIED_ABSENT' for v in states.values())
-        if not self.persistence:
-            residuals.append('PERSISTENCE_UNKNOWN')
-        result = {'operationId': self.p['operationId'], 'execution': self.p['execution'], 'status': 'BUILT' if
-                  self.j['image'] and all_absent and not residuals and self.j['failure'] is None else 'BUILD_UNCONFIRMED',
-                  'sourceCommit': self.p['sourceCommit'], 'archiveSha256': self.p['archiveSha256'],
-                  'image': self.j['image'], 'sourceVerified': self.j['sourceVerified'],
-                  'registryDigestVerified': self.j['registryDigestVerified'], 'grantsAbsent': all_absent,
-                  'cleanup': states, 'residuals': residuals, 'failure': self.j['failure'], 'calls': self.calls}
-        try:
-            self.disk.atomic(self.root / 'result.json', result)
-        except BaseException:
-            result['status'] = 'BUILD_UNCONFIRMED'; result['residuals'].append('RESULT_PERSISTENCE_UNKNOWN')
-        return result
-
+                    prior=checked.exists()
+                    if prior:need(self.read(checked)==proof,'BUILD_CLEANUP_MARKER')
+                    else:self.reserve(checked,proof)
+                    state=policy_membership(self.call(kind+'_policy',cleanup=True),role)
+                    need(state!='CONDITIONAL','BUILD_GRANT_OWNERSHIP_UNKNOWN')
+                    if state!='ABSENT':
+                        need(not prior,'BUILD_CLEANUP_OWNERSHIP_UNCERTAIN')
+                        self.reserve(self.root/(kind+'-remove-attempt.json'),proof);self.call(kind+'_remove',cleanup=True)
+                    need(policy_membership(self.call(kind+'_policy',cleanup=True),role)=='ABSENT','BUILD_CLEANUP_UNKNOWN')
+                    self.reserve(absent,proof)
+                states[kind]='VERIFIED_ABSENT'
+            except BaseException:states[kind]='UNKNOWN';residuals.append(kind)
+        residuals+=['MUTATION_UNCERTAIN:'+x for x in self.j['uncertain']]
+        if not self.persistence:residuals.append('PERSISTENCE_UNKNOWN')
+        clean=all(v=='VERIFIED_ABSENT' for v in states.values())
+        good=bool(self.j['image'] and self.j['terminal']=='SUCCESS' and self.j['principalVerified'] and
+                  self.j['sourceVerified'] and self.j['registryDigestVerified'] and clean and not residuals and self.j['failure'] is None)
+        result={'version':2,'status':('BUILT' if self.mode=='closeout' else 'BUILD_AWAITING_INDEPENDENT') if good else 'BUILD_UNCONFIRMED',
+                'sourceCommit':SOURCE,'archiveSha256':ARCHIVE,'image':self.j['image'],'sourceVerified':self.j['sourceVerified'],
+                'registryDigestVerified':self.j['registryDigestVerified'],'grantsAbsent':clean,
+                'cleanup':states,'residuals':residuals,'failure':self.j['failure'],'terminalState':self.j['terminal'],
+                'buildId':self.j['buildId'],'uploadedArchiveSha256':self.p['resources']['upload']['sha256'],
+                'uploadedArchiveBytes':self.p['resources']['upload']['bytes'],
+                'effectiveDockerfileSha256':self.p['resources']['upload']['dockerfileSha256'],
+                'requestSha256':self.j['requestSha256'],'resolvedInputs':self.p['resources']['resolvedInputs']}
+        return self.finish(result)
     def closeout(self):
-        self.lock_entry(); self.signals()
         try:
-            self.phase_end = min(self.times['cleanupEnd'], self.clock() + 180); self.gate(True)
-            proof = {'operationId': self.p['operationId'], 'planSha256': digest(self.p)}
-            need(self.disk.read(self.root / 'attempt.json') == proof, 'BUILD_ATTEMPT_BINDING')
-            self.reserve(self.root / 'independent-attempt.json', proof)
-            self.j = self.disk.read(self.root / 'journal.json')
-            need(type(self.j) is dict and set(self.j) == {'operationId', 'planSha256', 'intents', 'submitted',
-                 'buildId', 'image', 'sourceVerified', 'registryDigestVerified', 'failure'} and
-                 all(self.j[k] == v for k, v in proof.items()) and
-                 type(self.j['intents']) is list and len(self.j['intents']) == len(set(self.j['intents'])) and
-                 all(x in dict(GRANTS) for x in self.j['intents']), 'BUILD_JOURNAL_SCOPE')
-            for key in ('submitted', 'sourceVerified', 'registryDigestVerified'):
-                need(type(self.j[key]) is bool, 'BUILD_JOURNAL_SCOPE')
-            need(self.j['buildId'] is None or matches(UUID, self.j['buildId']), 'BUILD_JOURNAL_SCOPE')
-            need(self.j['image'] is None or matches(re.escape(IMAGE_PREFIX) + '@sha256:' + DIGEST, self.j['image']), 'BUILD_JOURNAL_SCOPE')
-            need(self.j['failure'] in (None, 'INTERRUPTED', 'BUILD_TERMINAL_FAILURE', 'BUILD_OUTCOME_UNKNOWN'), 'BUILD_JOURNAL_SCOPE')
+            self.mode='closeout';self.resume()
+            fields={'operationId','planSha256','intents','uncertain','uploaded','generation','submitted','buildId','terminal','image',
+                    'sourceVerified','registryDigestVerified','principalVerified','requestSha256','failure'}
+            need(set(self.j)==fields,'BUILD_JOURNAL_SCOPE')
+            for field in ('intents','uncertain'):
+                value=self.j[field];need(type(value) is list and len(value)==len(set(value)) and all(x in dict(GRANTS) for x in value),'BUILD_JOURNAL_SCOPE')
+            for field in ('uploaded','submitted','sourceVerified','registryDigestVerified','principalVerified'):need(type(self.j[field]) is bool,'BUILD_JOURNAL_SCOPE')
+            need(self.j['buildId'] is None or matches(UUID,self.j['buildId']),'BUILD_JOURNAL_SCOPE')
+            need(self.j['generation'] is None or matches(r'[1-9][0-9]{0,24}',self.j['generation']),'BUILD_JOURNAL_SCOPE')
+            need(self.j['image'] is None or matches(re.escape(c.IMAGE_PREFIX)+'@sha256:'+DIGEST,self.j['image']),'BUILD_JOURNAL_SCOPE')
+            need(self.j['failure'] in (None,'INTERRUPTED','BUILD_OUTCOME_UNKNOWN'),'BUILD_JOURNAL_SCOPE')
+            need(self.j['terminal'] in (None,'SUCCESS','FAILURE','INTERNAL_ERROR','TIMEOUT','CANCELLED','EXPIRED') and
+                 (self.j['requestSha256'] is None or matches(DIGEST,self.j['requestSha256'])) and
+                 set(self.j['uncertain'])<=set(self.j['intents']),'BUILD_JOURNAL_SCOPE')
+            need(self.call('owner',cleanup=True)==[{'account':c.OWNER,'status':'ACTIVE'}],'BUILD_OWNER')
+            self.call('owner_token',cleanup=True)
             return self.cleanup()
-        finally:
-            self.ports.close(); self.restore_signals(); self.unlock()
-
-    def adoption_receipt(self, result):
-        need(self.p['execution'] == 'EXTERNAL' and type(self.ports) is NativeTransport and
-             result.get('execution') == 'EXTERNAL' and result == self.disk.read(self.root / 'result.json') and
-             result.get('status') == 'BUILT' and result.get('residuals') == [] and
-             result.get('grantsAbsent') is True, 'BUILD_NOT_ADOPTABLE')
-        return {k: result[k] for k in ('operationId', 'execution', 'status', 'sourceCommit', 'archiveSha256',
-                                     'image', 'sourceVerified', 'registryDigestVerified', 'grantsAbsent')}
+        finally:self.close()
+    def adoption_receipt(self,result,independent_ref=None):
+        need(self.p['execution']=='EXTERNAL' and type(self.ports) is NativeTransport and result==self.read(self.root/'independent-result.json')
+             and result['status']=='BUILT' and result['independent'] is True and not result['residuals'],'BUILD_NOT_ADOPTABLE')
+        keys=('version','operationId','execution','status','sourceCommit','archiveSha256','image','sourceVerified','registryDigestVerified',
+              'grantsAbsent','uploadedArchiveSha256','uploadedArchiveBytes','effectiveDockerfileSha256','requestSha256','resolvedInputs','buildId','terminalState')
+        payload={k:result[k] for k in keys}
+        if independent_ref is None:return payload
+        ref=c.receipt_reference(independent_ref);raw=c.read_receipt(ref)
+        need(c.digest(raw)==ref['sha256'] and c.strict_json(raw)=={'version':2,'operationId':self.p['operationId'],'execution':'EXTERNAL',
+             'status':'INDEPENDENTLY_VERIFIED','evidenceSha256':digest(payload)},'INDEPENDENT_RECEIPT')
+        return {**payload,'independentCloseout':ref}

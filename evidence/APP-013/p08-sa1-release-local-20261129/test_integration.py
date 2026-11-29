@@ -145,6 +145,8 @@ class IntegrationTests(unittest.TestCase):
         scope=self.value['scope'];vectors=[scope,{**scope,'version':True},{**scope,'expiresAt':iso(NOW+4501)},
                  {**scope,'notBefore':'2026-02-30T00:00:00Z'},{**scope,'operationId':'foreign'},
                  {**scope,'revision':'foreign'},{**scope,'expiresAt':iso(NOW+4500)}]
+        # Deployment precedes this future authentication interval; the compiled parser sees the same exact literal.
+        vectors.append({**scope,'notBefore':iso(NOW+5000),'expiresAt':iso(NOW+7400)})
         script="const fs=require('fs');const {parseAuthDiagnosticScope}=require('./dist/auth/auth-diagnostic.js');process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(0,'utf8')).map(x=>{try{parseAuthDiagnosticScope(JSON.stringify(x));return true}catch{return false}})))"
         r=subprocess.run(['node','-e',script],cwd=c.BACKEND,input=json.dumps(vectors),text=True,capture_output=True,check=True)
         expected=[]

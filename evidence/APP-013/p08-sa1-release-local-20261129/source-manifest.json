@@ -1,18 +1,31 @@
 {
   "files": {
-    "artifact.py": "8d8803e74319c4fb8033e11ceb53f87a18ec5a5e83b3473370bd425d3c7bbe19",
+    "artifact.py": "7a0871128d927540179f480f2c3a759ff6ecfaa695332bc0b8efd95598e65933",
     "build-inputs.json": "5de9123e78453d5215872aad84c48e5401127b67d5e513765b7650bab2442953",
-    "build.py": "a36f82810a2585222bd02044d6e89000f7f58dab48c224c05edbc7dda0631bf0",
-    "contract.py": "1b28218fa8919a3fb794bbfdc7c992f37f0c133292924afa7d802a17e628cc3c",
-    "deployment.py": "908ebf398e93f3cf70c395e467081c27ef7f94c570c6d65f9e02284748a5ea56",
+    "build.py": "c6fbd97505ff05a2879a41cd9240ca9644d4ae9db60c37650cb946915a5e348a",
+    "contract.py": "eacee9e1668c6a0587a16765b9130d3faa5482d4da10333f5d998b734b520c24",
+    "deployment.py": "6bdef55db12c7a2975d9734f52aaf4414d123dadd348212da299da898953990c",
+    "launch.py": "0314f7d38e4baf40ee9b85b47af63310f8f6d71e4d00c7eb646f72de58eaaa9e",
+    "lifecycle.py": "351a1e1ea674479b2787fc16b6edd22ab0eeb38b7535bda6e1fe393f50983a04",
+    "qualification.py": "42fd4d9c086d82b931eaab48a61aef9cc3f7d579ab718e6701d6a365a1ce74e5",
     "release-binding.json": "e3fa0375ffb129e329526044ef05271c01dae4482a53671c348b696ec92ed155",
-    "test_integration.py": "b6612bfa1ea2676d34d0c6f4077a00aadc8900d6d96e913af00fb08ac91a799c",
-    "test_release.py": "bd5eb97a46a517e64ce1ee617be1eab7a58e1d089bbef41ebb94285a0ad41974",
-    "transport.py": "49a3612ca793ff14af4a1ec0035f3b062105abdb66ee601536f3c0b0ff81a988"
+    "test_integration.py": "fd459dd5f523ed8eac46d9ae318519dd7bdb1bda130f6a7fcac2535d6ecb33b0",
+    "test_lifecycle.py": "1b869d916a30ed1c7c68b493755fde7b8e8a6640c7cc9499c65d94e80dae2e23",
+    "test_qualification.py": "36130b5131afca521f3775217f70182a65388e2971040326e0d36a9fbebddbe7",
+    "test_release.py": "a00bd3181585cd5e92ac6d67c860b20c962c445d59563224af7d6d8ae306c425",
+    "transport.py": "d6cb02139a5121c677c3aac7e6ace5d3ffb6c8fca0c875bce28a053b8ef02685"
   },
   "reuse": {
+    "p08-key-correction-20261110/binding.py": "bd66eb3999419aa1eab2228055ad36745456e9abc74841882f038a83c7bea853",
     "p08-key-correction-20261110/correction.py": "f700e548bb517aeeda76badfcd4f18b08ed68b3db5f49031d9efb2b0ad941003",
-    "p08-restoration-local-20261028/source/legacy/controller.py": "093a69824feef7f0885680ba92685927ca5e8259c0752608ca2e84f3abc285ae"
+    "p08-narrow-access-check-local-20261101/source/access_check.py": "720842849586323e06eef0993578b0a7e10d35bcf6266d68628228242c5be9d9",
+    "p08-native-entry-local-20261101/source/authority.py": "515f3f1ca829cfd72455d3167f2e7c4c3b7c9bfa02530f5dfd775a6ce603b8ef",
+    "p08-native-entry-local-20261101/source/entry.py": "8f5442271b2d78ab3e100afe22f5f80fe3ab4db3f96dd7e94662c6c5ca271698",
+    "p08-native-entry-local-20261101/source/handoff.py": "6632f67d87d747b766ff987e42bce6960d1b01ee03ec0f12e24d98292b62b09d",
+    "p08-native-entry-local-20261101/source/native_io.py": "749834f41ddaa73c88cf71e15020926d40d804945d1e2fb5ffb76ffb6ef31bda",
+    "p08-native-entry-local-20261101/source/private_inventory.py": "97d2f27b6c4047420ff97f3a08e42bcc718d2577adecea3aaebaf98a99e446d0",
+    "p08-restoration-local-20261028/source/legacy/controller.py": "093a69824feef7f0885680ba92685927ca5e8259c0752608ca2e84f3abc285ae",
+    "p08-restoration-local-20261028/source/restore.py": "a0bf4bc90cca0bd52935915d710ccb44e065dd3deed841a12ab49cb3ac4a1cb9"
   },
   "status": "LOCAL_IMPLEMENTATION_NO_EXTERNAL_AUTHORITY"
 }

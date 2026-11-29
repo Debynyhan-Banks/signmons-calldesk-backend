@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import math
 
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent
@@ -18,9 +19,18 @@ DISABLED = {'version': 1, 'status': 'DISABLED'}
 UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 DIGEST = r'[0-9a-f]{64}'
 OWN_FILES = frozenset(('contract.py', 'artifact.py', 'build.py', 'deployment.py', 'transport.py',
-                      'test_release.py', 'test_integration.py', 'release-binding.json', 'build-inputs.json'))
+                      'test_release.py', 'test_integration.py', 'release-binding.json', 'build-inputs.json',
+                      'qualification.py', 'lifecycle.py', 'launch.py', 'test_qualification.py', 'test_lifecycle.py'))
 REUSE_FILES = frozenset(('p08-key-correction-20261110/correction.py',
-                        'p08-restoration-local-20261028/source/legacy/controller.py'))
+                        'p08-restoration-local-20261028/source/legacy/controller.py',
+                        'p08-restoration-local-20261028/source/restore.py',
+                        'p08-native-entry-local-20261101/source/entry.py',
+                        'p08-native-entry-local-20261101/source/native_io.py',
+                        'p08-native-entry-local-20261101/source/authority.py',
+                        'p08-native-entry-local-20261101/source/private_inventory.py',
+                        'p08-native-entry-local-20261101/source/handoff.py',
+                        'p08-narrow-access-check-local-20261101/source/access_check.py',
+                        'p08-key-correction-20261110/binding.py'))
 
 
 class Stop(ValueError):
@@ -53,9 +63,17 @@ def strict_json(raw, limit=131072):
             result[key] = value
         return result
     try:
-        return json.loads(raw, object_pairs_hook=unique,
-                          parse_constant=lambda _: need(False, 'JSON_NONFINITE'))
-    except (ValueError, UnicodeError, TypeError):
+        value=json.loads(raw, object_pairs_hook=unique,
+                         parse_constant=lambda _: need(False, 'JSON_NONFINITE'))
+        stack=[(value,0)];count=0
+        while stack:
+            item,depth=stack.pop();count+=1
+            need(depth<=32 and count<=20000,'JSON_DEPTH')
+            if type(item) is dict:stack.extend((v,depth+1) for v in item.values())
+            elif type(item) is list:stack.extend((v,depth+1) for v in item)
+            elif type(item) is float:need(math.isfinite(item),'JSON_NONFINITE')
+        return value
+    except (ValueError, UnicodeError, TypeError, RecursionError):
         raise Stop('JSON_INVALID') from None
 
 
@@ -108,7 +126,7 @@ def validate_release(value, base, base_sha, reader=None, *, for_deployment=False
         return dict(DISABLED)
     fields = {'version', 'status', 'baseBindingSha256', 'sourceCommit', 'archiveSha256', 'image',
               'revision', 'buildReceipt', 'deployReceipt', 'scope'}
-    need(set(value) == fields and value['version'] == 1 and value['status'] == ('PREPARED' if for_deployment else 'ADOPTED'), 'RELEASE_SHAPE')
+    need(set(value) == fields and value['version'] == 2 and value['status'] == ('PREPARED' if for_deployment else 'ADOPTED'), 'RELEASE_SHAPE')
     need(base.get('state') == 'CORRECTED' and matches(DIGEST, base_sha) and
          value['baseBindingSha256'] == base_sha, 'RELEASE_BASE')
     need(value['sourceCommit'] == APPLICATION_SOURCE and value['archiveSha256'] == APPLICATION_ARCHIVE and
@@ -128,15 +146,129 @@ def validate_release(value, base, base_sha, reader=None, *, for_deployment=False
     if for_deployment:
         need(value['deployReceipt'] is None, 'DEPLOY_RECEIPT_PREMATURE')
         expected = expected[:1]
+    receipt_operations=set()
     for key, required in expected:
         ref = receipt_reference(value[key]); raw = (reader or read_receipt)(ref)
         need(type(raw) is bytes and digest(raw) == ref['sha256'], 'RECEIPT_DIGEST')
         receipt = strict_json(raw)
-        need(type(receipt) is dict and set(receipt) == set(required) | {'operationId'} and
+        extra = ({'uploadedArchiveSha256','uploadedArchiveBytes','effectiveDockerfileSha256','requestSha256',
+                  'resolvedInputs','buildId','terminalState','independentCloseout'} if key == 'buildReceipt'
+                 else {'buildReceiptSha256','independentCloseout'})
+        need(type(receipt) is dict and set(receipt) == set(required) | {'operationId','version'} | extra and
+             type(receipt['version']) is int and receipt['version'] == 2 and
              matches(UUID, receipt['operationId']), 'RECEIPT_SHAPE')
+        need(receipt['operationId'] not in receipt_operations and receipt['operationId']!=scope['operationId'],'RECEIPT_OPERATION_REUSE')
+        receipt_operations.add(receipt['operationId'])
         for name, wanted in required.items():
             need(type(receipt[name]) is type(wanted) and receipt[name] == wanted, 'RECEIPT_STATE')
+        close = receipt_reference(receipt['independentCloseout'])
+        close_raw = (reader or read_receipt)(close)
+        need(type(close_raw) is bytes and digest(close_raw) == close['sha256'], 'CLOSEOUT_DIGEST')
+        closed = strict_json(close_raw)
+        need(type(closed) is dict and closed == {'version':2,'operationId':receipt['operationId'],
+             'execution':'EXTERNAL','status':'INDEPENDENTLY_VERIFIED','evidenceSha256':digest({
+                 k:v for k,v in receipt.items() if k != 'independentCloseout'})}, 'CLOSEOUT_RECEIPT')
+        if key == 'buildReceipt':
+            resolved_inputs(receipt['resolvedInputs'])
+            need(all(matches(DIGEST,receipt[n]) for n in ('uploadedArchiveSha256','effectiveDockerfileSha256','requestSha256'))
+                 and type(receipt['uploadedArchiveBytes']) is int and 1 <= receipt['uploadedArchiveBytes'] <= 1048576
+                 and matches(UUID,receipt['buildId']) and receipt['terminalState']=='SUCCESS', 'BUILD_RECEIPT')
+        else:
+            need(receipt['buildReceiptSha256']==value['buildReceipt']['sha256'],'DEPLOY_BUILD_RECEIPT')
     return copy.deepcopy(value)
+
+
+OWNER = 'debynyhan@signmons.com'
+LIMITS = {'BUILD_QUALIFY': {'cli':20,'https':40,'sql':0,'cache':1},
+          'BUILD': {'cli':40,'https':220,'sql':0,'cache':0},
+          'DEPLOY_QUALIFY': {'cli':30,'https':20,'sql':4,'cache':1},
+          'DEPLOY': {'cli':140,'https':12,'sql':16,'cache':0}}
+OFFSETS = {'BUILD_QUALIFY':(0,60,900,1020,1020,1080),
+           'DEPLOY_QUALIFY':(0,60,900,1020,1020,1080),
+           'BUILD':(0,1200,2700,3060,3420,3480),
+           'DEPLOY':(0,300,1800,2400,3000,3060)}
+WINDOW_KEYS = ('start','cutoff','workEnd','normalEnd','cleanupEnd','purgeEnd')
+DEPENDENCY_MANIFESTS = ('p08-https-output-category-local-20261029/source/source-manifest.json',
+                        'p08-native-entry-local-20261101/source/source-manifest.json')
+
+
+def resolved_inputs(v):
+    need(type(v) is dict and set(v)=={'node','builder'}, 'RESOLVED_INPUTS')
+    for key,prefix in (('node','docker.io/library/node@sha256:'),('builder','gcr.io/cloud-builders/docker@sha256:')):
+        need(matches(re.escape(prefix)+DIGEST,v[key]),'RESOLVED_IMAGE')
+    return v
+
+
+def validate_stage(p):
+    fields={'version','stage','execution','owner','ownerPrincipal','operationId','sourceCommit','toolCommit',
+            'sourceManifestSha256','dependencyManifests','resources','window','limits','retention',
+            'allowanceUsd','qualification','sdkReview','decision','inventory'}
+    need(type(p) is dict and set(p)==fields and type(p['version']) is int and p['version']==2,'STAGE_SHAPE')
+    need(p['stage'] in LIMITS and p['execution'] in ('PROOF_ONLY','EXTERNAL') and p['owner']=='Debynyhan Banks'
+         and p['ownerPrincipal']==OWNER and matches(UUID,p['operationId']), 'STAGE_IDENTITY')
+    need(p['sourceCommit']==APPLICATION_SOURCE and matches(r'[0-9a-f]{40}',p['toolCommit'])
+         and matches(DIGEST,p['sourceManifestSha256']), 'STAGE_SOURCE')
+    need(type(p['dependencyManifests']) is dict and set(p['dependencyManifests'])==set(DEPENDENCY_MANIFESTS)
+         and all(matches(DIGEST,v) for v in p['dependencyManifests'].values()),'DEPENDENCY_MANIFESTS')
+    need(type(p['window']) is dict and set(p['window'])==set(WINDOW_KEYS),'STAGE_WINDOW')
+    times={k:timestamp(p['window'][k]) for k in WINDOW_KEYS}; start=times['start']
+    need(tuple(times[k]-start for k in WINDOW_KEYS)==OFFSETS[p['stage']], 'STAGE_WINDOW')
+    need(type(p['limits']) is dict and set(p['limits'])==set(LIMITS[p['stage']]) and all(
+         type(v) is int and 0<=v<=LIMITS[p['stage']][k] for k,v in p['limits'].items()),'STAGE_LIMITS')
+    need(type(p['allowanceUsd']) in (int,float) and math.isfinite(p['allowanceUsd']) and 0<=p['allowanceUsd']<=1,
+         'STAGE_ALLOWANCE')
+    need(p['retention']=={'cloudArtifacts':'RETAIN_REVIEWED_EXISTING_POLICY','privatePurge':p['window']['purgeEnd']},'STAGE_RETENTION')
+    r=p['resources']; common={'projectNumberSha256','billingAccountSha256'}
+    specific={'BUILD_QUALIFY':{'targetOperationId','qualifiedUntil'},
+              'BUILD':{'resolvedInputs','upload','qualificationResourcesSha256'},
+              'DEPLOY_QUALIFY':{'targetOperationId','qualifiedUntil','release','returnUrl'},
+              'DEPLOY':{'release','returnUrl','roleAclSha256','runtimeEnvironmentSha256','qualificationResourcesSha256'}}
+    need(type(r) is dict and set(r)==common|specific[p['stage']] and all(matches(DIGEST,r[k]) for k in common),'STAGE_RESOURCES')
+    if p['stage'].endswith('_QUALIFY'):
+        need(matches(UUID,r['targetOperationId']) and r['targetOperationId']!=p['operationId'] and times['purgeEnd']<=timestamp(r['qualifiedUntil'])<=start+7200
+             and p['qualification'] is None,'QUALIFICATION_TARGET')
+    else:
+        need(matches(DIGEST,r['qualificationResourcesSha256']),'QUALIFICATION_FINGERPRINT')
+    if p['stage']=='BUILD':
+        resolved_inputs(r['resolvedInputs']); u=r['upload']
+        need(type(u) is dict and set(u)=={'sha256','bytes','dockerfileSha256','templateSha256'} and
+             all(matches(DIGEST,u[k]) for k in ('sha256','dockerfileSha256','templateSha256')) and
+             type(u['bytes']) is int and 1<=u['bytes']<=1048576,'UPLOAD_PINS')
+    if p['stage'].startswith('DEPLOY'):
+        from urllib.parse import urlsplit
+        need(type(r['returnUrl']) is str and len(r['returnUrl'])<=2048,'RETURN_URL')
+        u=urlsplit(r['returnUrl']);need(u.scheme=='https' and u.hostname and not u.username and not u.password
+                                      and not u.query and not u.fragment and '~' not in r['returnUrl'],'RETURN_URL')
+        need(type(r['release']) is dict and r['release'].get('status')=='PREPARED','PREPARED_REQUIRED')
+        scope=validate_scope(r['release']['scope'])
+        need(scope['operationId'] not in (p['operationId'],r.get('targetOperationId')),'STAGE_OPERATION_REUSE')
+        need(timestamp(scope['notBefore'])>=times['purgeEnd']+900,'FUTURE_DIAGNOSTIC_WINDOW')
+        if p['stage']=='DEPLOY':
+            need(all(matches(DIGEST,r[k]) for k in ('roleAclSha256','runtimeEnvironmentSha256')),'DEPLOY_QUALIFICATION')
+    return times
+
+
+def qualification_receipt(p, q, times):
+    stage=p['stage'];need(stage in ('BUILD','DEPLOY') and type(q) is dict,'QUALIFICATION_RECEIPT')
+    expected={'version','execution','operationId','targetOperationId','status','sourceManifestSha256',
+              'checkedAt','qualifiedUntil','resourcesSha256','observations','checks','inventorySha256','stageScopeSha256','principal'}
+    need(set(q)==expected and q['version']==2 and type(q['version']) is int and q['execution']=='EXTERNAL'
+         and matches(UUID,q['operationId']) and q['operationId']!=p['operationId'] and q['targetOperationId']==p['operationId']
+         and q['status']==stage+'_PREREQUISITES_QUALIFIED' and q['sourceManifestSha256']==p['sourceManifestSha256']
+         and q['principal']==OWNER and all(matches(DIGEST,q[k]) for k in ('inventorySha256','stageScopeSha256'))
+         and timestamp(q['checkedAt'])<=times['start'] and timestamp(q['qualifiedUntil'])>=times['cleanupEnd']
+         and q['resourcesSha256']==digest(q['observations'])==p['resources']['qualificationResourcesSha256'], 'QUALIFICATION_BINDING')
+    keys={'owner','billing','services','resources','ownerEffectiveAccess','retention'}
+    need(type(q['checks']) is dict and set(q['checks'])==keys and all(v is True for v in q['checks'].values()),'QUALIFICATION_FACTS')
+    o=q['observations']
+    need(o['projectNumberSha256']==p['resources']['projectNumberSha256'] and
+         o['billingAccountSha256']==p['resources']['billingAccountSha256'],'QUALIFICATION_PROJECT')
+    if stage=='BUILD':
+        need(o['resolvedInputs']==p['resources']['resolvedInputs'] and o['buildPrincipalAccess']=='PENDING_POST_GRANT','QUALIFICATION_PRINCIPAL')
+    else:
+        need(o['releaseSha256']==digest(p['resources']['release']) and o['returnUrl']==p['resources']['returnUrl']
+             and all(o[k]==p['resources'][k] for k in ('roleAclSha256','runtimeEnvironmentSha256')),'QUALIFICATION_DEPLOY')
+    return q
 
 
 def verify_local():

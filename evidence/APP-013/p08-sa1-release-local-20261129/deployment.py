@@ -62,3 +62,24 @@ class Deployment:
 
     def readback(self):
         return self.delegate.readback()
+
+
+def render_inventory(release, base, return_url):
+    """Render the existing command without executing it or pretending to adopt a release."""
+    path=APP/'p08-key-correction-20261110/correction.py'
+    import transport
+    reuse=transport.load('p08-key-correction-20261110/correction.py','sa1_inventory_renderer')
+    captured=[]
+    delegate=reuse.Deployment(base['stripeVersion'],base['candidate'],return_url,
+                              lambda args,kw:captured.append((args,kw)),lambda *a:None)
+    m=delegate.m;m.IMAGE=release['image'];m.REVISION=release['revision'];m.SUFFIX=m.REVISION.removeprefix(m.SERVICE+'-')
+    m.PLAIN_ENV['SIGNMONS_AUTH_DIAGNOSTIC_SCOPE']=canonical(validate_scope(release['scope']))
+    need(all(type(v) is str and '~' not in v for v in m.PLAIN_ENV.values()),'DEPLOY_ENV_DELIMITER')
+    delegate.deploy();need(len(captured)==1,'DEPLOY_RENDER_COUNT')
+    args,kwargs=captured[0];args=list(args)
+    original='--set-env-vars='+','.join(f'{k}={v}' for k,v in sorted(m.PLAIN_ENV.items()))
+    need(args.count(original)==1,'DEPLOY_ENV_VECTOR')
+    args[args.index(original)]='--set-env-vars=^~^'+'~'.join(f'{k}={v}' for k,v in sorted(m.PLAIN_ENV.items()))
+    environment=[{'name':k,'value':v} for k,v in m.PLAIN_ENV.items()]
+    environment += [{'name':k,'valueFrom':{'secretKeyRef':{'name':n,'key':v}}} for k,(n,v) in delegate.secret_map.items()]
+    return args,kwargs,sorted(environment,key=lambda row:row['name']),m.ORIGIN

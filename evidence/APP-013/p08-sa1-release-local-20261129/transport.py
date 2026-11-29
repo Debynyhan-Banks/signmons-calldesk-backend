@@ -1,138 +1,351 @@
-"""Build-only command vocabulary and bounded native transport; no executable entry point."""
+"""Exact SA1 stage transport. No native operation is reachable without committed authority."""
 import copy
+import datetime as dt
+import importlib.util
 import math
 import os
 from pathlib import Path
+import re
 import selectors
 import signal
 import subprocess
+import sys
 import time
-from contract import (APP, BACKEND, HERE, GOVERNANCE, UUID, DIGEST, IMAGE_PREFIX,
-                      canonical, digest, local_bytes, matches, need, strict_json, timestamp,
-                      receipt_reference, read_receipt, verify_local)
+import urllib.error
+import urllib.parse
+import urllib.request
+import contract as c
+from contract import need, strict_json
+import artifact
 
-GCLOUD = '/opt/homebrew/bin/gcloud'
-IDENTITY = 'signmons-build@signmons.iam.gserviceaccount.com'
-MEMBER = 'serviceAccount:' + IDENTITY
-BUCKET = 'gs://signmons_cloudbuild'
-GRANTS = (('bucket', 'roles/storage.objectViewer'), ('repository', 'roles/artifactregistry.writer'),
-          ('project', 'roles/logging.logWriter'))
-SOURCE = 'a33d0bedcc3b1386f5c0cbed438daa6bccadc716'
-ARCHIVE = 'b98b4f0f77d44e4f258b29dd140a6111627e4767bc1c9b2fdd624bf1cb58a6bf'
-CONFIG = '7a0fb42b31a1ab26a419ed4f109f36464e881d0c6bfaa42d014366dcb48ba5c5'
+GCLOUD='/opt/homebrew/bin/gcloud'
+PYTHON='/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/bin/python3.14'
+IDENTITY='signmons-build@signmons.iam.gserviceaccount.com'
+MEMBER='serviceAccount:'+IDENTITY
+BUCKET='gs://signmons_cloudbuild'
+GRANTS=(('bucket','roles/storage.objectViewer'),('repository','roles/artifactregistry.writer'),('project','roles/logging.logWriter'))
+SOURCE=c.APPLICATION_SOURCE
+ARCHIVE=c.APPLICATION_ARCHIVE
+CONFIG='7a0fb42b31a1ab26a419ed4f109f36464e881d0c6bfaa42d014366dcb48ba5c5'
+REPOSITORY='projects/signmons/locations/us-east5/repositories/signmons'
+SERVICES=('cloudbuild.googleapis.com','storage.googleapis.com','artifactregistry.googleapis.com','logging.googleapis.com',
+          'iam.googleapis.com','iamcredentials.googleapis.com','serviceusage.googleapis.com')
+PERMISSIONS={
+ 'project':['cloudbuild.builds.create','cloudbuild.builds.get','cloudbuild.builds.list','cloudbuild.builds.update',
+            'resourcemanager.projects.getIamPolicy','resourcemanager.projects.setIamPolicy','serviceusage.services.use'],
+ 'bucket':['storage.buckets.get','storage.buckets.getIamPolicy','storage.buckets.setIamPolicy','storage.objects.create','storage.objects.get'],
+ 'repository':['artifactregistry.repositories.get','artifactregistry.repositories.getIamPolicy','artifactregistry.repositories.setIamPolicy',
+               'artifactregistry.dockerimages.get','artifactregistry.tags.list'],
+ 'identity':['iam.serviceAccounts.get','iam.serviceAccounts.actAs','iam.serviceAccounts.getAccessToken']}
+
+
+def load(relative,name):
+    spec=importlib.util.spec_from_file_location(name,c.APP/relative);m=importlib.util.module_from_spec(spec)
+    old=list(sys.path)
+    try:
+        sys.path.insert(0,str((c.APP/relative).parent));spec.loader.exec_module(m);return m
+    finally:sys.path[:]=old
+
+
+def target(p):return p['resources'].get('targetOperationId',p['operationId'])
 
 
 def vectors(p):
-    """Dynamic output is substituted only after validated build/object identities."""
-    common = ['--project=signmons', '--quiet', '--format=json']
-    v = {
-        'owner': ['auth', 'list', '--filter=status:ACTIVE', '--format=json(account,status)'],
-        'identity': ['iam', 'service-accounts', 'describe', IDENTITY, '--project=signmons', '--format=json(email,disabled)'],
-        'bucket': ['storage', 'buckets', 'describe', BUCKET, '--format=json(name)'],
-        'repository': ['artifacts', 'repositories', 'describe', 'signmons', '--location=us-east5', '--project=signmons', '--format=json(name,format)'],
-        'tags': ['artifacts', 'docker', 'tags', 'list', IMAGE_PREFIX, '--project=signmons', '--format=json(tag,version)'],
-        'submit': ['builds', 'submit', p['archivePath'], '--config=' + p['configPath'], '--async',
-                   '--region=global', '--service-account=projects/signmons/serviceAccounts/' + IDENTITY,
-                   '--gcs-source-staging-dir=' + BUCKET + '/source', '--machine-type=' + p['machine'],
-                   '--timeout=' + str(p['providerTimeoutSeconds']) + 's',
-                   '--substitutions=_IMAGE=' + IMAGE_PREFIX + ':' + p['tag'], *common],
-        'poll': ['builds', 'describe', '<buildId>', '--region=global', '--project=signmons', '--format=json'],
-        'registry': ['artifacts', 'docker', 'images', 'describe', IMAGE_PREFIX + ':' + p['tag'],
-                     '--project=signmons', '--format=json(image_summary)'],
-        'source': ['storage', 'cat', '<sourceObjectGeneration>'],
-    }
-    for kind, role in GRANTS:
-        prefix = {'bucket': ['storage', 'buckets'], 'repository': ['artifacts', 'repositories'],
-                  'project': ['projects']}[kind]
-        resource = {'bucket': BUCKET, 'repository': 'signmons', 'project': 'signmons'}[kind]
-        suffix = ['--location=us-east5', '--project=signmons'] if kind == 'repository' else []
-        v[kind + '_policy'] = [*prefix, 'get-iam-policy', resource, *suffix, '--format=json']
-        for action in ('add', 'remove'):
-            v[kind + '_' + action] = [*prefix, action + '-iam-policy-binding', resource, *suffix,
-                                     '--member=' + MEMBER, '--role=' + role,
-                                     '--condition=None', '--quiet', '--format=json']
+    """Descriptors are compared exactly before native construction; not executable prefixes."""
+    stage=p['stage']; build=stage.startswith('BUILD'); qualify=stage.endswith('_QUALIFY')
+    v={'owner':{'kind':'cli','args':['auth','list','--filter=status:ACTIVE','--format=json(account,status)']},
+       'owner_token':{'kind':'cli','args':['auth','print-access-token','--account='+c.OWNER]},
+       'project':{'kind':'cli','args':['projects','describe','signmons','--format=json(projectId,projectNumber,lifecycleState)']},
+       'billing':{'kind':'cli','args':['billing','projects','describe','signmons','--format=json(projectId,billingEnabled,billingAccountName)']},
+       'billing_account':{'kind':'cli','args':['billing','accounts','describe','<OBSERVED_BILLING>','--format=json(open)']}}
+    if qualify:v['cache']={'kind':'cache','descriptor':'EXISTING_OWNER_HORIZON_ONLY'}
+    if build:
+        v.update({'identity':{'kind':'cli','args':['iam','service-accounts','describe',IDENTITY,'--project=signmons','--format=json(email,disabled)']},
+          'bucket':{'kind':'cli','args':['storage','buckets','describe',BUCKET,'--raw','--format=json']},
+          'repository':{'kind':'cli','args':['artifacts','repositories','describe','signmons','--location=us-east5','--project=signmons','--format=json']},
+          'tags':{'kind':'cli','args':['artifacts','docker','tags','list',c.IMAGE_PREFIX,'--project=signmons','--format=json(tag,version)']},
+          'service_agent':{'kind':'cli','args':['iam','service-accounts','describe','service-<OBSERVED_PROJECT_NUMBER>@gcp-sa-cloudbuild.iam.gserviceaccount.com','--project=signmons','--format=json(email,disabled)']}})
+        for kind,role in GRANTS:
+            prefix={'bucket':['storage','buckets'],'repository':['artifacts','repositories'],'project':['projects']}[kind]
+            resource=BUCKET if kind=='bucket' else 'signmons'
+            suffix=['--location=us-east5','--project=signmons'] if kind=='repository' else []
+            v[kind+'_policy']={'kind':'cli','args':[*prefix,'get-iam-policy',resource,*suffix,'--format=json']}
+            if not qualify:
+                for action in ('add','remove'):
+                    v[kind+'_'+action]={'kind':'cli','args':[*prefix,action+'-iam-policy-binding',resource,*suffix,
+                        '--member='+MEMBER,'--role='+role,'--condition=None','--quiet','--format=json']}
+        names=['object_absence']
+        if qualify:
+            names += ['services','owner_permissions','registry_metadata']
+        else:
+            names += ['upload','source','build_token','principal_permissions','principal_source','submit','poll','reconcile','cancel','registry']
+    else:
+        from lifecycle import descriptors
+        v.update(descriptors(p))
+        names=['services','owner_permissions'] if qualify else []
+    for name in names:v[name]={'kind':'https','descriptor':'SA1_V2_'+name.upper()}
     return v
 
 
 def validate_plan(p):
-    fields = {'version', 'execution', 'owner', 'operationId', 'sourceCommit', 'toolCommit',
-              'sourceManifestSha256', 'archiveSha256', 'configSha256', 'archivePath', 'configPath',
-              'tag', 'machine', 'providerTimeoutSeconds', 'window', 'allowanceUsd',
-              'maxCalls', 'maxPolls', 'pollSeconds', 'inventory', 'qualification', 'sdkReview', 'decision'}
-    need(type(p) is dict and set(p) == fields and type(p['version']) is int and p['version'] == 1, 'BUILD_PLAN')
-    need(p['execution'] in ('PROOF_ONLY', 'EXTERNAL') and p['owner'] == 'Debynyhan Banks' and
-         matches(UUID, p['operationId']), 'BUILD_IDENTITY')
-    need(p['sourceCommit'] == SOURCE and p['archiveSha256'] == ARCHIVE and p['configSha256'] == CONFIG and
-         matches(r'[a-f0-9]{40}', p['toolCommit']) and matches(DIGEST, p['sourceManifestSha256']), 'BUILD_SOURCE')
-    need(p['tag'] == 'sa1-' + p['operationId'].replace('-', '') and p['machine'] in
-         ('e2-highcpu-8', 'e2-highcpu-32', 'e2-medium', 'e2-standard-2'), 'BUILD_RESOURCE')
-    need(type(p['providerTimeoutSeconds']) is int and 1 <= p['providerTimeoutSeconds'] <= 1200 and
-         type(p['maxCalls']) is int and 1 <= p['maxCalls'] <= 256 and
-         type(p['maxPolls']) is int and 1 <= p['maxPolls'] <= 120 and
-         type(p['pollSeconds']) is int and 1 <= p['pollSeconds'] <= 30 and
-         type(p['allowanceUsd']) in (int, float) and math.isfinite(p['allowanceUsd']) and
-         0 <= p['allowanceUsd'] <= 1, 'BUILD_LIMIT')
-    need(type(p['window']) is dict and set(p['window']) == {'start', 'cutoff', 'workEnd', 'cleanupEnd'}, 'BUILD_WINDOW')
-    times = {k: timestamp(v) for k, v in p['window'].items()}
-    need(times['start'] < times['cutoff'] < times['workEnd'] < times['cleanupEnd'] and
-         times['cleanupEnd'] - times['start'] <= 3600 and
-         times['cleanupEnd'] - times['workEnd'] >= 180, 'BUILD_WINDOW')
-    for field in ('archivePath', 'configPath'):
-        path = p[field]
-        need(type(path) is str and path.startswith('/private/tmp/') and
-             '..' not in Path(path).parts and len(path) <= 512 and '\n' not in path, 'BUILD_INPUT_PATH')
-    if p['execution'] == 'EXTERNAL':
-        root = '/private/tmp/signmons-sa1-build-' + p['operationId']
-        need(p['archivePath'] == root + '/source.tar.gz' and
-             p['configPath'] == root + '/cloudbuild.deploy.yaml', 'BUILD_CANONICAL_ROOT')
-    need(p['inventory'] == vectors(p), 'BUILD_INVENTORY')
-    # Reserve independent removal/readbacks even after the entire observation budget is consumed.
-    need(p['maxCalls'] >= 40 + p['maxPolls'], 'BUILD_CLEANUP_RESERVE')
+    times=c.validate_stage(p)
+    need(p['inventory']==vectors(p),'BUILD_INVENTORY')
+    # Conservative whole-stage branches, including both closeouts; narrower packets must still cover them.
+    minimum={'BUILD_QUALIFY':{'cli':12,'https':22,'sql':0,'cache':1},
+             'BUILD':{'cli':29,'https':194,'sql':0,'cache':0},
+             'DEPLOY_QUALIFY':{'cli':21,'https':13,'sql':2,'cache':1},
+             'DEPLOY':{'cli':118,'https':2,'sql':9,'cache':0}}[p['stage']]
+    need(all(p['limits'][k]>=n for k,n in minimum.items()),'STAGE_BRANCH_BUDGET')
     return times
 
 
-def authorize_native(p):
-    times = validate_plan(p)
-    need(p['execution'] == 'EXTERNAL', 'BUILD_NATIVE_AUTHORITY')
-    scope = digest({k: v for k, v in p.items() if k != 'decision'})
-    ref = receipt_reference(p['decision']); raw = read_receipt(ref)
-    approval = strict_json(raw)
-    need(type(approval) is dict and approval.get('externalActionAuthorized') is True and
-         digest(raw) == ref['sha256'] and approval == {
-        'owner': 'Debynyhan Banks', 'decision': 'APPROVE_EXACT_SA1_BUILD',
-        'externalActionAuthorized': True, 'operationId': p['operationId'], 'scopeSha256': scope}, 'BUILD_OWNER_APPROVAL')
-    qref = receipt_reference(p['qualification']); raw = read_receipt(qref)
-    q = strict_json(raw)
-    need(digest(raw) == qref['sha256'] and type(q) is dict and set(q) ==
-         {'operationId', 'status', 'qualifiedUntil', 'inventorySha256', 'checks'} and
-         q['operationId'] == p['operationId'] and q['status'] == 'BUILD_QUALIFIED' and
-         q['inventorySha256'] == digest(p['inventory']) and timestamp(q['qualifiedUntil']) >= times['cleanupEnd'] and
-         type(q['checks']) is dict and set(q['checks']) ==
-         {'owner', 'billing', 'effectiveAccess', 'services', 'resources', 'costs'} and
-         all(v is True for v in q['checks'].values()), 'BUILD_QUALIFICATION')
-    m = verify_local()
-    need(digest(local_bytes(HERE / 'source-manifest.json')) == p['sourceManifestSha256'], 'BUILD_SOURCE_MANIFEST')
-    entries = {str((HERE / n).relative_to(BACKEND)): h for n, h in m['files'].items()}
-    entries.update({str((APP / n).relative_to(BACKEND)): h for n, h in m['reuse'].items()})
-    entries[str((HERE / 'source-manifest.json').relative_to(BACKEND))] = p['sourceManifestSha256']
-    for name, expected in entries.items():
-        r = subprocess.run(['/usr/bin/git', 'show', p['toolCommit'] + ':' + name], cwd=BACKEND,
-                           capture_output=True, timeout=5)
-        need(r.returncode == 0 and digest(r.stdout) == expected, 'BUILD_COMMITTED_SOURCE')
-    for name, wanted in (('archivePath', ARCHIVE), ('configPath', CONFIG)):
-        path = Path(p[name]); need(path.resolve() == path and digest(local_bytes(path)) == wanted, 'BUILD_INPUT_DRIFT')
-    sdk = p['sdkReview']
-    need(type(sdk) is dict and set(sdk) == {'files', 'exception'} and
-         sdk['exception'] == 'EXACT_REVIEWED_SDK_REFRESH_CACHE_INTERNAL_RETRIES_ONLY' and
-         type(sdk['files']) is dict and GCLOUD in sdk['files'] and
-         '/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/bin/python3.14' in sdk['files'], 'BUILD_SDK_REVIEW')
-    for path, wanted in sdk['files'].items():
-        need(Path(path).is_absolute() and matches(DIGEST, wanted) and
-             digest(Path(path).read_bytes()) == wanted, 'BUILD_SDK_DRIFT')
+def call_seconds(name,descriptor,cleanup=False):
+    kind=descriptor['kind'];args=descriptor.get('args',[])
+    if name=='deploy':return 300
+    if name.startswith('health_'):return 20
+    iam=(name.endswith(('_add','_remove')) or
+         args[:3] in (['iam','service-accounts','enable'],['iam','service-accounts','disable']) or
+         args[:2] in (['secrets','add-iam-policy-binding'],['secrets','remove-iam-policy-binding']) or
+         args[:3]==['run','services','update-traffic'])
+    if name in ('owner_token','upload','submit','source','principal_source') or iam:return 30
+    if kind=='https':return 10
+    if kind=='cli' and cleanup and not name.endswith(('_enable','_disable')):return 6
+    return 8
+
+
+def authorize_native(p,mode):
+    times=validate_plan(p)
+    need(p['execution']=='EXTERNAL' and mode in ('run','closeout'),'BUILD_NATIVE_AUTHORITY')
+    ref=c.receipt_reference(p['decision']);raw=c.read_receipt(ref);a=c.strict_json(raw)
+    need(c.digest(raw)==ref['sha256'] and a=={'owner':'Debynyhan Banks','decision':'APPROVE_EXACT_SA1_'+p['stage'],
+         'externalActionAuthorized':True,'operationId':p['operationId'],
+         'scopeSha256':c.digest({k:v for k,v in p.items() if k!='decision'})},'BUILD_OWNER_APPROVAL')
+    manifest=c.verify_local()
+    need(c.digest(c.local_bytes(c.HERE/'source-manifest.json'))==p['sourceManifestSha256'],'BUILD_SOURCE_MANIFEST')
+    entries={str((c.HERE/n).relative_to(c.BACKEND)):h for n,h in manifest['files'].items()}
+    entries.update({str((c.APP/n).relative_to(c.BACKEND)):h for n,h in manifest['reuse'].items()})
+    entries[str((c.HERE/'source-manifest.json').relative_to(c.BACKEND))]=p['sourceManifestSha256']
+    for relative,h in p['dependencyManifests'].items():
+        path=c.APP/relative;need(c.digest(c.local_bytes(path))==h,'DEPENDENCY_MANIFEST_DRIFT')
+        entries[str(path.relative_to(c.BACKEND))]=h
+        dep=c.strict_json(path.read_bytes())
+        for name,pin in dep.get('files',{}).items():entries[str((path.parent/name).relative_to(c.BACKEND))]=pin
+        for name,pin in dep.get('lockedSources',{}).items():
+            # Native paths are APP relative; qualifier has symbolic historical keys.
+            if '/' in name:entries[str((c.APP/name).relative_to(c.BACKEND))]=pin
+        for name,pin in dep.get('producerDependencies',{}).items():entries[str((c.APP/name).relative_to(c.BACKEND))]=pin
+    for name,expected in entries.items():
+        need(c.digest(c.local_bytes(c.BACKEND/name))==expected,'CURRENT_SOURCE_DRIFT')
+        raw=subprocess.run(['/usr/bin/git','show',p['toolCommit']+':'+name],cwd=c.BACKEND,capture_output=True,timeout=5)
+        need(raw.returncode==0 and c.digest(raw.stdout)==expected,'BUILD_COMMITTED_SOURCE')
+    old=list(sys.path)
+    try:
+        sys.path[:0]=[str(c.APP/'p08-native-entry-local-20261101/source'),str(c.APP/'p08-https-output-category-local-20261029/source')]
+        authority=load('p08-native-entry-local-20261101/source/authority.py','sa1_authority_guard');authority.verify_sources()
+        q=load('p08-https-output-category-local-20261029/source/qualification_launch.py','sa1_qualification_guard')
+        q.model.verify_local_manifest();q.model.verify_locked_sources()
+    finally:sys.path[:]=old
+    sdk=p['sdkReview']
+    need(type(sdk) is dict and set(sdk)=={'files','exception'} and sdk['exception']=='EXACT_REVIEWED_SDK_REFRESH_CACHE_INTERNAL_RETRIES_ONLY'
+         and type(sdk['files']) is dict and {GCLOUD,PYTHON}<=set(sdk['files']),'BUILD_SDK_REVIEW')
+    expected=c.strict_json((c.APP/c.DEPENDENCY_MANIFESTS[0]).read_bytes())['sdkReview']['files']
+    need(set(expected)<=set(sdk['files']),'SDK_REVIEW_CLOSURE')
+    for name,pin in sdk['files'].items():
+        need(Path(name).is_absolute() and c.matches(c.DIGEST,pin) and c.digest(Path(name).read_bytes())==pin,'BUILD_SDK_DRIFT')
+    if not p['stage'].endswith('_QUALIFY'):
+        ref=c.receipt_reference(p['qualification']);raw=c.read_receipt(ref)
+        need(c.digest(raw)==ref['sha256'],'QUALIFICATION_DIGEST')
+        c.qualification_receipt(p,c.strict_json(raw),times)
+    if p['stage'].startswith('DEPLOY'):
+        binding=load('p08-key-correction-20261110/binding.py','sa1_base_binding');base,sha=binding.base()
+        c.validate_release(p['resources']['release'],base,sha,for_deployment=True)
     return times
 
 
-def owned_process(argv, deadline, env, limit=1048576):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):return None
+
+
+def bounded_http(method,url,body,headers,deadline,limit=1048576):
+    """One request, no proxy/redirect/retry; disposal shares the absolute deadline."""
+    acl=load('p08-narrow-access-check-local-20261101/source/access_check.py','sa1_http_deadline')
+    remaining=deadline-time.monotonic();need(remaining>0,'HTTP_DEADLINE')
+    response=None
+    try:
+        with acl.http_deadline(max(.001,remaining-min(1,remaining/2))):
+            request=urllib.request.Request(url,data=body,headers=headers,method=method)
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+            try:response=opener.open(request,timeout=remaining)
+            except urllib.error.HTTPError as error:response=error
+            raw=response.read(limit+1);need(len(raw)<=limit,'HTTP_OUTPUT_LIMIT')
+            return response.code,{k.lower():v for k,v in response.headers.items()},raw
+    except (OSError,TimeoutError,ValueError):raise c.Stop('HTTP_UNCONFIRMED') from None
+    finally:
+        if response is not None:
+            left=deadline-time.monotonic();need(left>0,'HTTP_CLOSEOUT_UNKNOWN')
+            with acl.http_deadline(left):response.close()
+        need(time.monotonic()<=deadline,'HTTP_DEADLINE')
+
+
+class NativeTransport:
+    proof=False
+    def __init__(self,p,mode='run'):
+        self.p=copy.deepcopy(p);self.mode=mode;self.times=authorize_native(self.p,mode)
+        self.owner_token='';self.build_token='';self.password='';self.context={};self.closed=False
+        self.last=time.time();self.origin=self.last;self.mono=time.monotonic();self.stage_io=None
+        self.counts={k:0 for k in p['limits']}
+        self.operation=None;self.active=None
+        self.upload_bytes=None
+        if p['stage']=='BUILD' and mode=='run':
+            self.upload_bytes,pins=artifact.prepared_upload(p['operationId'],p['resources']['resolvedInputs'])
+            need(pins==p['resources']['upload'],'UPLOAD_DRIFT')
+    def environment(self):
+        env={k:v for k,v in os.environ.items() if not k.startswith(('PG','CLOUDSDK_','GOOGLE_','GCLOUD_')) and k!='DATABASE_URL'}
+        env.update({'CLOUDSDK_CORE_DISABLE_PROMPTS':'true','CLOUDSDK_CORE_DISABLE_FILE_LOGGING':'true',
+          'CLOUDSDK_CORE_LOG_HTTP':'false','CLOUDSDK_CORE_ACCOUNT':c.OWNER,'CLOUDSDK_CORE_PROJECT':'signmons','CLOUDSDK_PYTHON':PYTHON})
+        return env
+    def clock_gate(self,end):
+        now=time.time();need(not self.closed and now>=self.last and now-self.origin<=time.monotonic()-self.mono+2
+                            and self.times['start']<=now<end,'NATIVE_CLOCK');self.last=now;return now
+    def call(self,name,variables,deadline,cleanup=False):
+        op=self.operation
+        need(op is not None and getattr(op,'dispatch_reservation',None)==(op.calls,name,c.digest(variables),cleanup)
+             and self.active is None,'NATIVE_UNRESERVED_DISPATCH')
+        expected={'generation'} if name in ('source','principal_source','submit') else {'buildId'} if name in ('poll','cancel') else \
+                 {'kind'} if name in ('owner_permissions','principal_permissions') else {'service'} if name=='services' else \
+                 {'image','step'} if name=='registry_metadata' else set()
+        need(type(variables) is dict and set(variables)==expected,'NATIVE_VARIABLE_SCOPE')
+        self.active=(name,variables)
+        try:return self._dispatch(name,variables,deadline,cleanup)
+        finally:self.active=None
+    def _dispatch(self,name,variables,deadline,cleanup=False):
+        need(self.active==(name,variables),'NATIVE_UNRESERVED_DISPATCH')
+        need(name in self.p['inventory'],'BUILD_VECTOR')
+        need(self.mode!='closeout' or cleanup,'CLOSEOUT_FORWARD_REFUSED')
+        if cleanup:need(name not in ('upload','submit','build_token','deploy') and not name.endswith(('_add','_enable')),'CLEANUP_MUTATION_SCOPE')
+        end=min(deadline,self.times['cleanupEnd' if cleanup else 'workEnd']);now=self.clock_gate(end)
+        d=self.p['inventory'][name];kind=d['kind'];need(self.counts[kind]<self.p['limits'][kind],'NATIVE_LIMIT')
+        self.counts[kind]+=1
+        seconds=call_seconds(name,d,cleanup)
+        absolute=time.monotonic()+min(seconds,end-now)
+        if kind=='cli':
+            args=list(d['args'])
+            args=[x.replace('<OBSERVED_BILLING>',self.context.get('billing','')).replace('<OBSERVED_PROJECT_NUMBER>',self.context.get('number','')) for x in args]
+            need(not ('<OBSERVED_' in ''.join(args)) and (name!='billing_account' or self.context.get('billing')) and
+                 (name!='service_agent' or self.context.get('number')),'CLI_CONTEXT')
+            if name=='owner_token':
+                restore=load('p08-restoration-local-20261028/source/restore.py','sa1_environment');restore.local_environment_gate()
+            raw=owned_process([GCLOUD,*args],absolute,self.environment())
+            if name=='owner_token':
+                token=raw.decode('utf-8','strict').strip();need(c.matches(r'[A-Za-z0-9._~+/=-]{20,4096}',token),'TOKEN_SHAPE')
+                self.owner_token=token;value={'ready':True}
+            else:value=c.strict_json(raw)
+            if name=='project':
+                number=value.get('projectNumber');need(c.matches(r'[1-9][0-9]{5,24}',number) and
+                    c.digest(number)==self.p['resources']['projectNumberSha256'],'PROJECT_NUMBER');self.context['number']=number
+            if name=='billing':
+                account=value.get('billingAccountName');need(c.matches(r'billingAccounts/[A-Z0-9-]+',account) and
+                    c.digest(account)==self.p['resources']['billingAccountSha256'],'BILLING_ACCOUNT');self.context['billing']=account.split('/')[1]
+        elif kind=='cache':
+            load('p08-restoration-local-20261028/source/restore.py','sa1_cache_environment').local_environment_gate()
+            acl=load('p08-narrow-access-check-local-20261101/source/access_check.py','sa1_cache')
+            with acl.http_deadline(min(8,end-now)):
+                self.owner_token=acl.read_cached_token(acl.CONFIG_ROOT,c.timestamp(self.p['resources']['qualifiedUntil']))
+            value={'horizonVerified':True}
+        elif kind=='https':value=self.http_call(name,variables,absolute)
+        else:
+            need(self.stage_io is not None,'DEPLOY_IO_UNBOUND')
+            value=self.stage_io.dispatch(name,variables,end,cleanup)
+        self.clock_gate(end);return value
+    def _request(self,method,url,body,deadline,principal='owner',raw=False,allow_absent=False,headers=None):
+        need(self.active is not None and not self.closed,'NATIVE_UNRESERVED_HTTP')
+        need(principal in ('owner','build','public'),'HTTP_PRINCIPAL')
+        hs=dict(headers or {})
+        if principal!='public':
+            token=self.owner_token if principal=='owner' else self.build_token
+            need(token and urllib.parse.urlsplit(url).hostname in ('storage.googleapis.com','cloudbuild.googleapis.com',
+                 'artifactregistry.googleapis.com','cloudresourcemanager.googleapis.com','iam.googleapis.com',
+                 'iamcredentials.googleapis.com','serviceusage.googleapis.com','secretmanager.googleapis.com','run.googleapis.com'),'HTTP_AUTH_HOST')
+            hs.update({'Authorization':'Bearer '+token,'x-goog-user-project':'signmons'})
+        if isinstance(body,dict):body=c.canonical(body).encode();hs['Content-Type']='application/json'
+        status,response_headers,data=bounded_http(method,url,body,hs,deadline)
+        if allow_absent and status==404:return {'absent':True}
+        need(200<=status<300,'HTTP_REFUSED')
+        return data if raw else c.strict_json(data)
+    def http_call(self,name,v,deadline):
+        need(self.active==(name,v),'NATIVE_UNRESERVED_HTTP')
+        p=self.p;r=p['resources'];op=target(p);quote=urllib.parse.quote
+        obj=artifact.object_name(op);base='https://cloudbuild.googleapis.com/v1/projects/signmons/locations/global/builds'
+        storage='https://storage.googleapis.com/storage/v1/b/signmons_cloudbuild/o/'+quote(obj,safe='')
+        if name=='object_absence':return self._request('GET',storage+'?fields=bucket,name,generation',None,deadline,allow_absent=True)
+        if name=='upload':
+            data=self.upload_bytes
+            need(type(data) is bytes and len(data)==r['upload']['bytes'] and c.digest(data)==r['upload']['sha256'],'UPLOAD_DRIFT')
+            return self._request('POST','https://storage.googleapis.com/upload/storage/v1/b/signmons_cloudbuild/o?uploadType=media&ifGenerationMatch=0&name='+quote(obj,safe=''),data,deadline,headers={'Content-Type':'application/gzip'})
+        if name in ('source','principal_source'):
+            generation=v.get('generation');need(c.matches(r'[1-9][0-9]{0,24}',generation),'SOURCE_GENERATION')
+            return self._request('GET',storage+'?alt=media&generation='+generation,None,deadline,
+                                'build' if name=='principal_source' else 'owner',raw=True)
+        if name=='build_token':
+            value=self._request('POST','https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/'+IDENTITY+':generateAccessToken',
+                               {'scope':['https://www.googleapis.com/auth/cloud-platform'],'lifetime':'600s'},deadline)
+            need(type(value) is dict and set(value)=={'accessToken','expireTime'} and
+                 c.matches(r'[A-Za-z0-9._~+/=-]{20,4096}',value['accessToken']),'BUILD_TOKEN')
+            try:expiry=dt.datetime.fromisoformat(value['expireTime'].replace('Z','+00:00')).timestamp()
+            except Exception:raise c.Stop('BUILD_TOKEN_EXPIRY') from None
+            need(time.time()+60<expiry<=time.time()+602,'BUILD_TOKEN_EXPIRY');self.build_token=value['accessToken']
+            return {'principal':IDENTITY,'expiresAt':expiry}
+        if name=='submit':
+            generation=v.get('generation');need(c.matches(r'[1-9][0-9]{0,24}',generation),'SOURCE_GENERATION')
+            body=artifact.build_request(p['operationId'],r['resolvedInputs'],generation)
+            need(c.digest(artifact.build_request(p['operationId'],r['resolvedInputs']))==r['upload']['templateSha256'],'BUILD_TEMPLATE')
+            return self._request('POST',base+'?projectId=signmons',body,deadline)
+        if name in ('poll','cancel'):
+            bid=v.get('buildId');need(c.matches(c.UUID,bid),'BUILD_RETURNED_ID')
+            return self._request('POST' if name=='cancel' else 'GET',base+'/'+bid+(':cancel' if name=='cancel' else ''),
+                 {'projectId':'signmons','id':bid} if name=='cancel' else None,deadline)
+        if name=='reconcile':
+            filter_text='tags="sa1-'+op.replace('-','')+'" AND createTime>="'+p['window']['start']+'" AND createTime<="'+p['window']['workEnd']+'"'
+            return self._request('GET',base+'?'+urllib.parse.urlencode({'projectId':'signmons','pageSize':2,'filter':filter_text}),None,deadline)
+        if name=='registry':
+            tag='sa1-'+op.replace('-','');url='https://artifactregistry.googleapis.com/v1/'+REPOSITORY+'/packages/signmons-calldesk-backend/tags/'+tag
+            return self._request('GET',url,None,deadline)
+        if name=='services':
+            service=v.get('service');allowed=SERVICES+(('run.googleapis.com','secretmanager.googleapis.com') if p['stage'].startswith('DEPLOY') else ())
+            need(service in allowed and self.context.get('number'),'SERVICE_SCOPE')
+            return self._request('GET','https://serviceusage.googleapis.com/v1/projects/'+self.context['number']+'/services/'+service+'?fields=name,state',None,deadline)
+        if name in ('owner_permissions','principal_permissions'):
+            principal='build' if name=='principal_permissions' else 'owner';kind=v.get('kind')
+            if principal=='build':
+                sets={'repository':['artifactregistry.repositories.uploadArtifacts','artifactregistry.repositories.downloadArtifacts'],
+                      'project':['logging.logEntries.create','serviceusage.services.use']}
+            elif p['stage'].startswith('DEPLOY'):
+                from lifecycle import modules,permissions
+                sets=permissions(modules()[0])
+            else:sets=PERMISSIONS
+            need(kind in sets,'PERMISSION_SCOPE');permissions=sets[kind]
+            urls={'project':'https://cloudresourcemanager.googleapis.com/v1/projects/signmons:testIamPermissions',
+                  'repository':'https://artifactregistry.googleapis.com/v1/'+REPOSITORY+':testIamPermissions',
+                  'identity':'https://iam.googleapis.com/v1/projects/-/serviceAccounts/'+IDENTITY+':testIamPermissions'}
+            if p['stage'].startswith('DEPLOY'):
+                from lifecycle import modules
+                restore=modules()[0]
+                urls['identity']='https://iam.googleapis.com/v1/projects/-/serviceAccounts/'+restore.IDENTITY+':testIamPermissions'
+                if kind.startswith('secret:'):urls[kind]='https://secretmanager.googleapis.com/v1/projects/signmons/secrets/'+kind.removeprefix('secret:')+':testIamPermissions'
+            if kind=='bucket':
+                return self._request('GET','https://storage.googleapis.com/storage/v1/b/signmons_cloudbuild/iam/testPermissions?'+urllib.parse.urlencode({'permissions':permissions},doseq=True),None,deadline,principal)
+            return self._request('POST',urls[kind],{'permissions':permissions},deadline,principal)
+        if name=='registry_metadata':
+            from qualification import registry_exchange
+            return registry_exchange(self,v,deadline)
+        if self.stage_io is not None:return self.stage_io.http(name,v,deadline)
+        raise c.Stop('HTTP_VECTOR')
+    def close(self):
+        if self.stage_io is not None:self.stage_io.clear()
+        self.owner_token=self.build_token=self.password='';self.upload_bytes=None;self.context.clear();self.closed=True
+
+
+def owned_process(argv, deadline, env, limit=1048576, input_bytes=None):
     """Bound stdout+stderr while reaping only the process group we just created."""
     need(isinstance(argv, list) and argv and all(type(x) is str for x in argv), 'PROCESS_VECTOR')
     need(type(limit) is int and 1 <= limit <= 1048576 and time.monotonic() < deadline, 'PROCESS_DEADLINE')
@@ -140,15 +353,26 @@ def owned_process(argv, deadline, env, limit=1048576):
     reserve = min(2.0, max(0, (deadline - started) / 2))
     run_end = deadline - reserve
     need(started < run_end, 'PROCESS_DEADLINE')
-    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    need(input_bytes is None or type(input_bytes) is bytes and len(input_bytes) <= 1048576, "PROCESS_INPUT")
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE if input_bytes is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, env=env, start_new_session=True)
+    pending = memoryview(input_bytes or b"")
     chunks = bytearray(); total = 0; selector = selectors.DefaultSelector()
     try:
+        if proc.stdin is not None:
+            os.set_blocking(proc.stdin.fileno(), False)
+            if pending: selector.register(proc.stdin, selectors.EVENT_WRITE)
+            else: proc.stdin.close()
         for pipe in (proc.stdout, proc.stderr):
             os.set_blocking(pipe.fileno(), False); selector.register(pipe, selectors.EVENT_READ)
         while selector.get_map():
             remaining = run_end - time.monotonic(); need(remaining > 0, 'PROCESS_TIMEOUT')
             for key, _ in selector.select(min(.05, remaining)):
+                if key.fileobj is proc.stdin:
+                    try: pending = pending[os.write(proc.stdin.fileno(), pending[:65536]):]
+                    except BrokenPipeError: pending = memoryview(b"")
+                    if not pending: selector.unregister(proc.stdin); proc.stdin.close()
+                    continue
                 data = os.read(key.fileobj.fileno(), 65536)
                 if not data:
                     selector.unregister(key.fileobj); continue
@@ -169,43 +393,4 @@ def owned_process(argv, deadline, env, limit=1048576):
             need(time.monotonic() <= deadline, 'PROCESS_CLOSEOUT_UNCONFIRMED')
         finally:
             selector.close(); proc.stdout.close(); proc.stderr.close()
-
-
-class NativeTransport:
-    proof = False
-
-    def __init__(self, plan):
-        self.p = copy.deepcopy(plan); self.times = authorize_native(self.p)
-        self.calls = 0; self.last = time.time(); self.mono = time.monotonic()
-        self.epoch = self.last; self.closed = False
-
-    def call(self, name, variables, deadline, cleanup=False):
-        need(not self.closed and name in self.p['inventory'], 'BUILD_VECTOR')
-        now = time.time(); mono = time.monotonic()
-        need(now >= self.last and now - self.epoch <= mono - self.mono + 2, 'BUILD_CLOCK')
-        self.last = now
-        end = min(deadline, self.times['cleanupEnd' if cleanup else 'workEnd'])
-        need(self.times['start'] <= now < end, 'BUILD_DEADLINE')
-        need(self.calls < self.p['maxCalls'] - (0 if cleanup else 12), 'BUILD_CALL_LIMIT'); self.calls += 1
-        if name == 'submit':
-            for field, wanted in (('archivePath', ARCHIVE), ('configPath', CONFIG)):
-                path = Path(self.p[field])
-                need(path.resolve() == path and digest(local_bytes(path)) == wanted, 'BUILD_INPUT_DRIFT')
-        args = list(self.p['inventory'][name])
-        if '<buildId>' in args:
-            value = variables.get('buildId'); need(matches(UUID, value), 'BUILD_RETURNED_ID')
-            args[args.index('<buildId>')] = value
-        if '<sourceObjectGeneration>' in args:
-            value = variables.get('sourceObjectGeneration')
-            need(matches(r'gs://signmons_cloudbuild/source/[A-Za-z0-9_.-]+#[1-9][0-9]{0,24}', value), 'BUILD_SOURCE_OBJECT')
-            args[args.index('<sourceObjectGeneration>')] = value
-        env = {k: v for k, v in os.environ.items() if not k.startswith(('PG', 'CLOUDSDK_', 'GOOGLE_', 'GCLOUD_')) and k != 'DATABASE_URL'}
-        env.update({'CLOUDSDK_CORE_DISABLE_PROMPTS': 'true', 'CLOUDSDK_CORE_DISABLE_FILE_LOGGING': 'true',
-                    'CLOUDSDK_CORE_LOG_HTTP': 'false', 'CLOUDSDK_CORE_ACCOUNT': 'debynyhan@signmons.com',
-                    'CLOUDSDK_CORE_PROJECT': 'signmons', 'CLOUDSDK_PYTHON': '/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/bin/python3.14'})
-        raw = owned_process([GCLOUD, *args], mono + min(30, end - now), env)
-        need(time.time() < end, 'BUILD_LATE_OUTPUT')
-        return raw if name == 'source' else strict_json(raw, 1048576)
-
-    def close(self):
-        self.closed = True
+            if proc.stdin is not None: proc.stdin.close()

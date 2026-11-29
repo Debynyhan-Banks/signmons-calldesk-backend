@@ -22,9 +22,9 @@
     "p08-native-entry-local-20261101/source/authority_bridge.mjs": "3508633e7e9a263acd37a6d244333fdf742150dc7be01066d3c04ad44193ac0c",
     "p08-native-entry-local-20261101/source/connected_payment.mjs": "88c7450054883aff70a93dec08671a1ec1d0a4b1ef38367c6b72f337a763bdc1",
     "p08-restoration-local-20261028/source/auth/reuse/controller.py": "3adb1804c8ce57017835efae51b79bd23b204062ad04ff87bfffcf1ee73347ca",
-    "p08-sa1-release-local-20261129/contract.py": "1b28218fa8919a3fb794bbfdc7c992f37f0c133292924afa7d802a17e628cc3c",
+    "p08-sa1-release-local-20261129/contract.py": "eacee9e1668c6a0587a16765b9130d3faa5482d4da10333f5d998b734b520c24",
     "p08-sa1-release-local-20261129/release-binding.json": "e3fa0375ffb129e329526044ef05271c01dae4482a53671c348b696ec92ed155",
-    "p08-sa1-release-local-20261129/source-manifest.json": "141ef401d8519274f8802d620d152f7441d8ab8de26daf2b83648f78d6dee6a2",
+    "p08-sa1-release-local-20261129/source-manifest.json": "7ab4cee6921a2ba6fc6cdef7eca3560a69794238445bf52447646213db580a35",
     "p08-same-day-renewal-filename-local-20261028/source/launch_binding.py": "baa0fea1ac8011c2c167634375647e636db49deaa624d9d3760a6eab03297296"
   },
   "sdkReview": {

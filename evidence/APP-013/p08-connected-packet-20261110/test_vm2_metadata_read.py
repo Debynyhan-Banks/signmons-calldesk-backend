@@ -978,6 +978,17 @@ class AuthorityAndSources(Fixture):
                 v.execute("not-a-commit", "scope.json", "approval.json")
             factory.assert_not_called()
 
+    def test_repository_manifest_exact_owning_set_and_committed_admission(self):
+        # Real manifest and real dependency guards: synthetic fixtures below cannot replace this check.
+        import subprocess
+        manifest = v.sq.strict_json(v.MANIFEST.read_bytes())
+        expected = {str((v.HERE / name).relative_to(v.p.B)) for name in ('vm2_metadata_read.py', 'test_vm2_metadata_read.py')}
+        self.assertEqual(set(manifest['files']), expected)
+        for name, digest in manifest['files'].items():
+            self.assertEqual(v.m.digest((v.p.B / name).read_bytes()), digest)
+        commit = subprocess.check_output(['/usr/bin/git', 'rev-parse', 'HEAD'], cwd=v.p.B, text=True).strip()
+        v.source_guard({'sourceCommit': commit, 'manifestSha256': v.m.digest(v.MANIFEST.read_bytes())})
+
     def test_actual_source_guard_checks_local_committed_and_dependency_bytes(self):
         base = Path(self.tmp.name)
         here = base / "evidence/APP-013/synthetic-vm2"
