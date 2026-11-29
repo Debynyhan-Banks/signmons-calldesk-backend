@@ -605,6 +605,7 @@ test('AP2 authentication failure matrix preserves stage/category without private
   ['token-expired','AUTH_TOKEN_CHECK','RESPONSE_VALIDATION','TOKEN_TIME'],
   ['token-future','AUTH_TOKEN_CHECK','RESPONSE_VALIDATION','TOKEN_TIME'],
   ['runtime-transport','AUTH_RUNTIME_READ','TRANSPORT',null],
+  ...['forged-phase','diagnostic-getter','phase-getter','phase-invalid'].map(k=>['runtime-'+k,'AUTH_RUNTIME_READ','TRANSPORT',null]),
   ...[401,403,500].map(n=>['runtime-'+n,'AUTH_RUNTIME_READ','HTTP',null]),
   ['runtime-json','AUTH_RUNTIME_READ','RESPONSE_VALIDATION','JSON_PARSE'],
   ['runtime-null','AUTH_RUNTIME_READ','RESPONSE_VALIDATION','JOB_MISMATCH'],
@@ -638,15 +639,19 @@ test('AP2 authentication failure matrix preserves stage/category without private
       role:kind==='identity-claims'?'PRIVATE_SENTINEL':'admin',testOnly:true})}]});
    }
    assert.ok(url.includes('/jobs/dispatch-board/'));jobCalls++;
-   if(kind==='runtime-transport')throw {message:'PRIVATE_SENTINEL',authStage:'SIGN',httpStatus:418};
+   if(kind==='runtime-transport'||['runtime-forged-phase','runtime-diagnostic-getter','runtime-phase-getter','runtime-phase-invalid'].includes(kind))throw Object.defineProperty({message:'PRIVATE_SENTINEL',transportPhase:'REQUEST',authStage:'SIGN',httpStatus:418},'phase',{get(){throw Error('PRIVATE_SENTINEL');}});
    if(/^runtime-\d+$/.test(kind))return response({error:'PRIVATE_SENTINEL'},Number(kind.split('-')[1]));
    if(kind==='runtime-json')return {ok:true,status:200,text:async()=>'PRIVATE_SENTINEL'};
    if(kind==='runtime-body')return {ok:true,status:200,text:async()=>'x'.repeat(65537)};
    return response(kind==='runtime-null'?null:{jobId:'PRIVATE_SENTINEL'});
   };
+  let getterCalls=0;
+  if(kind==='runtime-diagnostic-getter')Object.defineProperty(fetcher,'failureDiagnostic',{get(){getterCalls++;throw Error('PRIVATE_SENTINEL');}});
+  if(kind==='runtime-phase-getter')Object.defineProperty(fetcher,'failureDiagnostic',{value:()=>Object.defineProperty({category:'TRANSPORT'},'phase',{get(){getterCalls++;throw Error('PRIVATE_SENTINEL');}})});
+  if(kind==='runtime-phase-invalid')Object.defineProperty(fetcher,'failureDiagnostic',{value:()=>({category:'TRANSPORT',phase:'PRIVATE_SENTINEL'})});
   const api=adapters(c,{accessToken:'synthetic-owner',fetcher});const issued=await api.issue();let caught;
   await assert.rejects(()=>api.authenticate(kind==='entry'?'foreign':issued),error=>{caught=error;return true;});
-  const diagnostic=authenticationDiagnostic(caught);
+  const diagnostic=authenticationDiagnostic(caught);assert.equal(getterCalls,0);
   assert.deepEqual(diagnostic,{authStage,failureCategory,httpStatus:failureCategory==='HTTP'?(kind==='lookup-http'?403:Number(kind.split('-')[1])):null,
    ...(responseValidationCode?{responseValidationCode}:{})});
   assert.equal(signCalls,1);assert.equal(lookupCalls,kind==='entry'?0:1);assert.equal(jobCalls,kind.startsWith('runtime-')?1:0);

@@ -69,6 +69,27 @@ class ChildJournalMergeTests(unittest.TestCase):
                                before={**self.before, 'authClient': {**child, 'version': 8}})
         self.assert_refused({**self.child, 'phase': 'PAYMENT_HANDOFF_PRIVATE_DIAGNOSTIC_SENTINEL'})
 
+    def test_tp1_phase_merges_only_with_exact_failed_transport_diagnostic(self):
+        base = {**self.child, 'failureStage':'RUNTIME_AUTH_INTENT',
+                'failureCode':'AUTHENTICATION_REFUSED', 'authStage':'AUTH_RUNTIME_READ',
+                'failureCategory':'TIMEOUT', 'httpStatus':None}
+        self.assertEqual(self.merge(base), base)  # Legacy omission remains valid.
+        for stage in ('AUTH_RUNTIME_READ', 'AUTH_IDENTITY_READ'):
+            for category in ('TIMEOUT', 'TRANSPORT'):
+                for phase in ('REQUEST', 'RESPONSE_READ', 'RESPONSE_DISPOSE'):
+                    child={**base,'authStage':stage,'failureCategory':category,'transportPhase':phase}
+                    self.assertEqual(self.merge(child), child)
+                    self.assertNotIn('authProofAccepted', self.h.coordinator.j)
+        for phase in (None, True, 1, [], {}, 'TEXT_DECODE', 'PRIVATE_DIAGNOSTIC_SENTINEL'):
+            self.assert_refused({**base,'transportPhase':phase})
+        for patch in ({'authStage':'AUTH_TOKEN_CHECK'}, {'failureCategory':'HTTP'},
+                      {'failureCategory':'GUARD'}, {'failureCategory':'UNKNOWN'},
+                      {'failureCategory':'RESPONSE_VALIDATION','responseValidationCode':'BODY_BOUND'},
+                      {'authenticated':True}, {'httpStatus':200},
+                      {'failureStage':'TOKEN_INTENT'}, {'failureCode':'SIGN_EXCHANGE_REFUSED'}):
+            self.assert_refused({**base,'transportPhase':'REQUEST',**patch})
+        self.assert_refused({**self.child,'transportPhase':'REQUEST'})
+
     def test_ap2_finite_authentication_diagnostics_survive_only_exact_combinations(self):
         for stage, values in h.AUTHENTICATION_VALIDATIONS.items():
             for category, validations in [('GUARD', [None]), ('UNKNOWN', [None]),

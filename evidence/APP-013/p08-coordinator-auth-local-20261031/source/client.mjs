@@ -24,15 +24,18 @@ export function adapters(cap,{accessToken,fetcher,now=Date.now}){const {p}=gate(
  let issued=false;
  return {fb,dropToken(){idToken='';apiKey=''},clear(){closed=true;idToken='';apiKey='';accessToken=''},async issue(){need(!issued,'TOKEN_ISSUANCE_ALREADY_ATTEMPTED');issued=true;let stage='SIGN';failureCategory='UNKNOWN';httpStatus=null;responseValidationCode=null;try{gate(cap);const t=Math.floor(now()/1000),enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');const unsigned=enc({alg:'RS256',typ:'JWT'})+'.'+enc({iss:p.signing.serviceAccount,sub:p.signing.serviceAccount,aud:'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit',iat:t,exp:t+300,uid:s.id});const signed=await call('https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/'+p.signing.serviceAccount+':signBlob',{payload:Buffer.from(unsigned).toString('base64')});responseValidationCode='SIGN_RESPONSE_SHAPE';need(typeof signed.signedBlob==='string','SIGN_RESPONSE');responseValidationCode=null;stage='KEY_READ';const key=await call('https://apikeys.googleapis.com/v2/'+p.exchange.keyResource+'/keyString');responseValidationCode='KEY_RESPONSE_MISMATCH';apiKey=key.keyString;need(typeof apiKey==='string'&&hash(apiKey)===p.exchange.keySha256,'EXCHANGE_CONFIG_DRIFT');responseValidationCode=null;stage='EXCHANGE';const v=await call('https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key='+encodeURIComponent(apiKey),{token:unsigned+'.'+Buffer.from(signed.signedBlob,'base64').toString('base64url'),returnSecureToken:true},{headers:{}});responseValidationCode='EXCHANGE_RESPONSE_MISMATCH';need((v.localId===undefined||v.localId===s.id)&&typeof v.idToken==='string'&&v.idToken.length>0,'EXCHANGE_IDENTITY_DRIFT');responseValidationCode=null;idToken=v.idToken;apiKey='';return idToken}catch(e){idToken='';apiKey='';throw Object.assign(Error('SIGN_EXCHANGE_REFUSED'),{code:'SIGN_EXCHANGE_REFUSED',authStage:stage,failureCategory,httpStatus,...(failureCategory==='RESPONSE_VALIDATION'&&responseValidationCode?{responseValidationCode}:{})})}},
  async authenticate(token){
- let stage='AUTH_ENTRY',category='GUARD',status=null,validation=null;
- const mark=(next,kind='UNKNOWN',code=null)=>{stage=next;category=kind;status=null;validation=code;};
+ let stage='AUTH_ENTRY',category='GUARD',status=null,validation=null,transportPhase=null;
+ const mark=(next,kind='UNKNOWN',code=null)=>{stage=next;category=kind;status=null;validation=code;transportPhase=null;};
  const observeTransport=error=>{
   const diagnose=dataValue(fetcher,'failureDiagnostic');
   let detail;try{if(typeof diagnose==='function')detail=diagnose(error);}catch{}
-  if(detail && ['TIMEOUT','TRANSPORT','RESPONSE_VALIDATION','GUARD'].includes(detail.category)){
-   category=detail.category;
-   validation=category==='RESPONSE_VALIDATION' && ['BODY_BOUND','TEXT_DECODE','RESPONSE_SHAPE'].includes(detail.validation)
-     ? detail.validation : null;
+  const kind=dataValue(detail,'category'),phase=dataValue(detail,'phase'),value=dataValue(detail,'validation');
+  if(['TIMEOUT','TRANSPORT','RESPONSE_VALIDATION','GUARD'].includes(kind)){
+   category=kind;
+   validation=category==='RESPONSE_VALIDATION' && ['BODY_BOUND','TEXT_DECODE','RESPONSE_SHAPE'].includes(value)
+     ? value : null;
+   transportPhase=['TIMEOUT','TRANSPORT'].includes(kind) &&
+     ['REQUEST','RESPONSE_READ','RESPONSE_DISPOSE'].includes(phase) ? phase : null;
   }
  };
  try{
@@ -86,6 +89,8 @@ export function adapters(cap,{accessToken,fetcher,now=Date.now}){const {p}=gate(
   authenticationFailures.set(failure,Object.freeze({authStage:stage,
    failureCategory:['TIMEOUT','TRANSPORT','HTTP','RESPONSE_VALIDATION','GUARD','UNKNOWN'].includes(category)?category:'UNKNOWN',
    httpStatus:category==='HTTP'?status:null,
+   ...(transportPhase && ['AUTH_IDENTITY_READ','AUTH_RUNTIME_READ'].includes(stage) &&
+       ['TIMEOUT','TRANSPORT'].includes(category) ? {transportPhase} : {}),
    ...(category==='RESPONSE_VALIDATION'&&validation?{responseValidationCode:validation}:{})}));
   throw failure;
  }

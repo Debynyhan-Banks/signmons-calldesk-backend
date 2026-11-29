@@ -2313,6 +2313,9 @@ try {
    counts.job++;
    if(scenario.kind==='ap2'){
     if(scenario.fault==='runtime-timeout')return new Promise(()=>{});
+    if(scenario.fault==='runtime-body-timeout')return {ok:true,status:200,body:{getReader:()=>({read:()=>new Promise(()=>{}),cancel:async()=>{}})}};
+    if(scenario.fault==='runtime-dispose-timeout')return {ok:true,status:200,body:{getReader:()=>({read:async()=>({done:true}),cancel:()=>new Promise(()=>{})})}};
+    if(scenario.fault==='runtime-read-and-dispose')return {ok:true,status:200,body:{getReader:()=>({read:async()=>{throw Error('PRIVATE_SENTINEL');},cancel:()=>new Promise(()=>{})})}};
     if(scenario.fault==='runtime-transport')throw Object.defineProperty({authStage:'SIGN',httpStatus:418},'code',{get(){throw Error('PRIVATE_SENTINEL');}});
     if(scenario.fault==='runtime-read')return {body:{getReader:()=>({read:async()=>{throw Error('PRIVATE_SENTINEL');},cancel:async()=>{}})}};
     if(scenario.fault==='runtime-decode'){let used=false;return {ok:true,status:200,body:{getReader:()=>({read:async()=>used?{done:true}:(used=true,{done:false,value:new Uint8Array([255])}),cancel:async()=>{}})}};}
@@ -2420,6 +2423,9 @@ try {
             if process_fault!='merge':
                 self.assertEqual(journal['authClient']['authStage'], scenario['stage'])
                 self.assertEqual(journal['authClient']['failureCategory'], scenario['category'])
+                if 'transportPhase' in scenario:
+                    self.assertEqual(diagnostic.get('transportPhase'), scenario['transportPhase'])
+                    self.assertEqual(journal['authClient'].get('transportPhase'), scenario['transportPhase'])
                 self.assertTrue(journal['authClient']['sessionClosed'])
                 self.assertEqual(journal['authClient']['residuals'], [])
             for path in fixture.root.iterdir():
@@ -2491,6 +2497,8 @@ try {
                 self.assertEqual(auth['failureCategory'], scenario['category'])
                 self.assertEqual(auth['httpStatus'], 403 if scenario['category']=='HTTP' else None)
                 self.assertEqual(auth.get('responseValidationCode'), scenario.get('validation'))
+                if 'transportPhase' in scenario:
+                    self.assertEqual(auth.get('transportPhase'), scenario['transportPhase'])
             else:
                 self.assertEqual(auth['failureStage'], 'RUNTIME_AUTH_INTENT')
                 self.assertEqual(auth['failureCode'], {'claim': 'TOKEN_CLAIMS_DRIFT',
@@ -2515,6 +2523,23 @@ try {
             self.assertTrue(any(x['mode'] == '--closeout' for x in observations))
         for path in fixture.root.iterdir():
             self.assertNotIn(b'header.', path.read_bytes())
+
+    def test_tp1_transport_phases_survive_actual_aq1_child_parent_and_cleanup(self):
+        cases=[('lookup-transport','REQUEST','TRANSPORT'),
+               ('runtime-timeout','REQUEST','TIMEOUT'),
+               ('runtime-body-timeout','RESPONSE_READ','TIMEOUT'),
+               ('runtime-dispose-timeout','RESPONSE_DISPOSE','TIMEOUT'),
+               ('runtime-read-and-dispose','RESPONSE_READ','TRANSPORT')]
+        for fault,phase,category in cases:
+            with self.subTest(fault=fault):
+                self.ec1_completed({'kind':'ap2','fault':fault,
+                                    'stage':'AUTH_IDENTITY_READ' if fault.startswith('lookup-') else 'AUTH_RUNTIME_READ',
+                                    'category':category,'transportPhase':phase},auth_only=True)
+
+    def test_tp1_transport_phase_survives_lost_child_output_and_cleanup(self):
+        self.ec1_completed({'kind':'ap2','fault':'runtime-dispose-timeout',
+                            'stage':'AUTH_RUNTIME_READ','category':'TIMEOUT',
+                            'transportPhase':'RESPONSE_DISPOSE'},auth_only=True,process_fault='lost')
 
     def test_aq1_success_stops_after_authentication_and_closes_independently(self):
         self.ec1_completed({'kind':'documented'},success=True,auth_only=True)

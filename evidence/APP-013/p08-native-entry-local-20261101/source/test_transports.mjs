@@ -234,8 +234,8 @@ for(const primary of [false,true])test('TC1 native hanging cancellation is bound
  const start=performance.now();let caught;
  await assert.rejects(()=>ports.fetcher('https://identitytoolkit.googleapis.com/v1/projects/signmons/accounts:lookup',{}),error=>{caught=error;return true;});
  assert.ok(performance.now()-start<1500);assert.equal(calls,1);assert.equal(cancels,1);assert.equal(cap.requests,2);
- if(primary){assert.equal(caught,failure);assert.equal(ports.fetcher.failureDiagnostic(caught).category,'TRANSPORT');}
- else {assert.equal(caught.code,'NATIVE_IO_TIMEOUT');assert.equal(ports.fetcher.failureDiagnostic(caught).category,'TIMEOUT');}
+ if(primary){assert.equal(caught,failure);assert.deepEqual(ports.fetcher.failureDiagnostic(caught),{phase:'RESPONSE_READ',category:'TRANSPORT',validation:null});}
+ else {assert.equal(caught.code,'NATIVE_IO_TIMEOUT');assert.deepEqual(ports.fetcher.failureDiagnostic(caught),{phase:'RESPONSE_DISPOSE',category:'TIMEOUT',validation:null});}
 });
 
 test('TC1 native cancellation refusal prevents success without another reservation',async t=>{
@@ -245,7 +245,7 @@ test('TC1 native cancellation refusal prevents success without another reservati
   body:{getReader:()=>({read:async()=>({done:true}),cancel:async()=>{cancels++;throw failure;}})}};}});
  await assert.rejects(()=>ports.fetcher('https://identitytoolkit.googleapis.com/v1/projects/signmons/accounts:lookup',{}),error=>error===failure);
  assert.equal(calls,1);assert.equal(cancels,1);assert.equal(cap.requests,2);
- assert.deepEqual(ports.fetcher.failureDiagnostic(failure),{phase:'RESPONSE_READ',category:'TRANSPORT',validation:null});
+ assert.deepEqual(ports.fetcher.failureDiagnostic(failure),{phase:'RESPONSE_DISPOSE',category:'TRANSPORT',validation:null});
 });
 
 test('TC1 native body validation survives cancellation refusal without private diagnostics',async t=>{

@@ -126,8 +126,12 @@ export function createPorts(cap, credentials, injected = {}) {
           size+=r.value.byteLength;category='RESPONSE_VALIDATION';validation='BODY_BOUND';
           need(size<=65536,'AUTH_OUTPUT_LIMIT');chunks.push(Buffer.from(r.value));}}
         catch(error){failed=true;throw error;}
-        finally {try {await responseBound.dispose(()=>reader.cancel(),failed);}
-          catch(error){if(!failed){category='TRANSPORT';validation=null;throw error;}}}
+        finally {
+          const primary={phase,category,validation};phase='RESPONSE_DISPOSE';
+          try {await responseBound.dispose(()=>reader.cancel(),failed);}
+          catch(error){if(!failed){category='TRANSPORT';validation=null;throw error;}}
+          finally {if(failed)({phase,category,validation}=primary);}
+        }
         phase='TEXT_DECODE';category='RESPONSE_VALIDATION';validation='TEXT_DECODE';
         text=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));
       } else {text=await wait(()=>response.text());category='RESPONSE_VALIDATION';validation='BODY_BOUND';
