@@ -1,4 +1,8 @@
 import { registerAs } from "@nestjs/config";
+import {
+  parseAuthDiagnosticScope,
+  type AuthDiagnosticScope,
+} from "../auth/auth-diagnostic";
 
 export type NodeEnvironment = "development" | "production" | "test";
 
@@ -14,6 +18,7 @@ export interface AppConfig {
   port: number;
   databaseUrl: string;
   adminApiToken: string;
+  authDiagnosticScope?: AuthDiagnosticScope;
   devAuthEnabled: boolean;
   devAuthSecret: string;
   identityIssuer: string;
@@ -105,6 +110,9 @@ export default registerAs("app", (): AppConfig => {
     databaseUrl,
     adminApiToken:
       process.env.ADMIN_API_TOKEN ?? "development-only-admin-token",
+    authDiagnosticScope: parseAuthDiagnosticScope(
+      process.env.SIGNMONS_AUTH_DIAGNOSTIC_SCOPE,
+    ),
     devAuthEnabled:
       (process.env.DEV_AUTH_ENABLED ?? "false").toLowerCase() === "true",
     devAuthSecret: process.env.DEV_AUTH_SECRET ?? "dev-auth-secret",

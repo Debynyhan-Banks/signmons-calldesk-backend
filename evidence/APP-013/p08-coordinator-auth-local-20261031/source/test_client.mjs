@@ -476,6 +476,7 @@ async function ec1Authentication(t, scenario = {}) {
   const calls = {sign: 0, key: 0, exchange: 0, job: 0};
   const api = adapters(c, {accessToken: 'EC1_PRIVATE_ACCESS_SENTINEL', now: f.now,
     fetcher: async (url, options) => {
+      assert.equal(options.headers['x-request-id'], url === `${bridgePlan.origin}/jobs/dispatch-board/${bridgePlan.jobId}` ? f.plan.operationId : undefined);
       const body = options.body ? JSON.parse(options.body) : null;
       let value;
       if (url.endsWith('/accounts:lookup')) value = {users: [{localId: TARGET.id,
@@ -493,6 +494,8 @@ async function ec1Authentication(t, scenario = {}) {
         calls.job++;
         assert.equal(options.method, 'GET');
         assert.equal(options.headers.Authorization, 'Bearer ' + token);
+        assert.deepEqual(Object.keys(options.headers).sort(), ['Authorization', 'Content-Type', 'x-request-id']);
+        assert.equal(options.headers['Content-Type'], 'application/json');
         if (scenario.runtimeStatus) return {ok: false, status: scenario.runtimeStatus,
           text: async () => {throw Error('REFUSED_RUNTIME_BODY_MUST_NOT_BE_READ');}};
         value = {jobId: scenario.wrongJob ? randomUUID() : bridgePlan.jobId};

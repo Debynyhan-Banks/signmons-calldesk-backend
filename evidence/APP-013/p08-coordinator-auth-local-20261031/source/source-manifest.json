@@ -1,10 +1,10 @@
 {
   "status": "DISABLED_LOCAL_ONLY",
   "files": {
-    "authority.mjs": "4c1dde290aee3c25b261b38163f1a8c15ffb5443677fd4ea66d01c27ab1d4b27",
-    "client.mjs": "33edb5f91ee96e5a1a47c0556ebc19e0e577fd28eefb3183228f64f97499a47d",
+    "authority.mjs": "4a962ad4da98453180fc6151acb3f4c9a83304283196cff2a263aa4369cefe4b",
+    "client.mjs": "26bb4cef02dea85b8cb2445702c618d8fb6332847dc25cc2403a6a89e28c5f4a",
     "sequence.mjs": "cf8e1d6a7143874871fdf602afc1e8e9bf6afb51724c587d3eef1eb59d792f9c",
-    "test_client.mjs": "68801066bd795266c016a3d521d17809abf9a752e984a3d670b6da3346539263"
+    "test_client.mjs": "cf4dae924be2786b92d5990bf0f58fcff86c42a3c2f82dcc4cb5835117850845"
   },
   "historicalAuthAdaptersSha256": "ee4906f969ae40e40b4c4a066829afc63257c62a8e9e60fcdbc1ea376b91855a",
   "coordinatorSha256": "829b0ea7d693862c78a4febd774229ba7c101fba059462476101059bdd86b8ab"

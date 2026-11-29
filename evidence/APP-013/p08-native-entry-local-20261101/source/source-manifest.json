@@ -14,7 +14,7 @@
   "lockedSources": {
     "p08-authentication-local-20261026/source/auth-launch.mjs": "180346d1874efa61986ea79575407af8669e940ec076639f828bbf2b65c0516a",
     "p08-connected-packet-20261110/bootstrap_open.py": "f0c1959493a8889c169ba9ea968ec1aec0b4f33644946edabbbfeb5607771ebb",
-    "p08-coordinator-auth-local-20261031/source/authority.mjs": "4c1dde290aee3c25b261b38163f1a8c15ffb5443677fd4ea66d01c27ab1d4b27",
+    "p08-coordinator-auth-local-20261031/source/authority.mjs": "4a962ad4da98453180fc6151acb3f4c9a83304283196cff2a263aa4369cefe4b",
     "p08-https-output-category-local-20261029/source/qualification_launch.py": "79204c1705a16ea8861b8f3d674706889f4a9db3a89933786cd041dd804d6ce4",
     "p08-https-output-category-local-20261029/source/source-manifest.json": "31f67453f7f4a52538c78812dd979c2ca41f754cd557e3a7c1f2db9b4cb03629",
     "p08-key-correction-20261110/binding.py": "02c8ba41a789fc92090dcf04130360dd7a35ca77a407117e7852ae3a47209cbb",
@@ -26,7 +26,7 @@
     "p08-native-bridge-local-20261029/source/bridge.py": "58835555ea5d062bd84af91ace67c71762b9332a2f6fd9bf31ecec08c7a7dfce",
     "p08-native-closeout-local-20261031/source/adapter.py": "edf593e30a6fe6c147a6a7063a9512da1b9c6300d6cd22d6ab0ccf80070ce4c1",
     "p08-real-client-binding-local-20261031/source/bound-clients.mjs": "7d4d07a3c237060edf9177517f96bcbeafb359d9f93049bbc043b09235ef53b1",
-    "p08-real-client-binding-local-20261031/source/bound_handoff.py": "9f8540bc504bb085ff3789bad9f03592923832c609d19e6567840c94c0913e95",
+    "p08-real-client-binding-local-20261031/source/bound_handoff.py": "0f58cf1042e07e27662dc5fbe00e8c795793998f228090c2adf2b53b5354d5f8",
     "p08-real-client-binding-local-20261031/source/recovery-sequence.mjs": "3919b7971929563fde5164d6d1e4ff6083b2bac662c5c501f207534016e2ca70",
     "p08-restoration-local-20261028/source/restore.py": "a0bf4bc90cca0bd52935915d710ccb44e065dd3deed841a12ab49cb3ac4a1cb9",
     "p08-role-contract-local-20261029/source/qualification_launch.py": "76722d3265cda655b6b2433bc83d3bbcee06c12c6d0f66c07cad9fe2ae2e7e18"

@@ -70,7 +70,7 @@ export function adapters(cap,{accessToken,fetcher,now=Date.now}){const {p}=gate(
   const transport=async(url,opts)=>{
    need(url===p.runtime.origin+'/jobs/dispatch-board/'+p.jobId&&opts.method==='GET','AUTH_READ_ONLY');
    category='TRANSPORT';
-   let response;try{response=await fetcher(url,opts);}catch(error){observeTransport(error);throw error;}
+   let response;try{response=await fetcher(url,{...opts,headers:{...opts.headers,'x-request-id':p.operationId}});}catch(error){observeTransport(error);throw error;}
    if(!response.ok){category='HTTP';status=Number.isInteger(response.status)&&response.status>=100&&response.status<=599?response.status:null;}
    else{category='RESPONSE_VALIDATION';validation='JSON_PARSE';}
    return response;

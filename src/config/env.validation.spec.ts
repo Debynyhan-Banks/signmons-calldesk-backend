@@ -250,3 +250,36 @@ describe("environment validation", () => {
     expect(result.error).toBeDefined();
   });
 });
+
+const scope = {
+  version: 1 as const,
+  operationId: "10000000-0000-4000-8000-000000000001",
+  jobId: "20000000-0000-4000-8000-000000000001",
+  revision: "signmons-calldesk-staging-sa1",
+  notBefore: "2026-11-29T12:00:00Z",
+  expiresAt: "2026-11-29T13:15:00Z",
+};
+
+it("validates and maps optional SA1 scope without requiring a live window", () => {
+  for (const raw of [undefined, "", JSON.stringify(scope)]) {
+    expect(
+      envValidationSchema.validate({
+        NODE_ENV: "test",
+        SIGNMONS_AUTH_DIAGNOSTIC_SCOPE: raw,
+      }).error,
+    ).toBeUndefined();
+  }
+  for (const raw of [
+    "PRIVATE_INVALID",
+    JSON.stringify({ ...scope, extra: true }),
+    JSON.stringify({ ...scope, version: 2 }),
+    JSON.stringify({ ...scope, expiresAt: scope.notBefore }),
+  ]) {
+    expect(
+      envValidationSchema.validate({
+        NODE_ENV: "test",
+        SIGNMONS_AUTH_DIAGNOSTIC_SCOPE: raw,
+      }).error,
+    ).toBeDefined();
+  }
+});

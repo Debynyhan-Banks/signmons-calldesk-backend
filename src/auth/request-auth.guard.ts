@@ -13,6 +13,8 @@ import appConfig from "../config/app.config";
 import { setAuthContext } from "../common/context/request-context";
 import { FirebaseAdminService } from "./firebase-admin.service";
 
+import { beginAuthDiagnostic, type AuthDiagnostic } from "./auth-diagnostic";
+
 @Injectable()
 export class RequestAuthGuard implements CanActivate {
   constructor(
@@ -31,11 +33,20 @@ export class RequestAuthGuard implements CanActivate {
       return this.handleDevAuth(request);
     }
 
-    if (this.hasDevHeaders(request)) {
-      throw new ForbiddenException("Dev auth headers are not allowed.");
+    const diagnostic = beginAuthDiagnostic(
+      this.config.authDiagnosticScope,
+      this.config.devAuthEnabled,
+      request,
+    );
+    try {
+      if (this.hasDevHeaders(request)) {
+        diagnostic?.outcome("DEV_HEADERS_REJECTED");
+        throw new ForbiddenException("Dev auth headers are not allowed.");
+      }
+      return await this.handleJwtAuth(request, diagnostic);
+    } finally {
+      diagnostic?.finish();
     }
-
-    return this.handleJwtAuth(request);
   }
 
   private handleDevAuth(request: Request): boolean {
@@ -61,14 +72,19 @@ export class RequestAuthGuard implements CanActivate {
     );
   }
 
-  private async handleJwtAuth(request: Request): Promise<boolean> {
+  private async handleJwtAuth(
+    request: Request,
+    diagnostic?: AuthDiagnostic,
+  ): Promise<boolean> {
     const authHeader = request.header("authorization") ?? "";
     if (!authHeader.startsWith("Bearer ")) {
+      diagnostic?.outcome("MISSING_BEARER");
       throw new UnauthorizedException("Missing bearer token.");
     }
 
     const token = authHeader.slice("Bearer ".length).trim();
-    const claims = await this.verifyFirebaseToken(token);
+    const claims = await this.verifyFirebaseToken(token, diagnostic);
+    diagnostic?.at("CLAIMS");
 
     const tenantId =
       getStringClaim(claims, "tenantId") ?? getStringClaim(claims, "tenant_id");
@@ -78,25 +94,41 @@ export class RequestAuthGuard implements CanActivate {
       getStringClaim(claims, "uid");
     const role = getStringClaim(claims, "role");
     if (!tenantId || !userId) {
+      diagnostic?.outcome("MISSING_TENANT_IDENTITY");
       throw new UnauthorizedException("Missing tenant identity.");
     }
     if (!role) {
+      diagnostic?.outcome("MISSING_ROLE");
       throw new UnauthorizedException("Missing role claim.");
     }
 
+    diagnostic?.at("AUTH_CONTEXT");
     setAuthContext({ userId, tenantId, role });
+    diagnostic?.outcome("ACCEPTED");
     return true;
   }
 
-  private async verifyFirebaseToken(token: string): Promise<DecodedIdToken> {
+  private async verifyFirebaseToken(
+    token: string,
+    diagnostic?: AuthDiagnostic,
+  ): Promise<DecodedIdToken> {
+    let claims: DecodedIdToken;
     try {
-      const claims = await this.firebaseAdmin
-        .getAuth()
-        .verifyIdToken(token, true);
+      diagnostic?.at("SDK_ACCESS");
+      const auth = this.firebaseAdmin.getAuth();
+      diagnostic?.at("SDK_VERIFY");
+      claims = await auth.verifyIdToken(token, true);
+    } catch (error) {
+      diagnostic?.sdkFailure(error);
+      throw new UnauthorizedException("Invalid bearer token.");
+    }
+    try {
+      diagnostic?.at("ISSUER_AUDIENCE");
       verifyIssuerAndAudience(
         claims,
         this.config.identityIssuer,
         this.config.identityAudience,
+        diagnostic,
       );
       return claims;
     } catch {
@@ -117,11 +149,14 @@ function verifyIssuerAndAudience(
   claims: DecodedIdToken,
   issuer?: string,
   audience?: string,
+  diagnostic?: AuthDiagnostic,
 ): void {
   if (issuer && claims.iss !== issuer) {
+    diagnostic?.outcome("ISSUER_MISMATCH");
     throw new UnauthorizedException("Invalid token issuer.");
   }
   if (audience && claims.aud !== audience) {
+    diagnostic?.outcome("AUDIENCE_MISMATCH");
     throw new UnauthorizedException("Invalid token audience.");
   }
 }

@@ -1,4 +1,5 @@
 import {
+  Logger,
   NotFoundException,
   ParseUUIDPipe,
   RequestMethod,
@@ -86,13 +87,22 @@ describe("authenticated exact-job application contract", () => {
     return values[0].pipes[0] as ParseUUIDPipe;
   };
 
-  function harness() {
+  const diagnosticScope = {
+    version: 1 as const,
+    operationId: "50000000-0000-4000-8000-000000000001",
+    jobId,
+    revision: "signmons-calldesk-staging-sa1",
+    notBefore: "2026-11-29T12:00:00Z",
+    expiresAt: "2026-11-29T13:15:00Z",
+  };
+  function harness(diagnostics = false) {
     const verifyIdToken = jest
       .fn<Promise<DecodedIdToken>, [string, boolean]>()
       .mockResolvedValue(claims());
     const firebase = { getAuth: () => ({ verifyIdToken }) };
     const authentication = new RequestAuthGuard(
       {
+        authDiagnosticScope: diagnostics ? diagnosticScope : undefined,
         devAuthEnabled: false,
         environment: "test",
         identityIssuer: "https://securetoken.google.com/signmons",
@@ -129,9 +139,17 @@ describe("authenticated exact-job application contract", () => {
     async function request(token: string, requestedJob = jobId) {
       const headers: Record<string, string> = {
         authorization: `Bearer ${token}`,
-        "x-request-id": `request-${token}`,
+        "x-request-id": diagnostics
+          ? diagnosticScope.operationId
+          : `request-${token}`,
       };
-      const req = { headers, header: (name: string) => headers[name] };
+      const req = {
+        method: "GET",
+        url: `/jobs/dispatch-board/${requestedJob}`,
+        headers,
+        rawHeaders: ["x-request-id", headers["x-request-id"]],
+        header: (name: string) => headers[name],
+      };
       const context = {
         switchToHttp: () => ({ getRequest: () => req }),
       } as ExecutionContext;
@@ -339,5 +357,62 @@ describe("authenticated exact-job application contract", () => {
     );
     expect(h.prisma.job.findFirst).toHaveBeenCalledTimes(2);
     expect(getRequestContext()).toBeUndefined();
+  });
+  it("SA1 preserves exact-job responses and database exclusion with the real scoped helper", async () => {
+    const originalEnv = { ...process.env };
+    const logs: string[] = [];
+    jest.spyOn(Logger.prototype, "log").mockImplementation((value: unknown) => {
+      logs.push(String(value));
+    });
+    jest
+      .spyOn(Date, "now")
+      .mockReturnValue(Date.parse(diagnosticScope.notBefore) + 1000);
+    process.env.K_SERVICE = "signmons-calldesk-staging";
+    process.env.K_REVISION = diagnosticScope.revision;
+    try {
+      const off = harness(),
+        on = harness(true);
+      const expected = await off.request("PRIVATE_SA1_TOKEN");
+      expect(logs).toEqual([]);
+      const actual = await on.request("PRIVATE_SA1_TOKEN");
+      expect(actual.body).toEqual(expected.body);
+      expect(logs).toHaveLength(2);
+      expect(logs[1]).toContain('"category":"ACCEPTED"');
+      expect(JSON.stringify(actual.body)).not.toMatch(
+        /P08_AUTH_DIAGNOSTIC|attemptId|operationId/,
+      );
+      for (const code of [
+        "auth/invalid-id-token",
+        "auth/id-token-expired",
+        "auth/id-token-revoked",
+        "auth/user-disabled",
+        "auth/insufficient-permission",
+        "auth/invalid-credential",
+        "app/network-error",
+        "app/network-timeout",
+      ]) {
+        const denied = harness(true);
+        denied.verifyIdToken.mockRejectedValue({
+          code,
+          message: "PRIVATE_SA1_MESSAGE",
+        });
+        await expect(denied.request("PRIVATE_SA1_TOKEN")).rejects.toMatchObject(
+          { status: 401, message: "Invalid bearer token." },
+        );
+        expect(denied.prisma.job.findFirst).not.toHaveBeenCalled();
+        expect(denied.prisma.user.findMany).not.toHaveBeenCalled();
+        expect(denied.prisma.auditLog.findMany).not.toHaveBeenCalled();
+      }
+      expect(logs.join("")).not.toMatch(/PRIVATE_SA1|tenantId|jobId/);
+      const before = logs.length;
+      const foreign = harness(true);
+      await expect(
+        foreign.request("PRIVATE_SA1_TOKEN", otherJobId),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(logs).toHaveLength(before);
+    } finally {
+      jest.restoreAllMocks();
+      process.env = originalEnv;
+    }
   });
 });

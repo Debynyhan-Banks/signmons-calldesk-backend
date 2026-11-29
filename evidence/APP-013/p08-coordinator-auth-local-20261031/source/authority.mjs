@@ -71,7 +71,10 @@ export function verifySources() {
     .replace("  if(detail && ['TIMEOUT','TRANSPORT','RESPONSE_VALIDATION','GUARD'].includes(detail.category)){\n   category=detail.category;\n   validation=category==='RESPONSE_VALIDATION' && ['BODY_BOUND','TEXT_DECODE','RESPONSE_SHAPE'].includes(detail.validation)\n     ? detail.validation : null;\n  }", "  const kind=dataValue(detail,'category'),phase=dataValue(detail,'phase'),value=dataValue(detail,'validation');\n  if(['TIMEOUT','TRANSPORT','RESPONSE_VALIDATION','GUARD'].includes(kind)){\n   category=kind;\n   validation=category==='RESPONSE_VALIDATION' && ['BODY_BOUND','TEXT_DECODE','RESPONSE_SHAPE'].includes(value)\n     ? value : null;\n   transportPhase=['TIMEOUT','TRANSPORT'].includes(kind) &&\n     ['REQUEST','RESPONSE_READ','RESPONSE_DISPOSE'].includes(phase) ? phase : null;\n  }")
     .replace("   httpStatus:category==='HTTP'?status:null,\n   ...(category==='RESPONSE_VALIDATION'", "   httpStatus:category==='HTTP'?status:null,\n   ...(transportPhase && ['AUTH_IDENTITY_READ','AUTH_RUNTIME_READ'].includes(stage) &&\n       ['TIMEOUT','TRANSPORT'].includes(category) ? {transportPhase} : {}),\n   ...(category==='RESPONSE_VALIDATION'");
   need(phased !== diagnosed, 'SOURCE_CONTRACT');
-  need(readFileSync(resolve(HERE, 'client.mjs'), 'utf8') === phased, 'EXTRACTION_DRIFT');
+  // SA1: exact protected-runtime correlation header; no provider header changes.
+  const correlated = phased.replace('response=await fetcher(url,opts);', "response=await fetcher(url,{...opts,headers:{...opts.headers,'x-request-id':p.operationId}});");
+  need(correlated !== phased, 'SOURCE_CONTRACT');
+  need(readFileSync(resolve(HERE, 'client.mjs'), 'utf8') === correlated, 'EXTRACTION_DRIFT');
   return true;
 }
 

@@ -1,4 +1,5 @@
 import * as Joi from "joi";
+import { parseAuthDiagnosticScope } from "../auth/auth-diagnostic";
 
 export const envValidationSchema = Joi.object({
   BACKGROUND_WORKERS_ENABLED: Joi.string()
@@ -22,6 +23,16 @@ export const envValidationSchema = Joi.object({
     then: Joi.string().min(24).required(),
     otherwise: Joi.string().min(12).default("development-only-admin-token"),
   }),
+  SIGNMONS_AUTH_DIAGNOSTIC_SCOPE: Joi.string()
+    .allow("")
+    .custom((value: string, helpers) => {
+      try {
+        parseAuthDiagnosticScope(value);
+        return value;
+      } catch {
+        return helpers.error("any.invalid");
+      }
+    }),
   DEV_AUTH_ENABLED: Joi.string()
     .valid("true", "false", "TRUE", "FALSE")
     .default("false"),
