@@ -595,7 +595,7 @@ class NativeIO:
             return value
         try:
             seconds=remaining(15)
-            with acl.http_deadline(seconds):
+            with acl.http_deadline(seconds-min(1.0,seconds/2)):
                 try:response=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(request,timeout=seconds)
                 except urllib.error.HTTPError as error:response=error
                 raw=response.read(MAX_OUTPUT+1);status=response.status
@@ -759,7 +759,7 @@ def current_https_contract(number,key):
     for i,service in enumerate(CURRENT_SERVICES[6:],6):
         rows.append({'id':f'service_{i}','method':'GET','url':f'https://serviceusage.googleapis.com/v1/projects/{number}/services/{service}','body':None})
     for i,secret in enumerate(POLICY_SECRETS):
-        permissions=list(SECRET_PERMISSIONS)+(['secretmanager.versions.enable','secretmanager.versions.disable'] if secret in SECRETS or CANDIDATE_CONFIG["state"]=="CORRECTED" else [])
+        permissions=list(SECRET_PERMISSIONS)+(['secretmanager.versions.enable','secretmanager.versions.disable'] if secret in SECRETS or candidate_binding.corrected(CANDIDATE_CONFIG) else [])
         rows.append({'id':f'secret_permissions_{i}','method':'POST',
           'url':f'https://secretmanager.googleapis.com/v1/projects/signmons/secrets/{secret}:testIamPermissions','body':{'permissions':permissions}})
     rows.append({'id':'run_permissions','method':'POST','url':f'https://run.googleapis.com/v2/projects/signmons/locations/{REGION}/services/{SERVICE}:testIamPermissions',
@@ -787,11 +787,13 @@ def strict_json(raw):
     except Exception:raise model.Stop('CURRENT_OUTPUT') from None
 
 def environment_digest(rows):
-    need(isinstance(rows,list) and len(rows)==19,'ENVIRONMENT_SHAPE')
+    diagnostic=candidate_binding.diagnostic_literal(CANDIDATE_CONFIG)
+    need(isinstance(rows,list) and len(rows)==(20 if diagnostic is not None else 19),'ENVIRONMENT_SHAPE')
     required={'NODE_ENV':'production','GOOGLE_CLOUD_PROJECT':'signmons','DEV_AUTH_ENABLED':'false',
       'SCHEDULING_ENABLED':'false','STRIPE_WEBHOOK_LIVEMODE':'false','SMS_DELIVERY_ENABLED':'false',
       'BACKGROUND_WORKERS_ENABLED':'false','STAGING_PHONE_TEST_ENABLED':'false','ENABLED_TOOLS':'none',
       'WEBCHAT_INTEGRATIONS_JSON':'[]','TWILIO_TENANT_IDENTITIES_JSON':'[]'}
+    if diagnostic is not None:required['SIGNMONS_AUTH_DIAGNOSTIC_SCOPE']=diagnostic
     pins=dict(zip(('DATABASE_URL','STRIPE_WEBHOOK_SECRET','OPENAI_API_KEY','ADMIN_API_TOKEN',
                    'CONVERSATION_DATA_ENCRYPTION_KEY','TECHNICIAN_LINK_SECRET'),SECRETS))
     pins['STRIPE_SECRET_KEY']='signmons-staging-stripe-secret-key'
@@ -910,7 +912,7 @@ class CurrentAdapter(Adapter):
     def read_cloud(self,deadline):
         v=super().read_cloud(deadline)
         need(self.cli['revision'].get('metadata',{}).get('name')==REVISION and self.cli['service'].get('metadata',{}).get('name')==SERVICE,'RUNTIME_RESOURCE_DRIFT')
-        need(self.cli['stripe_state']=={'name':'projects/'+self.project_number+'/secrets/signmons-staging-stripe-secret-key/versions/'+CANDIDATE_CONFIG['stripeVersion'],'state':'DISABLED' if CANDIDATE_CONFIG['state']=='CORRECTED' else 'ENABLED'},'STRIPE_VERSION_STATE')
+        need(self.cli['stripe_state']=={'name':'projects/'+self.project_number+'/secrets/signmons-staging-stripe-secret-key/versions/'+CANDIDATE_CONFIG['stripeVersion'],'state':'DISABLED' if candidate_binding.corrected(CANDIDATE_CONFIG) else 'ENABLED'},'STRIPE_VERSION_STATE')
         member='serviceAccount:'+model.IDENTITY
         for i,secret in enumerate(SECRETS):
             need(self.cli[f'secret_state_{i}']=={'name':f'projects/{self.project_number}/secrets/{secret}/versions/1','state':'DISABLED'},'RETIRED_VERSION_STATE')
@@ -1257,6 +1259,7 @@ class QualificationCapability:
                 {k:model.timestamp(v) for k,v in np['window'].items()})
         restore=modules['restore'];operator=_operator_module()
         need(scope['resources']==candidate_binding.resource_pins(restore,CANDIDATE_CONFIG),'QUALIFIER_RESOURCE_PINS')
+        candidate_binding.match_native(np,scope['resources'],scope.get('payment'),CANDIDATE_CONFIG)
         need(scope['database']=={'host':operator.DB_HOST,'port':5432,'database':'neondb','user':'neondb_owner'},'QUALIFIER_DATABASE_PINS')
         target=scope['target'];model.exact_uuid(target.get('id'),'QUALIFIER_TARGET')
         need(set(target)=={'id','tenantId','email','fullName','role'} and target['tenantId']==model.TENANT and

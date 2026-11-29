@@ -1,11 +1,21 @@
 {
   "dependencies": {
-    "iq1ManifestSha256": "917b898a0e2b5fa49fa0a003c5036db700687050fb34bc653a7f09b5cc6f7adf",
-    "sq1ManifestSha256": "b1277921061750b179e3cc6e36c1348092b787c955a1d7f44ef220b2a457dbdc"
+    "iq1ManifestSha256": "931e40beb10802cf6fec8384729a541ed12eb2a489e73d94e80fe2fea2ad2a07",
+    "sq1ManifestSha256": "54108f6aecae00daa2dbe26911189cd916e9bc33ce1c4d5ae43502061075abfa"
   },
   "files": {
     "evidence/APP-013/p08-connected-packet-20261110/test_vm2_metadata_read.py": "6944f6a079370c90c3c89819c9cce43ef67623cc4332c13ec66ea3d64749412b",
-    "evidence/APP-013/p08-connected-packet-20261110/vm2_metadata_read.py": "591f621ef30a08d6f1034f9fd3a6cd2c2698781023017358b846130afaed5622"
+    "evidence/APP-013/p08-connected-packet-20261110/vm2_metadata_read.py": "591f621ef30a08d6f1034f9fd3a6cd2c2698781023017358b846130afaed5622",
+    "evidence/APP-013/p08-sa1-release-local-20261129/artifact.py": "8d8803e74319c4fb8033e11ceb53f87a18ec5a5e83b3473370bd425d3c7bbe19",
+    "evidence/APP-013/p08-sa1-release-local-20261129/build-inputs.json": "5de9123e78453d5215872aad84c48e5401127b67d5e513765b7650bab2442953",
+    "evidence/APP-013/p08-sa1-release-local-20261129/build.py": "a36f82810a2585222bd02044d6e89000f7f58dab48c224c05edbc7dda0631bf0",
+    "evidence/APP-013/p08-sa1-release-local-20261129/contract.py": "1b28218fa8919a3fb794bbfdc7c992f37f0c133292924afa7d802a17e628cc3c",
+    "evidence/APP-013/p08-sa1-release-local-20261129/deployment.py": "908ebf398e93f3cf70c395e467081c27ef7f94c570c6d65f9e02284748a5ea56",
+    "evidence/APP-013/p08-sa1-release-local-20261129/release-binding.json": "e3fa0375ffb129e329526044ef05271c01dae4482a53671c348b696ec92ed155",
+    "evidence/APP-013/p08-sa1-release-local-20261129/source-manifest.json": "141ef401d8519274f8802d620d152f7441d8ab8de26daf2b83648f78d6dee6a2",
+    "evidence/APP-013/p08-sa1-release-local-20261129/test_integration.py": "b6612bfa1ea2676d34d0c6f4077a00aadc8900d6d96e913af00fb08ac91a799c",
+    "evidence/APP-013/p08-sa1-release-local-20261129/test_release.py": "bd5eb97a46a517e64ce1ee617be1eab7a58e1d089bbef41ebb94285a0ad41974",
+    "evidence/APP-013/p08-sa1-release-local-20261129/transport.py": "49a3612ca793ff14af4a1ec0035f3b062105abdb66ee601536f3c0b0ff81a988"
   },
   "version": 1
 }

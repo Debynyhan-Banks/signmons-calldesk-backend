@@ -114,6 +114,7 @@ class Capability:
              all(isinstance(db[k], str) and db[k] and len(db[k]) <= 255 for k in ('host', 'database', 'user')) and
              type(db['port']) is int and 1 <= db['port'] <= 65535, 'DATABASE_SCOPE')
         need(e['resources'] == binding.resource_pins(restore), 'RESOURCE_PINS')
+        binding.match_native(p, e['resources'], e.get('payment'))
         limits = e['limits']
         need(set(limits) == {'cli', 'https', 'sql', 'child', 'childRequests'} and
              all(type(v) is int and 1 <= v <= 512 for v in limits.values()) and limits['child'] <= 8,

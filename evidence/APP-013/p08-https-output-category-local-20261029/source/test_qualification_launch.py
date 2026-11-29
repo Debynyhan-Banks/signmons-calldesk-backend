@@ -407,6 +407,13 @@ class CurrentProofTests(unittest.TestCase):
         for private in ('private-canary','never-persist',self.scope['target']['email']):self.assertNotIn(private,saved)
         self.assertFalse(any(d['id']=='firebase' for k,d in self.io.calls if k=='https'))
 
+    def test_sa1_disabled_scope_is_not_an_extra_environment_allowance(self):
+        self.assertEqual(launch.candidate_binding.current()['state'], 'CORRECTED')
+        self.assertEqual(launch.environment_digest(self.environment), model.digest(self.environment))
+        with self.assertRaisesRegex(Exception, 'ENVIRONMENT_SHAPE'):
+            launch.environment_digest(self.environment + [{'name': 'SIGNMONS_AUTH_DIAGNOSTIC_SCOPE', 'value': '{}'}])
+        self.assertEqual(self.io.calls, [])
+
     def test_current_positive_exact_counts_and_native_scope(self):
         result=self.run_proof();self.assertEqual(result['status'],'CURRENT_EVIDENCE_LOCAL_VERIFIED',result)
         self.assertFalse(result['liveObserved'] or result['executionReady']);self.assertIsNone(result['failureStage'])
@@ -745,6 +752,33 @@ class OwnedProcessTests(unittest.TestCase):
             opener.return_value.open.side_effect=error
             self.assertEqual(transport.https(d,'x'*32,time.time()+5)['status'],403)
         self.assertTrue(body.closed)
+
+    def test_sa1_http_close_reservation_never_extends_original_deadline(self):
+        import time,uuid
+        class SlowClose:
+            status=200;close_attempts=0;closed=False
+            def read(self,n):time.sleep(.3);return b'{}'
+            def close(self):
+                self.close_attempts+=1;time.sleep(.3);self.closed=True
+        response=SlowClose();transport=launch.NativeIO(time.time,str(uuid.uuid4()))
+        d=launch.current_https_contract('123456789012','signmons-p08-'+'0'*32)[0]
+        with patch('urllib.request.build_opener') as opener:
+            opener.return_value.open.return_value=response
+            started=time.monotonic()
+            with self.assertRaisesRegex(model.Stop,'HTTPS_REFUSED'):
+                transport.https(d,'SYNTHETIC_PRIVATE_TOKEN',time.time()+.08)
+            self.assertLess(time.monotonic()-started,.25)
+            self.assertEqual(opener.return_value.open.call_count,1)
+        self.assertEqual(response.close_attempts,1);self.assertFalse(response.closed)
+
+    def test_sa1_http_expired_budget_refuses_before_open(self):
+        import time,uuid
+        transport=launch.NativeIO(time.time,str(uuid.uuid4()))
+        d=launch.current_https_contract('123456789012','signmons-p08-'+'0'*32)[0]
+        with patch('urllib.request.build_opener') as opener:
+            with self.assertRaisesRegex(model.Stop,'HTTPS_DEADLINE'):
+                transport.https(d,'SYNTHETIC_PRIVATE_TOKEN',time.time()-1)
+            opener.assert_not_called()
 
     def test_slow_http_body_is_bounded_and_closed(self):
         import time,uuid
@@ -1831,13 +1865,13 @@ class QualificationHttpDeadlineTests(unittest.TestCase):
                     if expected:
                         with self.assertRaisesRegex(model.Stop,'^'+expected+'$'):self.invoke(response)
                     else:self.assertEqual(self.invoke(response),{'status':status,'body':body or b'{}'})
-                self.assertTrue(response.closed);self.assertEqual(budgets,[15]+([1] if expected else []))
+                self.assertTrue(response.closed);self.assertEqual(budgets,[14]+([1] if expected else []))
                 self.assert_restored()
 
     def test_open_timeout_is_one_request_and_restores_alarm(self):
         with self.accelerated() as budgets:
             with self.assertRaisesRegex(model.Stop,'^HTTPS_REFUSED$'):self.invoke(opened=lambda:time.sleep(5))
-        self.assertEqual(self.calls,[15]);self.assertEqual(budgets,[15]);self.assert_restored()
+        self.assertEqual(self.calls,[15]);self.assertEqual(budgets,[14]);self.assert_restored()
 
     def test_hanging_and_dripping_read_have_one_wall_deadline(self):
         for dripping in (False,True):
@@ -1851,7 +1885,7 @@ class QualificationHttpDeadlineTests(unittest.TestCase):
             response=Response();started=time.monotonic()
             with self.accelerated() as budgets:
                 with self.assertRaisesRegex(model.Stop,'^HTTPS_REFUSED$'):self.invoke(response)
-            self.assertLess(time.monotonic()-started,1);self.assertEqual(budgets,[15,1])
+            self.assertLess(time.monotonic()-started,1);self.assertEqual(budgets,[14,1])
             self.assertEqual(len(self.calls),1);self.assertTrue(response.closed);self.assert_restored()
 
     def test_normal_and_leftover_close_hang_cannot_report_success(self):
@@ -1862,7 +1896,7 @@ class QualificationHttpDeadlineTests(unittest.TestCase):
         response=Response();started=time.monotonic()
         with self.accelerated() as budgets:
             with self.assertRaisesRegex(model.Stop,'^HTTPS_RESPONSE_CLOSE_UNCONFIRMED$'):self.invoke(response)
-        self.assertEqual(budgets,[15,1]);self.assertEqual(response.closes,2);self.assertEqual(len(self.calls),1)
+        self.assertEqual(budgets,[14,1]);self.assertEqual(response.closes,2);self.assertEqual(len(self.calls),1)
         self.assertLess(time.monotonic()-started,1);self.assert_restored()
 
     def test_primary_failure_and_interrupt_survive_failed_leftover_close(self):
@@ -1900,9 +1934,15 @@ class QualificationHttpDeadlineTests(unittest.TestCase):
             def read(self,size):time.sleep(5)
             def close(self):self.closes+=1
         response=Response();self.deadline=time.time()+.04
+        original_close=response.close
+        def close():
+            response.closed_at=time.time();original_close()
+        response.close=close
         with self.assertRaisesRegex(model.Stop,'^HTTPS_REFUSED$'):self.invoke(response)
-        self.assertEqual(response.closes,0);self.assertLessEqual(self.calls[0],.04);self.assert_restored()
-        self.calls.clear()
+        # A2 reserves disposal time inside the same deadline; no post-deadline grace.
+        self.assertEqual(response.closes,1);self.assertLessEqual(response.closed_at,self.deadline)
+        self.assertLessEqual(self.calls[0],.04);self.assert_restored()
+        self.calls.clear();self.deadline=time.time()-1
         with self.assertRaisesRegex(model.Stop,'^HTTPS_DEADLINE$'):self.invoke()
         self.assertEqual(self.calls,[])
 
