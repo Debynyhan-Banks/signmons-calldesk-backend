@@ -45,6 +45,54 @@ class Ports:
 
 
 class CollectorTests(unittest.TestCase):
+    def test_project_failure_categories_are_fixed_and_retained(self):
+        direct=('PROCESS_TIMEOUT','PROCESS_UNCONFIRMED','PROCESS_OUTPUT_LIMIT',
+                'PROCESS_CLOSEOUT_UNCONFIRMED','PROCESS_DEADLINE','PROJECT_NUMBER')
+        cases=[(c.Stop(code),code) for code in direct]
+        cases += [(c.Stop(code),'JSON_INVALID') for code in ('JSON_INVALID','JSON_SIZE','JSON_DUPLICATE','JSON_NONFINITE','JSON_DEPTH')]
+        cases += [(c.Stop(code),'CLOCK_OR_DEADLINE') for code in ('BUILD_CLOCK','NATIVE_CLOCK','BUILD_DEADLINE')]
+        cases += [(KeyboardInterrupt(),'INTERRUPTED')]
+        for error,category in cases:
+            with self.subTest(category=category):
+                result,ports=self.run_case({'project':error})
+                self.assertEqual(result['status'],'QUALIFICATION_UNKNOWN');self.assertIsNone(result['receipt'])
+                self.assertEqual(result['residuals'],['QUALIFICATION_UNCONFIRMED','PROJECT_CHECK_'+category])
+                self.assertEqual([n for n,_,_ in ports.calls],['owner','cache','project'])
+                self.assertTrue(ports.closed)
+
+    def test_project_failure_never_formats_untrusted_exception(self):
+        class Hostile(Exception):
+            def __str__(self):raise AssertionError('DO_NOT_FORMAT_PRIVATE_SENTINEL')
+        class ForeignStop(c.Stop):pass
+        for error in (Hostile(),RuntimeError('PRIVATE_SENTINEL'),c.Stop('PRIVATE_SENTINEL'),
+                      c.Stop(),c.Stop(123),c.Stop('PROCESS_TIMEOUT','PRIVATE_SENTINEL'),ForeignStop('PROCESS_TIMEOUT')):
+            result,_=self.run_case({'project':error})
+            self.assertEqual(result['residuals'],['QUALIFICATION_UNCONFIRMED','PROJECT_CHECK_UNKNOWN'])
+            self.assertNotIn('PRIVATE_SENTINEL',c.canonical(result))
+
+    def test_project_diagnostic_does_not_leak_to_other_failures_or_success(self):
+        result,_=self.run_case();self.assertEqual(result['residuals'],[])
+        for name in ('owner','cache','billing','identity','project_policy'):
+            result,_=self.run_case({name:c.Stop('PROCESS_TIMEOUT')})
+            self.assertEqual(result['residuals'],['QUALIFICATION_UNCONFIRMED'])
+        with tempfile.TemporaryDirectory() as root:
+            p=plan('DEPLOY_QUALIFY');ports=Ports(p);ports.overrides={'project':c.Stop('PROCESS_TIMEOUT')}
+            obj=q.Qualification(p,ports,Path(root).resolve(),clock=lambda:NOW,monotonic=lambda:0,pause=lambda _:None)
+            result=obj.run();self.assertEqual(result['residuals'],['QUALIFICATION_UNCONFIRMED']);self.assertTrue(ports.closed)
+
+    def test_actual_project_process_and_json_failures_keep_safe_categories(self):
+        original=Ports.call
+        for kind,expected in (('nonzero','PROCESS_UNCONFIRMED'),('json','JSON_INVALID')):
+            def boundary(ports,name,variables,end,cleanup):
+                if name!='project':return original(ports,name,variables,end,cleanup)
+                ports.calls.append((name,variables,cleanup))
+                if kind=='nonzero':
+                    t.owned_process([t.PYTHON,'-I','-B','-c','import sys;sys.stderr.write("PRIVATE_SENTINEL");sys.exit(1)'],time.monotonic()+8,{'PATH':'/usr/bin:/bin'})
+                return c.strict_json(b'{PRIVATE_SENTINEL')
+            with patch.object(Ports,'call',new=boundary):
+                result,_=self.run_case()
+                self.assertEqual(result['residuals'],['QUALIFICATION_UNCONFIRMED','PROJECT_CHECK_'+expected])
+
     def test_identity_default_false_keeps_receipt_and_call_counts(self):
         baseline,_=self.run_case()
         for value in ({'email':t.IDENTITY},{'email':t.IDENTITY,'disabled':False}):

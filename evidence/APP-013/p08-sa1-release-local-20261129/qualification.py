@@ -112,12 +112,28 @@ def build_resources(bucket,repo,number):
             'costDisposition':'CONTINUING_STORAGE_IMAGE_LOG_COSTS_POSSIBLE'}
 
 
+def project_failure_category(error):
+    """Project-only fixed diagnostics; never format arbitrary exception text."""
+    if isinstance(error,KeyboardInterrupt):return 'INTERRUPTED'
+    if type(error) is not c.Stop or len(error.args)!=1 or type(error.args[0]) is not str:return 'UNKNOWN'
+    code=error.args[0]
+    if code in ('PROCESS_TIMEOUT','PROCESS_UNCONFIRMED','PROCESS_OUTPUT_LIMIT',
+                'PROCESS_CLOSEOUT_UNCONFIRMED','PROCESS_DEADLINE','PROJECT_NUMBER'):return code
+    if code in ('JSON_INVALID','JSON_SIZE','JSON_DUPLICATE','JSON_NONFINITE','JSON_DEPTH'):return 'JSON_INVALID'
+    if code in ('BUILD_CLOCK','NATIVE_CLOCK','BUILD_DEADLINE'):return 'CLOCK_OR_DEADLINE'
+    return 'UNKNOWN'
+
+
 class Qualification(Operation):
     def common(self):
         c.need(self.call('owner')==[{'account':c.OWNER,'status':'ACTIVE'}],'QUALIFY_OWNER')
         cached=self.call('cache')
         c.need(type(cached) is dict and set(cached)=={'horizonVerified'} and cached['horizonVerified'] is True,'QUALIFY_CREDENTIAL_HORIZON')
-        project=self.call('project');billing=self.call('billing');account=self.call('billing_account')
+        try:project=self.call('project')
+        except (KeyboardInterrupt,Exception) as error:
+            if self.p['stage']=='BUILD_QUALIFY':self.project_failure=project_failure_category(error)
+            raise
+        billing=self.call('billing');account=self.call('billing_account')
         c.need(type(project) is dict and project.get('projectId')=='signmons' and project.get('lifecycleState')=='ACTIVE'
                and c.matches(r'[1-9][0-9]{5,24}',project.get('projectNumber')) and
                c.digest(project['projectNumber'])==self.p['resources']['projectNumberSha256'],'QUALIFY_PROJECT')
@@ -156,7 +172,9 @@ class Qualification(Operation):
             if hasattr(self,'composition') and not self.named.get('sessions',0):
                 try:self.composition.close_sessions()
                 except (KeyboardInterrupt,Exception):pass
-            return self.finish({'status':'QUALIFICATION_UNKNOWN','receipt':None,'residuals':['QUALIFICATION_UNCONFIRMED']})
+            residuals=['QUALIFICATION_UNCONFIRMED']
+            if hasattr(self,'project_failure'):residuals.append('PROJECT_CHECK_'+self.project_failure)
+            return self.finish({'status':'QUALIFICATION_UNKNOWN','receipt':None,'residuals':residuals})
         finally:self.close()
 
 
