@@ -124,6 +124,14 @@ def project_failure_category(error):
     return 'UNKNOWN'
 
 
+def policy_failure_category(error):
+    if type(error) is c.Stop and len(error.args)==1 and type(error.args[0]) is str and error.args[0] in (
+            'POLICY_OUTPUT','POLICY_DUPLICATE','QUALIFY_GRANT_EXISTS','QUALIFY_SERVICE_AGENT_POLICY'):
+        return error.args[0]
+    category=project_failure_category(error)
+    return 'UNKNOWN' if category=='PROJECT_NUMBER' else category
+
+
 class Qualification(Operation):
     def common(self):
         c.need(self.call('owner')==[{'account':c.OWNER,'status':'ACTIVE'}],'QUALIFY_OWNER')
@@ -174,6 +182,7 @@ class Qualification(Operation):
                 except (KeyboardInterrupt,Exception):pass
             residuals=['QUALIFICATION_UNCONFIRMED']
             if hasattr(self,'project_failure'):residuals.append('PROJECT_CHECK_'+self.project_failure)
+            if hasattr(self,'policy_failure'):residuals.append(self.policy_failure)
             return self.finish({'status':'QUALIFICATION_UNKNOWN','receipt':None,'residuals':residuals})
         finally:self.close()
 
@@ -185,11 +194,24 @@ class BuildQualification(Qualification):
         identity=self.call('identity')
         c.need(type(identity) is dict and set(identity) in ({'email'},{'email','disabled'}) and identity.get('email')==t.IDENTITY and identity.get('disabled',False) is False,'QUALIFY_BUILD_IDENTITY')
         agent='service-'+self.number+'@gcp-sa-cloudbuild.iam.gserviceaccount.com'
-        policies={kind:self.call(kind+'_policy') for kind,_ in t.GRANTS}
-        for kind,role in t.GRANTS:c.need(policy_membership(policies[kind],role)=='ABSENT','QUALIFY_GRANT_EXISTS')
-        bindings=policies['project'].get('bindings',[])
-        matches=[x for x in bindings if x.get('role')=='roles/cloudbuild.serviceAgent' and 'serviceAccount:'+agent in x.get('members',[])]
-        c.need(len(matches)==1 and 'condition' not in matches[0],'QUALIFY_SERVICE_AGENT_POLICY')
+        policies={}
+        for kind,_ in t.GRANTS:
+            try:policies[kind]=self.call(kind+'_policy')
+            except (KeyboardInterrupt,Exception) as error:
+                self.policy_failure='POLICY_CHECK_'+kind.upper()+'_READ_'+policy_failure_category(error)
+                raise
+        for kind,role in t.GRANTS:
+            try:c.need(policy_membership(policies[kind],role)=='ABSENT','QUALIFY_GRANT_EXISTS')
+            except (KeyboardInterrupt,Exception) as error:
+                self.policy_failure='POLICY_CHECK_'+kind.upper()+'_VALIDATE_'+policy_failure_category(error)
+                raise
+        try:
+            bindings=policies['project'].get('bindings',[])
+            matches=[x for x in bindings if x.get('role')=='roles/cloudbuild.serviceAgent' and 'serviceAccount:'+agent in x.get('members',[])]
+            c.need(len(matches)==1 and 'condition' not in matches[0],'QUALIFY_SERVICE_AGENT_POLICY')
+        except (KeyboardInterrupt,Exception) as error:
+            self.policy_failure='POLICY_CHECK_SERVICE_AGENT_VALIDATE_'+policy_failure_category(error)
+            raise
         self.observations.update(build_resources(self.call('bucket'),self.call('repository'),self.number))
         tags=self.call('tags');c.need(type(tags) is list and len(tags)<=1000,'QUALIFY_TAGS')
         seen=set();prefix=t.REPOSITORY+'/packages/signmons-calldesk-backend'

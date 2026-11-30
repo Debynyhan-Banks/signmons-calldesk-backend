@@ -220,6 +220,39 @@ class BuildTests(unittest.TestCase):
                     self.assertNotIn('PRIVATE_SENTINEL',''.join(p.read_text() for p in Path(root).glob('*.json')))
                     for kind in ports.members:
                         if name!=kind+'_remove':self.assertFalse(ports.members[kind])
+    def test_audit_configs_preserve_membership_and_input(self):
+        audits=[{'service':'allServices','auditLogConfigs':[{'logType':x,'exemptedMembers':['user:fixture@example.invalid']}
+                 for x in ('LOG_TYPE_UNSPECIFIED','ADMIN_READ','DATA_READ','DATA_WRITE')]}]
+        role=t.GRANTS[0][1];binding={'role':role,'members':[t.MEMBER]}
+        for rows,expected in (([],'ABSENT'),([binding],'EXACT'),
+                ([dict(binding,condition={'title':'x','expression':'true'})],'CONDITIONAL')):
+            raw={'bindings':rows,'auditConfigs':audits};before=copy.deepcopy(raw)
+            self.assertEqual(b.policy_membership(raw,role),expected);self.assertEqual(raw,before)
+        with self.assertRaises(c.Stop):b.policy_membership({'bindings':[binding,binding],'auditConfigs':audits},role)
+        self.assertEqual(b.policy_membership({'auditConfigs':[]},role),'ABSENT')
+        malformed=[None,{},[None],[{}],[{'service':1}],[{'service':'allServices','extra':True}],
+                   [{'service':'allServices','auditLogConfigs':None}]]
+        for log in (None,{}, {'logType':1},{'logType':'UNKNOWN'},{'logType':'DATA_READ','extra':True},
+                    {'logType':'DATA_READ','exemptedMembers':None},{'logType':'DATA_READ','exemptedMembers':[1]}):
+            malformed.append([{'service':'allServices','auditLogConfigs':[log]}])
+        for value in malformed:
+            with self.subTest(value=value),self.assertRaises(c.Stop):b.policy_membership({'auditConfigs':value},role)
+        with self.assertRaises(c.Stop):b.policy_membership({'unexpected':[]},role)
+
+    def test_audit_configs_survive_build_and_cleanup_membership_checks(self):
+        original=Ports.call
+        def with_audit(ports,name,variables,deadline,cleanup):
+            value=original(ports,name,variables,deadline,cleanup)
+            if name.endswith('_policy'):
+                value['auditConfigs']=[{'service':'allServices','auditLogConfigs':[{'logType':'ADMIN_READ'}]}]
+            return value
+        with patch.object(Ports,'call',new=with_audit):result=self.driver().run()
+        self.assertEqual(result['status'],'BUILD_AWAITING_INDEPENDENT')
+        self.assertFalse(any(self.ports.members.values()))
+        for kind,_ in t.GRANTS:
+            self.assertIn((kind+'_add',False),self.ports.calls)
+            self.assertIn((kind+'_remove',True),self.ports.calls)
+
     def test_preexisting_and_conditional_grants_preserved(self):
         self.ports.members['bucket']=True
         result=self.driver().run();self.assertNotIn(result['status'],('BUILT','BUILD_AWAITING_INDEPENDENT'));self.assertTrue(self.ports.members['bucket'])

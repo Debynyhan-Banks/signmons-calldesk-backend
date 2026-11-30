@@ -45,6 +45,45 @@ class Ports:
 
 
 class CollectorTests(unittest.TestCase):
+    def test_audit_configuration_qualifies_without_retaining_contents(self):
+        raw=Ports(plan('BUILD_QUALIFY')).call('project_policy',{},0,False)
+        raw['auditConfigs']=[{'service':'allServices','auditLogConfigs':[
+            {'logType':'DATA_READ','exemptedMembers':['user:PRIVATE_SENTINEL']}]}]
+        result,_=self.run_case({'project_policy':raw})
+        self.assertEqual(result['status'],'BUILD_PREREQUISITES_QUALIFIED')
+        self.assertNotIn('auditConfigs',c.canonical(result))
+
+    def test_policy_read_categories_and_stopping_boundary(self):
+        class Hostile(Exception):
+            def __str__(self):raise AssertionError('PRIVATE_SENTINEL')
+        class ForeignStop(c.Stop):pass
+        cases=[(c.Stop(x),x) for x in ('PROCESS_TIMEOUT','PROCESS_UNCONFIRMED','PROCESS_OUTPUT_LIMIT',
+               'PROCESS_CLOSEOUT_UNCONFIRMED','PROCESS_DEADLINE')]
+        cases += [(c.Stop(x),'JSON_INVALID') for x in ('JSON_INVALID','JSON_SIZE','JSON_DUPLICATE','JSON_NONFINITE','JSON_DEPTH')]
+        cases += [(c.Stop(x),'CLOCK_OR_DEADLINE') for x in ('BUILD_CLOCK','NATIVE_CLOCK','BUILD_DEADLINE')]
+        cases += [(KeyboardInterrupt(),'INTERRUPTED'),(Hostile(),'UNKNOWN'),(ForeignStop('PROCESS_TIMEOUT'),'UNKNOWN'),
+                  (c.Stop('PRIVATE_SENTINEL'),'UNKNOWN'),(c.Stop(123),'UNKNOWN'),(c.Stop('PROCESS_TIMEOUT','PRIVATE_SENTINEL'),'UNKNOWN')]
+        for kind,_ in t.GRANTS:
+            for error,code in cases:
+                with self.subTest(kind=kind,code=code):
+                    result,ports=self.run_case({kind+'_policy':error})
+                    self.assertEqual(result['residuals'],['QUALIFICATION_UNCONFIRMED','POLICY_CHECK_'+kind.upper()+'_READ_'+code])
+                    self.assertIsNone(result['receipt']);self.assertEqual(ports.calls[-1][0],kind+'_policy')
+                    self.assertNotIn('bucket',[x[0] for x in ports.calls])
+
+    def test_policy_validation_categories_and_existing_grants(self):
+        for kind,role in t.GRANTS:
+            binding={'role':role,'members':[t.MEMBER]}
+            for raw,code in (({'auditConfigs':None},'POLICY_OUTPUT'),({'bindings':[binding]},'QUALIFY_GRANT_EXISTS'),
+                             ({'bindings':[binding,binding]},'POLICY_DUPLICATE')):
+                result,ports=self.run_case({kind+'_policy':raw})
+                self.assertEqual(result['residuals'],['QUALIFICATION_UNCONFIRMED','POLICY_CHECK_'+kind.upper()+'_VALIDATE_'+code])
+                self.assertEqual(ports.calls[-1][0],'project_policy');self.assertIsNone(result['receipt'])
+        result,_=self.run_case({'project_policy':{'bindings':[]}})
+        self.assertEqual(result['residuals'],['QUALIFICATION_UNCONFIRMED','POLICY_CHECK_SERVICE_AGENT_VALIDATE_QUALIFY_SERVICE_AGENT_POLICY'])
+        result,_=self.run_case({'bucket':RuntimeError('PRIVATE_SENTINEL')})
+        self.assertEqual(result['residuals'],['QUALIFICATION_UNCONFIRMED'])
+
     def test_project_failure_categories_are_fixed_and_retained(self):
         direct=('PROCESS_TIMEOUT','PROCESS_UNCONFIRMED','PROCESS_OUTPUT_LIMIT',
                 'PROCESS_CLOSEOUT_UNCONFIRMED','PROCESS_DEADLINE','PROJECT_NUMBER')
@@ -72,7 +111,7 @@ class CollectorTests(unittest.TestCase):
 
     def test_project_diagnostic_does_not_leak_to_other_failures_or_success(self):
         result,_=self.run_case();self.assertEqual(result['residuals'],[])
-        for name in ('owner','cache','billing','identity','project_policy'):
+        for name in ('owner','cache','billing','identity'):
             result,_=self.run_case({name:c.Stop('PROCESS_TIMEOUT')})
             self.assertEqual(result['residuals'],['QUALIFICATION_UNCONFIRMED'])
         with tempfile.TemporaryDirectory() as root:

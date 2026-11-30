@@ -27,9 +27,21 @@ def storage():
 
 
 def policy_membership(raw, role):
-    need(type(raw) is dict and set(raw) <= {'bindings', 'etag', 'version'}, 'POLICY_OUTPUT')
+    need(type(raw) is dict and set(raw) <= {'bindings', 'etag', 'version', 'auditConfigs'}, 'POLICY_OUTPUT')
     need('version' not in raw or type(raw['version']) is int and raw['version'] in (0, 1, 3), 'POLICY_OUTPUT')
     need('etag' not in raw or type(raw['etag']) is str, 'POLICY_OUTPUT')
+    # Audit settings do not grant membership. Validate without altering or retaining them.
+    audits = raw.get('auditConfigs', []); need(type(audits) is list, 'POLICY_OUTPUT')
+    for audit in audits:
+        need(type(audit) is dict and {'service'} <= set(audit) <= {'service', 'auditLogConfigs'} and
+             type(audit['service']) is str, 'POLICY_OUTPUT')
+        logs = audit.get('auditLogConfigs', []); need(type(logs) is list, 'POLICY_OUTPUT')
+        for log in logs:
+            need(type(log) is dict and {'logType'} <= set(log) <= {'logType', 'exemptedMembers'} and
+                 type(log['logType']) is str and log['logType'] in
+                 ('LOG_TYPE_UNSPECIFIED', 'ADMIN_READ', 'DATA_READ', 'DATA_WRITE'), 'POLICY_OUTPUT')
+            exempt = log.get('exemptedMembers', [])
+            need(type(exempt) is list and all(type(member) is str for member in exempt), 'POLICY_OUTPUT')
     rows = raw.get('bindings', []); need(type(rows) is list, 'POLICY_OUTPUT')
     found = []
     for row in rows:
