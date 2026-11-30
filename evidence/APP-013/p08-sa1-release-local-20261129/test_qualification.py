@@ -46,6 +46,87 @@ class Ports:
 
 
 class CollectorTests(unittest.TestCase):
+    def test_identity_default_false_combinations_keep_receipt_and_call_counts(self):
+        baseline,_=self.run_case()
+        emails={'identity':t.IDENTITY,'service_agent':'service-123456789012@gcp-sa-cloudbuild.iam.gserviceaccount.com'}
+        for build_explicit in (True,False):
+            for agent_explicit in (True,False):
+                with self.subTest(build_explicit=build_explicit,agent_explicit=agent_explicit):
+                    values={name:({'email':email,'disabled':False} if explicit else {'email':email})
+                            for (name,email),explicit in zip(emails.items(),(build_explicit,agent_explicit))}
+                    result,ports=self.run_case(values)
+                    self.assertEqual(result['status'],'BUILD_PREREQUISITES_QUALIFIED')
+                    self.assertEqual(result['receipt'],baseline['receipt'])
+                    self.assertEqual(result['counts'],{'cli':12,'https':14,'sql':0,'cache':1})
+                    self.assertTrue(ports.closed)
+
+    def test_identity_default_does_not_accept_disabled_malformed_or_foreign(self):
+        for name,email in [('identity',t.IDENTITY),('service_agent','service-123456789012@gcp-sa-cloudbuild.iam.gserviceaccount.com')]:
+            values=[{'email':email,'disabled':value} for value in (True,None,0,1,'','false','true',[],{})]
+            values += [{},{'disabled':False},{'email':None},{'email':'foreign','disabled':False},
+                       {'email':email,'extra':False},None,[],False,{'email':email,'disabled':False,'extra':None},
+                       RuntimeError('PRIVATE_SENTINEL')]
+            for value in values:
+                with self.subTest(name=name,value=value):
+                    result,ports=self.run_case({name:value})
+                    self.assertEqual(result['status'],'QUALIFICATION_UNKNOWN')
+                    self.assertIsNone(result['receipt'])
+                    self.assertEqual(ports.calls[-1][0],name)
+                    self.assertEqual(sum(n==name for n,_,_ in ports.calls),1)
+                    self.assertTrue(ports.closed)
+
+    def test_identity_duplicate_and_malformed_cli_json_stop_at_exact_boundary(self):
+        original=Ports.call
+        for target in ('identity','service_agent'):
+            for raw in (b'{"email":"PRIVATE_SENTINEL","email":"duplicate"}',b'{',b'{"disabled":NaN}'):
+                def cli_boundary(ports,name,variables,end,cleanup):
+                    if name==target:
+                        ports.calls.append((name,variables,cleanup))
+                        return c.strict_json(raw)
+                    return original(ports,name,variables,end,cleanup)
+                with self.subTest(target=target,raw=raw),patch.object(Ports,'call',new=cli_boundary):
+                    result,ports=self.run_case()
+                    self.assertEqual(result['status'],'QUALIFICATION_UNKNOWN')
+                    self.assertIsNone(result['receipt']);self.assertEqual(ports.calls[-1][0],target)
+
+    def test_installed_iam_sdk_projection_through_identity_collector(self):
+        from unittest.mock import Mock
+        sdk=Path('/opt/homebrew/Caskroom/gcloud-cli/583.0.0/google-cloud-sdk');old=list(sys.path)
+        try:
+            with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{'CLOUDSDK_CONFIG':root,'CLOUDSDK_CORE_DISABLE_FILE_LOGGING':'true','CLOUDSDK_CORE_DISABLE_PROMPTS':'true'}), \
+                 patch('socket.socket.connect',side_effect=AssertionError('NO_NETWORK')), \
+                 patch('socket.getaddrinfo',side_effect=AssertionError('NO_NETWORK')), \
+                 patch('subprocess.Popen',side_effect=AssertionError('NO_PROCESS')):
+                sys.path[:0]=[str(sdk/'lib'),str(sdk/'lib/third_party')]
+                from apitools.base.py import encoding
+                from surface.iam.service_accounts.describe import Describe
+                from googlecloudsdk.api_lib.iam import util
+                from googlecloudsdk.generated_clients.apis.iam.v1 import iam_v1_messages as messages
+                from googlecloudsdk.core.resource import resource_printer
+                for target,email in [('identity',t.IDENTITY),('service_agent','service-123456789012@gcp-sa-cloudbuild.iam.gserviceaccount.com')]:
+                    for kind,value in [('false',False),('true',True),('omitted',None),('null',None)]:
+                        with self.subTest(target=target,kind=kind):
+                            raw={'email':email}
+                            if kind!='omitted':raw['disabled']=value
+                            account=encoding.DictToMessage(raw,messages.ServiceAccount)
+                            get=Mock(return_value=account)
+                            client=SimpleNamespace(projects_serviceAccounts=SimpleNamespace(Get=get))
+                            with patch.object(util,'GetClientAndMessages',return_value=(client,messages)):
+                                response=Describe.Run(None,SimpleNamespace(service_account=email))
+                            get.assert_called_once()
+                            self.assertEqual(get.call_args.args[0].name,'projects/-/serviceAccounts/'+email)
+                            out=io.StringIO();resource_printer.Print(response,'json(email,disabled)',out=out,single=True)
+                            parsed=c.strict_json(out.getvalue())
+                            # The SDK normalizes wire null to unset; the collector cannot recover that distinction.
+                            self.assertEqual(parsed,{'email':email} if kind in ('omitted','null') else {'email':email,'disabled':value})
+                            result,ports=self.run_case({target:parsed})
+                            self.assertEqual(result['status'],'QUALIFICATION_UNKNOWN' if kind=='true' else 'BUILD_PREREQUISITES_QUALIFIED')
+                            if kind=='true':self.assertEqual(ports.calls[-1][0],target)
+                    for value in (0,1,'false','true'):
+                        with self.subTest(target=target,invalid=value),self.assertRaises(Exception):
+                            encoding.DictToMessage({'email':email,'disabled':value},messages.ServiceAccount)
+        finally:sys.path[:]=old
+
     def run_case(self,overrides=None):
         with tempfile.TemporaryDirectory() as root:
             p=plan('BUILD_QUALIFY');ports=Ports(p);ports.overrides=overrides or {}
