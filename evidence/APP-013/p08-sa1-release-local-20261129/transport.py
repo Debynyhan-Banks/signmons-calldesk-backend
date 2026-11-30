@@ -69,8 +69,7 @@ def vectors(p):
         v.update({'identity':{'kind':'cli','args':['iam','service-accounts','describe',IDENTITY,'--project=signmons','--format=json(email,disabled)']},
           'bucket':{'kind':'cli','args':['storage','buckets','describe',BUCKET,'--raw','--format=json']},
           'repository':{'kind':'cli','args':['artifacts','repositories','describe','signmons','--location=us-east5','--project=signmons','--format=json']},
-          'tags':{'kind':'cli','args':['artifacts','docker','tags','list',c.IMAGE_PREFIX,'--project=signmons','--format=json(tag,version)']},
-          'service_agent':{'kind':'cli','args':['iam','service-accounts','describe','service-<OBSERVED_PROJECT_NUMBER>@gcp-sa-cloudbuild.iam.gserviceaccount.com','--project=signmons','--format=json(email,disabled)']}})
+          'tags':{'kind':'cli','args':['artifacts','docker','tags','list',c.IMAGE_PREFIX,'--project=signmons','--format=json(tag,version)']}})
         for kind,role in GRANTS:
             prefix={'bucket':['storage','buckets'],'repository':['artifacts','repositories'],'project':['projects']}[kind]
             resource=BUCKET if kind=='bucket' else 'signmons'
@@ -237,8 +236,7 @@ class NativeTransport:
         if kind=='cli':
             args=list(d['args'])
             args=[x.replace('<OBSERVED_BILLING>',self.context.get('billing','')).replace('<OBSERVED_PROJECT_NUMBER>',self.context.get('number','')) for x in args]
-            need(not ('<OBSERVED_' in ''.join(args)) and (name!='billing_account' or self.context.get('billing')) and
-                 (name!='service_agent' or self.context.get('number')),'CLI_CONTEXT')
+            need(not ('<OBSERVED_' in ''.join(args)) and (name!='billing_account' or self.context.get('billing')),'CLI_CONTEXT')
             if name=='owner_token':
                 restore=load('p08-restoration-local-20261028/source/restore.py','sa1_environment');restore.local_environment_gate()
             raw=owned_process([GCLOUD,*args],absolute,self.environment())

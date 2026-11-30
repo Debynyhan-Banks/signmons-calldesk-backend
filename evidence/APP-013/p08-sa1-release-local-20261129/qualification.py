@@ -167,8 +167,6 @@ class BuildQualification(Qualification):
         identity=self.call('identity')
         c.need(type(identity) is dict and set(identity) in ({'email'},{'email','disabled'}) and identity.get('email')==t.IDENTITY and identity.get('disabled',False) is False,'QUALIFY_BUILD_IDENTITY')
         agent='service-'+self.number+'@gcp-sa-cloudbuild.iam.gserviceaccount.com'
-        identity=self.call('service_agent')
-        c.need(type(identity) is dict and set(identity) in ({'email'},{'email','disabled'}) and identity.get('email')==agent and identity.get('disabled',False) is False,'QUALIFY_SERVICE_AGENT')
         policies={kind:self.call(kind+'_policy') for kind,_ in t.GRANTS}
         for kind,role in t.GRANTS:c.need(policy_membership(policies[kind],role)=='ABSENT','QUALIFY_GRANT_EXISTS')
         bindings=policies['project'].get('bindings',[])

@@ -7,13 +7,13 @@
     "deployment.py": "6bdef55db12c7a2975d9734f52aaf4414d123dadd348212da299da898953990c",
     "launch.py": "bf651499f0034380c185b4792de2664f93e5f380c1f277de39ca500f1db06dc6",
     "lifecycle.py": "4c6caea94dad1c4a731d05bb5f830d817c5357427ea1bf77366074d7c0693bd0",
-    "qualification.py": "41ea2950fea0cd98d513a23a63cf9e3217d2d0492ee51e540c5f70016503f993",
+    "qualification.py": "36f3016d6e9dfbeaab03a51e0821077bfb6b52995426df7e86a95fd3fdc5f4bd",
     "release-binding.json": "e3fa0375ffb129e329526044ef05271c01dae4482a53671c348b696ec92ed155",
     "test_integration.py": "fd459dd5f523ed8eac46d9ae318519dd7bdb1bda130f6a7fcac2535d6ecb33b0",
     "test_lifecycle.py": "04735fdf5afd77dd81b66cfa0bc5528f82185aa0a414e1028dbe56da82da3939",
-    "test_qualification.py": "8f46c2c0017d4e7e10d7dd28288693e21a8d967e7a467bac86c01a486ffcfda4",
+    "test_qualification.py": "99a17896c12959581e28a00522963f575ae1038844d700a3229a0b897935101e",
     "test_release.py": "073f26024f9a03a5e844aec46d006eceea4d371f37890282bb3201f365487746",
-    "transport.py": "870d0e87b74d16dbbbe556e8858406f87611f170928609fec5cc15a3f6d9cdae"
+    "transport.py": "df5d2f09c1cc910e0da8b7cf47e7ccbd349c4f93bfeb1cec4a0408b693757906"
   },
   "reuse": {
     "p08-key-correction-20261110/binding.py": "bd66eb3999419aa1eab2228055ad36745456e9abc74841882f038a83c7bea853",

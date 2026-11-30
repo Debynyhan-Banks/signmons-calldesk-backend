@@ -39,29 +39,48 @@ class Ports:
                 'project':{'projectId':'signmons','projectNumber':'123456789012','lifecycleState':'ACTIVE'},
                 'billing':{'projectId':'signmons','billingEnabled':True,'billingAccountName':'billingAccounts/ABCDEF-123456-ABCDEF'},
                 'billing_account':{'open':True},'identity':{'email':t.IDENTITY,'disabled':False},
-                'service_agent':{'email':'service-123456789012@gcp-sa-cloudbuild.iam.gserviceaccount.com','disabled':False},
                 'bucket':{'name':'signmons_cloudbuild','projectNumber':'123456789012','location':'US','storageClass':'STANDARD'},
                 'repository':{'name':t.REPOSITORY,'format':'DOCKER','cleanupPolicies':{}},'tags':[],'object_absence':{'absent':True}}[name]
     def close(self):self.closed=True
 
 
 class CollectorTests(unittest.TestCase):
-    def test_identity_default_false_combinations_keep_receipt_and_call_counts(self):
+    def test_identity_default_false_keeps_receipt_and_call_counts(self):
         baseline,_=self.run_case()
-        emails={'identity':t.IDENTITY,'service_agent':'service-123456789012@gcp-sa-cloudbuild.iam.gserviceaccount.com'}
-        for build_explicit in (True,False):
-            for agent_explicit in (True,False):
-                with self.subTest(build_explicit=build_explicit,agent_explicit=agent_explicit):
-                    values={name:({'email':email,'disabled':False} if explicit else {'email':email})
-                            for (name,email),explicit in zip(emails.items(),(build_explicit,agent_explicit))}
-                    result,ports=self.run_case(values)
-                    self.assertEqual(result['status'],'BUILD_PREREQUISITES_QUALIFIED')
-                    self.assertEqual(result['receipt'],baseline['receipt'])
-                    self.assertEqual(result['counts'],{'cli':12,'https':14,'sql':0,'cache':1})
-                    self.assertTrue(ports.closed)
+        for value in ({'email':t.IDENTITY},{'email':t.IDENTITY,'disabled':False}):
+            with self.subTest(value=value):
+                result,ports=self.run_case({'identity':value})
+                self.assertEqual(result['status'],'BUILD_PREREQUISITES_QUALIFIED')
+                self.assertEqual(result['receipt'],baseline['receipt'])
+                self.assertEqual(result['counts'],{'cli':11,'https':14,'sql':0,'cache':1})
+                self.assertTrue(ports.closed)
+
+    def test_managed_agent_metadata_is_never_requested(self):
+        result,ports=self.run_case({'service_agent':AssertionError('UNSUPPORTED_METADATA')})
+        self.assertEqual(result['status'],'BUILD_PREREQUISITES_QUALIFIED')
+        self.assertNotIn('service_agent',[name for name,_,_ in ports.calls])
+        for stage in ('BUILD_QUALIFY','BUILD'):
+            p=plan(stage)
+            self.assertNotIn('service_agent',p['inventory'])
+            p['inventory']['service_agent']={'kind':'cli','args':[]}
+            with self.assertRaises(c.Stop):t.validate_plan(p)
+
+    def test_managed_agent_exact_unconditional_role_is_required(self):
+        member='serviceAccount:service-123456789012@gcp-sa-cloudbuild.iam.gserviceaccount.com'
+        valid={'role':'roles/cloudbuild.serviceAgent','members':[member]}
+        cases=[[],[dict(valid,members=['serviceAccount:foreign'])],
+               [dict(valid,role='roles/viewer')],[dict(valid,condition={})],
+               [dict(valid,condition=None)],[valid,copy.deepcopy(valid)]]
+        for bindings in cases:
+            with self.subTest(bindings=bindings):
+                result,ports=self.run_case({'project_policy':{'bindings':bindings}})
+                self.assertEqual(result['status'],'QUALIFICATION_UNKNOWN')
+                self.assertIsNone(result['receipt'])
+                self.assertNotIn('bucket',[name for name,_,_ in ports.calls])
+                self.assertTrue(ports.closed)
 
     def test_identity_default_does_not_accept_disabled_malformed_or_foreign(self):
-        for name,email in [('identity',t.IDENTITY),('service_agent','service-123456789012@gcp-sa-cloudbuild.iam.gserviceaccount.com')]:
+        for name,email in [('identity',t.IDENTITY)]:
             values=[{'email':email,'disabled':value} for value in (True,None,0,1,'','false','true',[],{})]
             values += [{},{'disabled':False},{'email':None},{'email':'foreign','disabled':False},
                        {'email':email,'extra':False},None,[],False,{'email':email,'disabled':False,'extra':None},
@@ -77,7 +96,7 @@ class CollectorTests(unittest.TestCase):
 
     def test_identity_duplicate_and_malformed_cli_json_stop_at_exact_boundary(self):
         original=Ports.call
-        for target in ('identity','service_agent'):
+        for target in ('identity',):
             for raw in (b'{"email":"PRIVATE_SENTINEL","email":"duplicate"}',b'{',b'{"disabled":NaN}'):
                 def cli_boundary(ports,name,variables,end,cleanup):
                     if name==target:
@@ -103,7 +122,7 @@ class CollectorTests(unittest.TestCase):
                 from googlecloudsdk.api_lib.iam import util
                 from googlecloudsdk.generated_clients.apis.iam.v1 import iam_v1_messages as messages
                 from googlecloudsdk.core.resource import resource_printer
-                for target,email in [('identity',t.IDENTITY),('service_agent','service-123456789012@gcp-sa-cloudbuild.iam.gserviceaccount.com')]:
+                for target,email in [('identity',t.IDENTITY)]:
                     for kind,value in [('false',False),('true',True),('omitted',None),('null',None)]:
                         with self.subTest(target=target,kind=kind):
                             raw={'email':email}
@@ -140,7 +159,7 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(receipt['observations']['credentialCoverageScope'],'THIS_QUALIFICATION_ONLY')
         self.assertEqual(receipt['observations']['credentialCoveredUntil'],plan('BUILD_QUALIFY')['window']['purgeEnd'])
         self.assertGreater(c.timestamp(receipt['qualifiedUntil']),c.timestamp(receipt['observations']['credentialCoveredUntil']))
-        self.assertEqual(result['counts'],{'cli':12,'https':14,'sql':0,'cache':1})
+        self.assertEqual(result['counts'],{'cli':11,'https':14,'sql':0,'cache':1})
         p=plan();p['operationId']=BUILD_ID;p['resources']['qualificationResourcesSha256']=receipt['resourcesSha256']
         receipt['execution']='EXTERNAL';c.qualification_receipt(p,receipt,c.validate_stage(p))
         for change in ('targetOperationId','qualifiedUntil','sourceManifestSha256'):
@@ -155,7 +174,7 @@ class CollectorTests(unittest.TestCase):
                 self.assertEqual(result['status'],'QUALIFICATION_UNKNOWN');self.assertIsNone(result['receipt'])
     def test_missing_null_wrong_principal_and_retention(self):
         for name,value in [('owner',[]),('cache',{'horizonVerified':1}),('billing_account',{'open':1}),
-                           ('owner_permissions',{'permissions':[]}),('service_agent',{'email':t.IDENTITY,'disabled':False}),
+                           ('owner_permissions',{'permissions':[]}),('identity',{'email':'foreign','disabled':False}),
                            ('bucket',None),('repository',{'name':t.REPOSITORY,'format':'DOCKER','cleanupPolicies':None}),
                            ('project_policy',{'bindings':[]}),('services',{'state':'DISABLED'}),('registry_metadata',{'next':'done','image':'floating'})]:
             with self.subTest(name=name):self.assertEqual(self.run_case({name:value})[0]['status'],'QUALIFICATION_UNKNOWN')
