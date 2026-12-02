@@ -45,6 +45,38 @@ class Ports:
 
 
 class CollectorTests(unittest.TestCase):
+    def test_storage_permission_kind_through_actual_http_and_collector(self):
+        original=Ports.call
+        for kind in t.PERMISSIONS:
+            expected=list(t.PERMISSIONS[kind])
+            cases=[({'permissions':expected},True),
+                   ({'kind':'storage#testIamPermissionsResponse','permissions':expected},kind=='bucket'),
+                   ({'kind':'wrong','permissions':expected},False),
+                   ({'kind':None,'permissions':expected},False),
+                   ({'permissions':expected,'unknown':True},False),
+                   ({'permissions':expected[:-1]},False),({'permissions':expected+expected[:1]},False),
+                   ({'permissions':None},False),({},False)]
+            for payload,success in cases:
+                def boundary(ports,name,variables,end,cleanup):
+                    if name!='owner_permissions' or variables['kind']!=kind:
+                        return original(ports,name,variables,end,cleanup)
+                    ports.calls.append((name,variables,cleanup))
+                    native=object.__new__(t.NativeTransport)
+                    native.active=(name,variables);native.closed=False;native.p=ports.p;native.owner_token='SYNTHETIC_OWNER_TOKEN';native.build_token=''
+                    with patch.object(t,'bounded_http',return_value=(200,{},c.canonical(payload).encode())) as http:
+                        value=native.http_call(name,variables,0)
+                    self.assertEqual(http.call_count,1)
+                    if kind=='bucket':
+                        self.assertEqual(http.call_args.args[0],'GET')
+                        self.assertIn('/iam/testPermissions?',http.call_args.args[1])
+                    return value
+                with self.subTest(kind=kind,payload=payload),patch.object(Ports,'call',new=boundary):
+                    result,ports=self.run_case()
+                    self.assertEqual(result['status']=='BUILD_PREREQUISITES_QUALIFIED',success)
+                    if not success:
+                        self.assertIsNone(result['receipt'])
+                        self.assertFalse(any(x[0]=='registry_metadata' for x in ports.calls))
+
     def test_audit_configuration_qualifies_without_retaining_contents(self):
         raw=Ports(plan('BUILD_QUALIFY')).call('project_policy',{},0,False)
         raw['auditConfigs']=[{'service':'allServices','auditLogConfigs':[

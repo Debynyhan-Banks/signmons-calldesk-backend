@@ -158,7 +158,10 @@ class Qualification(Operation):
     def permissions(self,sets):
         for kind,permissions in sets.items():
             raw=self.call('owner_permissions',{'kind':kind})
-            c.need(type(raw) is dict and set(raw)=={'permissions'} and type(raw['permissions']) is list and
+            keys=({'permissions'},{'permissions','kind'}) if kind=='bucket' else ({'permissions'},)
+            c.need(type(raw) is dict and set(raw) in keys and
+                   ('kind' not in raw or raw['kind']=='storage#testIamPermissionsResponse') and
+                   type(raw['permissions']) is list and
                    sorted(raw['permissions'])==sorted(permissions),'QUALIFY_EFFECTIVE_PERMISSION')
     def run(self):
         try:

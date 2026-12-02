@@ -1,7 +1,7 @@
 {
   "dependencies": {
-    "iq1ManifestSha256": "72a7a27095995b7e2b282d2f142dfdc78c62b7de85f369cf7cd3ec7c7f5fc7d3",
-    "sq1ManifestSha256": "b06bdb7044177fe65a8749396fe62afa1dc473daf2bec18251c9f590880ecb0f"
+    "iq1ManifestSha256": "ad1f7857e46518cacebc23e2595c969c21e9ea0b1119742f100823d8ec3bdcb3",
+    "sq1ManifestSha256": "913ee65678ef769ff17f3da5c63ba1a6a589d7eecd17c123060c0040d6c14d29"
   },
   "files": {
     "evidence/APP-013/p08-connected-packet-20261110/test_vm2_metadata_read.py": "117f94045a1f4eff5db9fbeec13a331e3e0b217fea2b2d20e9d8b84a4877043d",
