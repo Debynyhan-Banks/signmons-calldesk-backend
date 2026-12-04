@@ -39,7 +39,7 @@ def registry_exchange(native, variables, deadline):
         c.need(len(parts)==3 and dict(parts)==expected and
                re.fullmatch(r'(?:realm|service|scope)="[^"\r\n]+"(?:,\s*(?:realm|service|scope)="[^"\r\n]+"){2}',match[1]),'REGISTRY_CHALLENGE')
         state.update(next='token',challenged=True);return {'next':'token'}
-    c.need(status==200,'REGISTRY_HTTP')
+    c.need(status==200,'REGISTRY_REDIRECT' if 300<=status<400 else 'REGISTRY_HTTP')
     value=c.strict_json(raw,1048576);c.need(type(value) is dict,'REGISTRY_JSON')
     if step=='token':
         token=value.get('token',value.get('access_token'))
@@ -132,6 +132,26 @@ def policy_failure_category(error):
     return 'UNKNOWN' if category=='PROJECT_NUMBER' else category
 
 
+def registry_failure_category(error):
+    if isinstance(error, KeyboardInterrupt):
+        return 'INTERRUPTED'
+    if type(error) is not c.Stop or len(error.args) != 1 or type(error.args[0]) is not str:
+        return 'UNKNOWN'
+    code = error.args[0]
+    if code in ('HTTP_UNCONFIRMED', 'HTTP_CLOSEOUT_UNKNOWN'):
+        return 'TRANSPORT_UNCONFIRMED'
+    if code in ('HTTP_DEADLINE', 'NATIVE_CLOCK', 'BUILD_CLOCK', 'BUILD_DEADLINE'):
+        return 'CLOCK_OR_DEADLINE'
+    if code in ('JSON_INVALID', 'JSON_SIZE', 'JSON_DUPLICATE', 'JSON_NONFINITE',
+                'JSON_DEPTH', 'REGISTRY_JSON', 'HTTP_OUTPUT_LIMIT'):
+        return 'RESPONSE_SHAPE'
+    if code in ('REGISTRY_REDIRECT', 'REGISTRY_HTTP', 'REGISTRY_CHALLENGE', 'REGISTRY_TOKEN',
+                'REGISTRY_DIGEST', 'REGISTRY_CHILD_DIGEST', 'REGISTRY_PLATFORM', 'REGISTRY_INDEX',
+                'REGISTRY_NESTED_INDEX', 'REGISTRY_CONFIG', 'REGISTRY_RESPONSE', 'REGISTRY_EXCHANGE_LIMIT'):
+        return code.removeprefix('REGISTRY_')
+    return 'UNKNOWN'
+
+
 class Qualification(Operation):
     def common(self):
         c.need(self.call('owner')==[{'account':c.OWNER,'status':'ACTIVE'}],'QUALIFY_OWNER')
@@ -186,6 +206,7 @@ class Qualification(Operation):
             residuals=['QUALIFICATION_UNCONFIRMED']
             if hasattr(self,'project_failure'):residuals.append('PROJECT_CHECK_'+self.project_failure)
             if hasattr(self,'policy_failure'):residuals.append(self.policy_failure)
+            if hasattr(self,'registry_failure'):residuals.append(self.registry_failure)
             return self.finish({'status':'QUALIFICATION_UNKNOWN','receipt':None,'residuals':residuals})
         finally:self.close()
 
@@ -226,12 +247,21 @@ class BuildQualification(Qualification):
         resolved={}
         for key in REGISTRIES:
             step='manifest'
-            for _ in range(5):
-                raw=self.call('registry_metadata',{'image':key,'step':step})
-                c.need(type(raw) is dict and raw.get('next') in ('token','authenticated','child','config','done'),'REGISTRY_RESPONSE')
-                step=raw['next']
-                if step=='done':resolved[key]=raw.get('image');break
-            c.need(step=='done','REGISTRY_EXCHANGE_LIMIT')
+            try:
+                for _ in range(5):
+                    attempted_step = step
+                    raw = self.call('registry_metadata', {'image':key, 'step':step})
+                    c.need(type(raw) is dict and raw.get('next') in ('token','authenticated','child','config','done'),
+                           'REGISTRY_RESPONSE')
+                    step = raw['next']
+                    if step == 'done':
+                        resolved[key] = raw.get('image')
+                        break
+                else:
+                    raise c.Stop('REGISTRY_EXCHANGE_LIMIT')
+            except (KeyboardInterrupt, Exception) as error:
+                self.registry_failure = 'REGISTRY_CHECK_'+key.upper()+'_'+attempted_step.upper()+'_'+registry_failure_category(error)
+                raise
         c.resolved_inputs(resolved);self.observations.update(resolvedInputs=resolved,buildPrincipalAccess='PENDING_POST_GRANT')
 
 

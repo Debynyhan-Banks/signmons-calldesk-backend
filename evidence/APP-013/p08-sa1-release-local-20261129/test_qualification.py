@@ -602,6 +602,55 @@ class RegistryTests(unittest.TestCase):
         for challenge in ('Bearer realm="https://evil.invalid",service="registry.docker.io",scope="repository:library/node:pull"','Basic bad'):
             with patch.object(t,'bounded_http',return_value=(401,{'www-authenticate':challenge},b'')),self.assertRaises(c.Stop):
                 q.registry_exchange(SimpleNamespace(context={}),{'image':'node','step':'manifest'},10)
+    def test_metadata_failures_retain_fixed_categories_through_collector(self):
+        original = Ports.call
+        cases = (
+            ((307, {'location':'https://private.invalid/PRIVATE_SENTINEL'}, b''), 'REDIRECT'),
+            ((404, {}, b'PRIVATE_SENTINEL'), 'HTTP'),
+            ((200, {}, b'not-json PRIVATE_SENTINEL'), 'RESPONSE_SHAPE'),
+            ((200, {}, b'{"schemaVersion":2}'), 'DIGEST'),
+            (c.Stop('HTTP_UNCONFIRMED'), 'TRANSPORT_UNCONFIRMED'),
+            (c.Stop('HTTP_DEADLINE'), 'CLOCK_OR_DEADLINE'),
+            (RuntimeError('PRIVATE_SENTINEL'), 'UNKNOWN'),
+            (c.Stop('PRIVATE_SENTINEL'), 'UNKNOWN'),
+            (KeyboardInterrupt(), 'INTERRUPTED'),
+        )
+        def port(ports, name, variables, deadline, cleanup):
+            if name != 'registry_metadata':
+                return original(ports, name, variables, deadline, cleanup)
+            ports.calls.append((name, variables, cleanup))
+            return q.registry_exchange(SimpleNamespace(context={}), variables, deadline)
+        for response, category in cases:
+            with self.subTest(category=category), patch.object(Ports, 'call', new=port), \
+                    patch.object(t, 'bounded_http', side_effect=[response]) as http:
+                result, ports = CollectorTests().run_case()
+                self.assertEqual(result['status'], 'QUALIFICATION_UNKNOWN')
+                self.assertIsNone(result['receipt'])
+                self.assertEqual(result['residuals'], ['QUALIFICATION_UNCONFIRMED',
+                                                        'REGISTRY_CHECK_NODE_MANIFEST_'+category])
+                self.assertNotIn('PRIVATE_SENTINEL', c.canonical(result))
+                self.assertEqual(http.call_count, 1)
+                self.assertTrue(ports.closed)
+
+    def test_diagnostic_names_builder_step_and_latest_attempt_on_exchange_limit(self):
+        original = Ports.call
+        for fail, expected in ((True, 'AUTHENTICATED_DIGEST'), (False, 'AUTHENTICATED_EXCHANGE_LIMIT')):
+            def port(ports, name, variables, deadline, cleanup):
+                if name != 'registry_metadata' or variables['image'] == 'node':
+                    return original(ports, name, variables, deadline, cleanup)
+                ports.calls.append((name, variables, cleanup))
+                if variables['step'] == 'manifest':
+                    return {'next':'authenticated'}
+                if fail:
+                    raise c.Stop('REGISTRY_DIGEST')
+                return {'next':'authenticated'}
+            with self.subTest(expected=expected), patch.object(Ports, 'call', new=port):
+                result, ports = CollectorTests().run_case()
+                self.assertEqual(result['residuals'], ['QUALIFICATION_UNCONFIRMED',
+                                                        'REGISTRY_CHECK_BUILDER_'+expected])
+                self.assertIsNone(result['receipt'])
+                self.assertEqual(sum(n == 'registry_metadata' for n, _, _ in ports.calls), 3 if fail else 6)
+
     def test_no_arbitrary_exchange_or_redirect(self):
         for variables in ({'image':'foreign','step':'manifest'},{'image':'node','step':'config'},{'image':'node','step':'manifest','url':'https://evil.invalid'}):
             with patch.object(t,'bounded_http',side_effect=AssertionError('dispatch')),self.assertRaises(c.Stop):q.registry_exchange(SimpleNamespace(context={}),variables,10)
