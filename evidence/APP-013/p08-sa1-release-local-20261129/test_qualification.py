@@ -570,7 +570,7 @@ class NativeCredentialTests(unittest.TestCase):
 
 
 class RegistryTests(unittest.TestCase):
-    def exchange(self,key,challenge=True,mutate=None):
+    def exchange(self,key,challenge=True,mutate=None,redirect=None):
         r=q.REGISTRIES[key];config=c.canonical({'architecture':'amd64','os':'linux'}).encode();cd='sha256:'+c.digest(config)
         manifest={'schemaVersion':2,'mediaType':q.MEDIA[2],'config':{'digest':cd},'layers':[]}
         child=c.canonical(manifest).encode();md='sha256:'+c.digest(child)
@@ -581,19 +581,78 @@ class RegistryTests(unittest.TestCase):
         if challenge:
             responses += [(401,{'www-authenticate':'Bearer realm="'+r['realm']+'",service="'+r['service']+'",scope="repository:'+r['repo']+':pull"'},b'PRIVATE_SENTINEL'),
                           (200,{},c.canonical({'token':'SYNTHETIC_PUBLIC_TOKEN_1234567890'}).encode())]
-        responses += [(200,{'docker-content-digest':'sha256:'+c.digest(raw)},raw),(200,{'docker-content-digest':md},child),(200,{},config)]
+        responses += [(200,{'docker-content-digest':'sha256:'+c.digest(raw)},raw),(200,{'docker-content-digest':md},child)]
+        if redirect is not None:
+            responses.append((307, {'location':redirect}, b''))
+        responses.append((200,{},config))
         native=SimpleNamespace(context={});calls=[]
         def wire(method,url,body,headers,deadline):
             calls.append((method,url,body,headers));return responses.pop(0)
         with patch.object(t,'bounded_http',side_effect=wire):
             step='manifest'
-            for _ in range(5):
+            for _ in range(q.REGISTRY_LIMITS[key]):
                 result=q.registry_exchange(native,{'image':key,'step':step},10);step=result['next']
                 if step=='done':break
         self.assertEqual(step,'done');self.assertEqual(result['image'],r['image']+'@'+md)
-        self.assertLessEqual(len(calls),5);self.assertFalse(any('/layers/' in u for _,u,_,_ in calls))
+        self.assertLessEqual(len(calls),q.REGISTRY_LIMITS[key]);self.assertFalse(any('/layers/' in u for _,u,_,_ in calls))
         self.assertTrue(all(method=='GET' and body is None for method,_,body,_ in calls))
         self.assertNotIn('SYNTHETIC_PUBLIC_TOKEN',str(native.context));return calls
+    def test_node_config_redirect_uses_one_separate_get_without_bearer(self):
+        url = 'https://production.cloudfront.docker.com/config?signature=SYNTHETIC'
+        calls = self.exchange('node', redirect=url)
+        self.assertEqual(len(calls), 6)
+        self.assertIn('Authorization', calls[-2][3])
+        self.assertEqual(calls[-1], ('GET', url, None, {}))
+        with self.assertRaisesRegex(c.Stop, 'REGISTRY_REDIRECT'):
+            self.exchange('builder', redirect=url)
+
+    def test_node_config_redirect_rejects_ambiguous_or_unlisted_targets(self):
+        host = q.NODE_CONFIG_CDN
+        for url in (None, '', '/config', '//'+host+'/config', 'http://'+host+'/config',
+                    'https://'+host+'.invalid/config', 'https://user@'+host+'/config',
+                    'https://'+host+':80/config', 'https://'+host+':n/config',
+                    'https://'+host+'/config#', 'https://'+host+'/bad\\path',
+                    'https://'+host+'/bad path', 'https://'+host+'/bad\npath'):
+            with self.subTest(url=url), self.assertRaisesRegex(c.Stop, 'REGISTRY_REDIRECT_TARGET'):
+                q.node_config_redirect(url)
+
+    def test_reserved_node_hop_is_digest_checked_and_cannot_be_chained(self):
+        from types import SimpleNamespace
+        url = 'https://production.cloudfront.docker.com/config'
+        amd64 = c.canonical({'os':'linux','architecture':'amd64'}).encode()
+        arm64 = c.canonical({'os':'linux','architecture':'arm64'}).encode()
+        cases = (((307, {'location':url}, b''), amd64, 'REGISTRY_REDIRECT'),
+                 ((200, {}, b'{"os":"linux","architecture":"amd64","fixture":true}'), amd64, 'REGISTRY_PLATFORM'),
+                 ((200, {}, arm64), arm64, 'REGISTRY_PLATFORM'))
+        for response, expected, error in cases:
+            native = object.__new__(t.NativeTransport)
+            native.p = plan('BUILD_QUALIFY')
+            v = {'image':'node','step':'config_redirect'}
+            native.active = ('registry_config_redirect', v)
+            native.context = {'registry_node':{'next':'config_redirect','exchanges':5,'redirect':url,
+                                               'config':'sha256:'+c.digest(expected)}}
+            with self.subTest(error=error), patch.object(t,'bounded_http',return_value=response) as http:
+                with self.assertRaisesRegex(c.Stop,error):
+                    native.http_call('registry_config_redirect',v,10)
+                http.assert_called_once_with('GET',url,None,{},10)
+                self.assertNotIn('redirect',native.context['registry_node'])
+
+    def test_collector_reserves_node_config_hop_under_its_own_vector(self):
+        original = Ports.call
+        def port(ports, name, variables, deadline, cleanup):
+            if name == 'registry_metadata' and variables == {'image':'node','step':'manifest'}:
+                ports.calls.append((name, variables, cleanup))
+                return {'next':'config_redirect'}
+            if name == 'registry_config_redirect':
+                ports.calls.append((name, variables, cleanup))
+                return {'next':'done','image':INPUTS['node']}
+            return original(ports,name,variables,deadline,cleanup)
+        with patch.object(Ports,'call',new=port):
+            result, ports = CollectorTests().run_case()
+        self.assertEqual(result['status'],'BUILD_PREREQUISITES_QUALIFIED')
+        self.assertEqual(result['counts']['https'],16)
+        self.assertIn(('registry_config_redirect',{'image':'node','step':'config_redirect'},False),ports.calls)
+
     def test_actual_registry_protocol_both_hosts(self):
         for key in q.REGISTRIES:
             with self.subTest(key=key):self.exchange(key);self.exchange(key,False)

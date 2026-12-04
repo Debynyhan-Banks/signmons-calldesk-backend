@@ -11,8 +11,22 @@ REGISTRIES = {
           'realm':'https://auth.docker.io/token','service':'registry.docker.io','image':'docker.io/library/node'},
  'builder': {'host':'gcr.io','repo':'cloud-builders/docker','tag':'latest',
              'realm':'https://gcr.io/v2/token','service':'gcr.io','image':'gcr.io/cloud-builders/docker'}}
+REGISTRY_LIMITS = {'node': 6, 'builder': 5}
+NODE_CONFIG_CDN = 'production.cloudfront.docker.com'
 MEDIA = ('application/vnd.oci.image.index.v1+json','application/vnd.docker.distribution.manifest.list.v2+json',
          'application/vnd.oci.image.manifest.v1+json','application/vnd.docker.distribution.manifest.v2+json')
+
+
+def node_config_redirect(location):
+    c.need(c.matches(r'[\x21-\x7e]+', location) and '\\' not in location and '#' not in location,
+           'REGISTRY_REDIRECT_TARGET')
+    try:
+        url = urllib.parse.urlsplit(location)
+    except ValueError:
+        raise c.Stop('REGISTRY_REDIRECT_TARGET') from None
+    c.need(url.scheme == 'https' and url.netloc.lower() in (NODE_CONFIG_CDN, NODE_CONFIG_CDN+':443')
+           and url.path.startswith('/'), 'REGISTRY_REDIRECT_TARGET')
+    return location
 
 
 def registry_exchange(native, variables, deadline):
@@ -20,16 +34,24 @@ def registry_exchange(native, variables, deadline):
     c.need(type(variables) is dict and set(variables)=={'image','step'},'REGISTRY_VECTOR')
     key,step=variables['image'],variables['step'];c.need(key in REGISTRIES,'REGISTRY_IMAGE')
     r=REGISTRIES[key];state=native.context.setdefault('registry_'+key,{'next':'manifest','exchanges':0})
-    c.need(step==state['next'] and state['exchanges']<5,'REGISTRY_SEQUENCE');state['exchanges']+=1
+    c.need(step==state['next'] and state['exchanges']<REGISTRY_LIMITS[key],'REGISTRY_SEQUENCE');state['exchanges']+=1
     headers={'Accept':','.join(MEDIA)};url='https://'+r['host']+'/v2/'+r['repo']
     if step=='token':
         url=r['realm']+'?'+urllib.parse.urlencode({'service':r['service'],'scope':'repository:'+r['repo']+':pull'})
     elif step in ('manifest','authenticated'):url+='/manifests/'+r['tag']
     elif step=='child':url+='/manifests/'+state['child']
     elif step=='config':url+='/blobs/'+state['config']
+    elif step=='config_redirect':
+        c.need(key == 'node', 'REGISTRY_SEQUENCE')
+        url = state.pop('redirect')
+        headers = {}
     else:raise c.Stop('REGISTRY_SEQUENCE')
-    if step!='token' and state.get('token'):headers['Authorization']='Bearer '+state['token']
+    if step not in ('token', 'config_redirect') and state.get('token'):headers['Authorization']='Bearer '+state['token']
     status,hs,raw=t.bounded_http('GET',url,None,headers,deadline)
+    if status == 307 and key == 'node' and step == 'config':
+        location = node_config_redirect(hs.get('location'))
+        state.update(next='config_redirect', redirect=location, token='')
+        return {'next':'config_redirect'}
     if status==401:
         c.need(step=='manifest' and not state.get('challenged'),'REGISTRY_CHALLENGE')
         challenge=hs.get('www-authenticate','')
@@ -47,7 +69,7 @@ def registry_exchange(native, variables, deadline):
                ('token' not in value or 'access_token' not in value or value['token']==value['access_token']),'REGISTRY_TOKEN')
         state.update(token=token,next='authenticated');return {'next':'authenticated'}
     digest='sha256:'+c.digest(raw)
-    if step=='config':
+    if step in ('config', 'config_redirect'):
         c.need(digest==state['config'] and value.get('os')=='linux' and value.get('architecture')=='amd64' and
                value.get('variant') in (None,''),'REGISTRY_PLATFORM')
         state.update(next='done',token='');return {'next':'done','image':r['image']+'@'+state['selected']}
@@ -145,7 +167,7 @@ def registry_failure_category(error):
     if code in ('JSON_INVALID', 'JSON_SIZE', 'JSON_DUPLICATE', 'JSON_NONFINITE',
                 'JSON_DEPTH', 'REGISTRY_JSON', 'HTTP_OUTPUT_LIMIT'):
         return 'RESPONSE_SHAPE'
-    if code in ('REGISTRY_REDIRECT', 'REGISTRY_HTTP', 'REGISTRY_CHALLENGE', 'REGISTRY_TOKEN',
+    if code in ('REGISTRY_REDIRECT', 'REGISTRY_REDIRECT_TARGET', 'REGISTRY_HTTP', 'REGISTRY_CHALLENGE', 'REGISTRY_TOKEN',
                 'REGISTRY_DIGEST', 'REGISTRY_CHILD_DIGEST', 'REGISTRY_PLATFORM', 'REGISTRY_INDEX',
                 'REGISTRY_NESTED_INDEX', 'REGISTRY_CONFIG', 'REGISTRY_RESPONSE', 'REGISTRY_EXCHANGE_LIMIT'):
         return code.removeprefix('REGISTRY_')
@@ -248,10 +270,12 @@ class BuildQualification(Qualification):
         for key in REGISTRIES:
             step='manifest'
             try:
-                for _ in range(5):
+                for _ in range(REGISTRY_LIMITS[key]):
                     attempted_step = step
-                    raw = self.call('registry_metadata', {'image':key, 'step':step})
-                    c.need(type(raw) is dict and raw.get('next') in ('token','authenticated','child','config','done'),
+                    name = 'registry_config_redirect' if step == 'config_redirect' else 'registry_metadata'
+                    raw = self.call(name, {'image':key, 'step':step})
+                    c.need(type(raw) is dict and raw.get('next') in
+                           ('token','authenticated','child','config','config_redirect','done'),
                            'REGISTRY_RESPONSE')
                     step = raw['next']
                     if step == 'done':

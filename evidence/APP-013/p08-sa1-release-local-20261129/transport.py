@@ -100,7 +100,7 @@ def vectors(p):
                         '--member='+MEMBER,'--role='+role,'--condition=None','--quiet','--format=json']}
         names=['object_absence','repository_policy']
         if qualify:
-            names += ['services','owner_permissions','registry_metadata']
+            names += ['services','owner_permissions','registry_metadata','registry_config_redirect']
         else:
             names += ['repository_add','repository_remove','upload','source','build_token','principal_permissions','principal_source','submit','poll','reconcile','cancel','registry']
     else:
@@ -115,7 +115,7 @@ def validate_plan(p):
     times=c.validate_stage(p)
     need(p['inventory']==vectors(p),'BUILD_INVENTORY')
     # Conservative whole-stage branches, including both closeouts; narrower packets must still cover them.
-    minimum={'BUILD_QUALIFY':{'cli':12,'https':23,'sql':0,'cache':1},
+    minimum={'BUILD_QUALIFY':{'cli':12,'https':24,'sql':0,'cache':1},
              'BUILD':{'cli':29,'https':202,'sql':0,'cache':2},
              'DEPLOY_QUALIFY':{'cli':21,'https':13,'sql':2,'cache':1},
              'DEPLOY':{'cli':118,'https':2,'sql':9,'cache':2}}[p['stage']]
@@ -237,7 +237,7 @@ class NativeTransport:
              and self.active is None,'NATIVE_UNRESERVED_DISPATCH')
         expected={'generation'} if name in ('source','principal_source','submit') else {'buildId'} if name in ('poll','cancel') else \
                  {'kind'} if name in ('owner_permissions','principal_permissions') else {'service'} if name=='services' else \
-                 {'image','step'} if name=='registry_metadata' else set()
+                 {'image','step'} if name in ('registry_metadata','registry_config_redirect') else set()
         need(type(variables) is dict and set(variables)==expected,'NATIVE_VARIABLE_SCOPE')
         self.active=(name,variables)
         try:return self._dispatch(name,variables,deadline,cleanup)
@@ -398,7 +398,8 @@ class NativeTransport:
             if kind=='bucket':
                 return self._request('GET','https://storage.googleapis.com/storage/v1/b/signmons_cloudbuild/iam/testPermissions?'+urllib.parse.urlencode({'permissions':permissions},doseq=True),None,deadline,principal)
             return self._request('POST',urls[kind],{'permissions':permissions},deadline,principal)
-        if name=='registry_metadata':
+        if name in ('registry_metadata', 'registry_config_redirect'):
+            need((name == 'registry_config_redirect') == (v.get('step') == 'config_redirect'), 'REGISTRY_VECTOR')
             from qualification import registry_exchange
             return registry_exchange(self,v,deadline)
         if self.stage_io is not None:return self.stage_io.http(name,v,deadline)
