@@ -1,5 +1,6 @@
 """Local proof only: no provider executable, credentials, SQL or browser."""
 import copy
+import base64
 import datetime as dt
 import importlib.util
 import json
@@ -86,7 +87,13 @@ class Ports:
     proof=True
     def __init__(self,p,archive):
         self.p=p;self.archive=archive;self.members={k:False for k,_ in t.GRANTS}
-        self.calls=[];self.overrides={};self.fail=None;self.closed=False
+        self.calls=[];self.overrides={};self.fail=None;self.closed=False;self.repository_revision=0
+    def repository_policy(self):
+        return {'version':3,'etag':base64.b64encode(('fixture-repository-'+str(self.repository_revision)).encode()).decode(),
+                'bindings':[{'role':'roles/artifactregistry.writer','members':[t.MEMBER]}] if self.members['repository'] else []}
+    def set_repository_member(self,present):
+        self.members['repository']=present;self.repository_revision+=1
+        return {'policySha256':t.repository_policy_digest(self.repository_policy())}
     def build(self,status='SUCCESS'):
         raw=artifact.build_request(self.p['operationId'],self.p['resources']['resolvedInputs'],'123')
         return raw|{'id':BUILD_ID,'projectId':'signmons','status':status,'createTime':iso(NOW+420),
@@ -97,6 +104,9 @@ class Ports:
         if self.fail==(name,cleanup):raise RuntimeError('PRIVATE_SENTINEL')
         if name in self.overrides:
             value=self.overrides[name];return value() if callable(value) else copy.deepcopy(value)
+        if name=='repository_policy':return self.repository_policy()
+        if name=='repository_add':return self.set_repository_member(True)
+        if name=='repository_remove':return self.set_repository_member(False)
         for kind,role in t.GRANTS:
             if name==kind+'_policy':return {'bindings':[{'role':role,'members':[t.MEMBER]}] if self.members[kind] else []}
             if name==kind+'_add':self.members[kind]=True;return {}
@@ -273,7 +283,7 @@ class BuildTests(unittest.TestCase):
         original=Ports.call
         def with_audit(ports,name,variables,deadline,cleanup):
             value=original(ports,name,variables,deadline,cleanup)
-            if name.endswith('_policy'):
+            if name.endswith('_policy') and name!='repository_policy':
                 value['auditConfigs']=[{'service':'allServices','auditLogConfigs':[{'logType':'ADMIN_READ'}]}]
             return value
         with patch.object(Ports,'call',new=with_audit):result=self.driver().run()
@@ -282,6 +292,103 @@ class BuildTests(unittest.TestCase):
         for kind,_ in t.GRANTS:
             self.assertIn((kind+'_add',False),self.ports.calls)
             self.assertIn((kind+'_remove',True),self.ports.calls)
+
+    def test_repository_cleanup_requires_acknowledged_persisted_policy_digest(self):
+        observed=[]
+        def remove():
+            journal=json.loads((self.root/'journal.json').read_text())
+            observed.append(journal.get('repositoryGrantSha256'))
+            self.assertEqual(observed[-1],t.repository_policy_digest(self.ports.repository_policy()))
+            return self.ports.set_repository_member(False)
+        self.ports.overrides['repository_remove']=remove
+        result=self.driver().run()
+        self.assertEqual(result['status'],'BUILD_AWAITING_INDEPENDENT')
+        self.assertEqual(len(observed),1);self.assertRegex(observed[0],r'^[0-9a-f]{64}$')
+        self.assertEqual(self.ports.calls.count(('repository_remove',True)),1)
+        self.assertEqual(result['cleanup']['repository'],'VERIFIED_ABSENT')
+        journal=json.loads((self.root/'journal.json').read_text())
+        self.assertEqual(journal['repositoryGrantSha256'],observed[0])
+        self.assertNotIn('fixture-repository',c.canonical(journal))
+        self.assertNotIn('etag',c.canonical(journal))
+
+    def test_repository_unconfirmed_add_never_authorizes_removal(self):
+        for case in ('rejected','timeout_applied','interrupt_applied','missing_ack','wrong_ack','unpersisted_proof'):
+            with self.subTest(case=case),tempfile.TemporaryDirectory(dir=self.root) as root:
+                self.now,self.elapsed=NOW,0;ports=Ports(self.p,self.archive)
+                def add():
+                    if case=='rejected':raise c.Stop('PROCESS_UNCONFIRMED')
+                    acknowledgement = ports.set_repository_member(True)
+                    if case=='timeout_applied':raise c.Stop('PROCESS_TIMEOUT')
+                    if case=='interrupt_applied':raise KeyboardInterrupt()
+                    if case=='unpersisted_proof':return acknowledgement
+                    return {} if case=='missing_ack' else {'policySha256':'0'*64}
+                ports.overrides['repository_add']=add
+                driver=b.Build(self.p,ports,Path(root),clock=lambda:self.now,monotonic=lambda:self.elapsed,pause=self.pause)
+                if case=='unpersisted_proof':
+                    original_save = driver.save
+                    def fail_proof_save():
+                        if driver.j['repositoryGrantSha256'] is not None:
+                            driver.persistence = False
+                            raise OSError('SYNTHETIC_NO_PROOF_PERSISTENCE')
+                        original_save()
+                    driver.save = fail_proof_save
+                result=driver.run()
+                self.assertEqual(result['status'],'BUILD_UNCONFIRMED')
+                self.assertEqual(ports.calls.count(('repository_add',False)),1)
+                self.assertFalse(any(name=='repository_remove' or name in ('upload','submit') for name,_ in ports.calls))
+                self.assertEqual(ports.members['repository'],case!='rejected')
+                self.assertEqual(result['cleanup']['repository'],'VERIFIED_ABSENT' if case=='rejected' else 'UNKNOWN')
+                journal=json.loads((Path(root)/'journal.json').read_text());self.assertIsNone(journal.get('repositoryGrantSha256'))
+                before=len(ports.calls)
+                later=b.Build(self.p,ports,Path(root),clock=lambda:self.now,monotonic=lambda:self.elapsed,pause=self.pause).closeout()
+                self.assertFalse(any(name=='repository_remove' for name,_ in ports.calls[before:]))
+                self.assertEqual(later['cleanup']['repository'],'VERIFIED_ABSENT' if case=='rejected' else 'UNKNOWN')
+
+    def test_repository_post_grant_etag_drift_does_not_establish_ownership(self):
+        def policy():
+            if self.ports.calls.count(('repository_policy',False))==2:self.ports.repository_revision+=1
+            return self.ports.repository_policy()
+        self.ports.overrides['repository_policy']=policy
+        result=self.driver().run()
+        self.assertEqual(result['status'],'BUILD_UNCONFIRMED');self.assertTrue(self.ports.members['repository'])
+        self.assertEqual(result['cleanup']['repository'],'UNKNOWN')
+        self.assertIsNone(json.loads((self.root/'journal.json').read_text()).get('repositoryGrantSha256'))
+        self.assertFalse(any(name in ('repository_remove','upload','submit') for name,_ in self.ports.calls))
+
+    def test_repository_cleanup_drift_preserves_later_policy(self):
+        def poll():
+            self.ports.repository_revision+=1
+            return self.ports.build()
+        self.ports.overrides['poll']=poll
+        result=self.driver().run();proof=json.loads((self.root/'journal.json').read_text())['repositoryGrantSha256']
+        self.assertNotEqual(proof,t.repository_policy_digest(self.ports.repository_policy()))
+        self.assertEqual(result['status'],'BUILD_UNCONFIRMED');self.assertEqual(result['cleanup']['repository'],'UNKNOWN')
+        self.assertTrue(self.ports.members['repository']);self.assertNotIn(('repository_remove',True),self.ports.calls)
+        before=len(self.ports.calls);later=self.driver().closeout()
+        self.assertEqual(later['cleanup']['repository'],'UNKNOWN');self.assertTrue(self.ports.members['repository'])
+        self.assertFalse(any(name=='repository_remove' for name,_ in self.ports.calls[before:]))
+
+    def test_repository_verified_grant_still_cleans_after_interruption(self):
+        self.ports.overrides['submit']=lambda:(_ for _ in ()).throw(KeyboardInterrupt())
+        result=self.driver().run()
+        self.assertEqual(result['failure'],'INTERRUPTED');self.assertEqual(result['cleanup']['repository'],'VERIFIED_ABSENT')
+        self.assertEqual(self.ports.calls.count(('repository_add',False)),1)
+        self.assertEqual(self.ports.calls.count(('repository_remove',True)),1)
+        self.assertFalse(self.ports.members['repository'])
+        self.assertRegex(json.loads((self.root/'journal.json').read_text())['repositoryGrantSha256'],r'^[0-9a-f]{64}$')
+
+    def test_repository_remove_timeout_after_apply_recovers_by_absence_only(self):
+        def remove():
+            self.ports.set_repository_member(False)
+            raise c.Stop('PROCESS_TIMEOUT')
+        self.ports.overrides['repository_remove']=remove
+        result=self.driver().run()
+        self.assertEqual(result['status'],'BUILD_UNCONFIRMED');self.assertFalse(self.ports.members['repository'])
+        self.assertEqual(self.ports.calls.count(('repository_remove',True)),1)
+        before=len(self.ports.calls);later=self.driver().closeout()
+        self.assertEqual(later['cleanup']['repository'],'VERIFIED_ABSENT')
+        self.assertTrue(later['grantsAbsent'])
+        self.assertFalse(any(name=='repository_remove' for name,_ in self.ports.calls[before:]))
 
     def test_preexisting_and_conditional_grants_preserved(self):
         self.ports.members['bucket']=True

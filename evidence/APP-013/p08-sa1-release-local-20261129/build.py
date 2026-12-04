@@ -76,6 +76,14 @@ class Build(Operation):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         need(self.p['stage']=='BUILD','BUILD_STAGE')
+
+    @staticmethod
+    def verified_repository_stamp(acknowledgement, policy):
+        stamp = t.repository_policy_digest(policy)
+        need(matches(DIGEST, stamp) and type(acknowledgement) is dict and acknowledgement == {'policySha256': stamp},
+             'BUILD_REPOSITORY_POLICY_READBACK')
+        return stamp
+
     def preflight(self):
         need(self.call('owner')==[{'account':c.OWNER,'status':'ACTIVE'}],'BUILD_OWNER')
         need(self.call('owner_token')=={'ready':True},'OWNER_TOKEN')
@@ -104,9 +112,20 @@ class Build(Operation):
         for kind,role in GRANTS:need(policy_membership(self.call(kind+'_policy'),role)=='ABSENT','BUILD_GRANT_PREEXISTS')
         for kind,role in GRANTS:
             self.j['intents'].append(kind);self.save()
-            try:self.call(kind+'_add')
-            except BaseException:self.j['uncertain'].append(kind);raise
-            need(policy_membership(self.call(kind+'_policy'),role)=='EXACT','BUILD_GRANT_UNCONFIRMED')
+            try:
+                acknowledgement = self.call(kind+'_add')
+                if kind == 'repository':
+                    policy = self.call('repository_policy')
+                    need(policy_membership(policy, role) == 'EXACT', 'BUILD_GRANT_UNCONFIRMED')
+                    self.j['repositoryGrantSha256'] = self.verified_repository_stamp(acknowledgement, policy)
+                    self.save()
+            except BaseException:
+                if kind == 'repository':
+                    self.j['repositoryGrantSha256'] = None
+                self.j['uncertain'].append(kind)
+                raise
+            if kind != 'repository':
+                need(policy_membership(self.call(kind+'_policy'),role)=='EXACT','BUILD_GRANT_UNCONFIRMED')
         self.wait(420)
     def upload_and_qualify(self):
         self.j['uploaded']=True;self.save()
@@ -178,7 +197,7 @@ class Build(Operation):
         try:
             self.start({'intents':[],'uncertain':[],'uploaded':False,'generation':None,'submitted':False,'buildId':None,
                         'terminal':None,'image':None,'sourceVerified':False,'registryDigestVerified':False,
-                        'principalVerified':False,'requestSha256':None,'failure':None})
+                        'principalVerified':False,'requestSha256':None,'failure':None,'repositoryGrantSha256':None})
             try:
                 self.phase_end=min(self.times['cutoff'],self.clock()+1200)
                 self.preflight();self.upload_and_qualify();self.phase_end=None;self.observe()
@@ -222,12 +241,22 @@ class Build(Operation):
                     prior=checked.exists()
                     if prior:need(self.read(checked)==proof,'BUILD_CLEANUP_MARKER')
                     else:self.reserve(checked,proof)
-                    state=policy_membership(self.call(kind+'_policy',cleanup=True),role)
+                    policy = self.call(kind+'_policy', cleanup=True)
+                    state = policy_membership(policy, role)
                     need(state!='CONDITIONAL','BUILD_GRANT_OWNERSHIP_UNKNOWN')
+                    acknowledgement = None
                     if state!='ABSENT':
                         need(not prior,'BUILD_CLEANUP_OWNERSHIP_UNCERTAIN')
-                        self.reserve(self.root/(kind+'-remove-attempt.json'),proof);self.call(kind+'_remove',cleanup=True)
-                    need(policy_membership(self.call(kind+'_policy',cleanup=True),role)=='ABSENT','BUILD_CLEANUP_UNKNOWN')
+                        if kind == 'repository':
+                            stamp = self.j.get('repositoryGrantSha256')
+                            need(kind not in self.j['uncertain'] and matches(DIGEST, stamp)
+                                 and stamp == t.repository_policy_digest(policy), 'BUILD_REPOSITORY_GRANT_OWNERSHIP')
+                        self.reserve(self.root/(kind+'-remove-attempt.json'),proof)
+                        acknowledgement = self.call(kind+'_remove',cleanup=True)
+                    readback = self.call(kind+'_policy', cleanup=True)
+                    need(policy_membership(readback, role) == 'ABSENT','BUILD_CLEANUP_UNKNOWN')
+                    if kind == 'repository' and state != 'ABSENT':
+                        self.verified_repository_stamp(acknowledgement, readback)
                     self.reserve(absent,proof)
                 states[kind]='VERIFIED_ABSENT'
             except BaseException:states[kind]='UNKNOWN';residuals.append(kind)
@@ -250,7 +279,7 @@ class Build(Operation):
             self.mode='closeout';self.resume()
             fields={'operationId','planSha256','intents','uncertain','uploaded','generation','submitted','buildId','terminal','image',
                     'sourceVerified','registryDigestVerified','principalVerified','requestSha256','failure'}
-            need(set(self.j)==fields,'BUILD_JOURNAL_SCOPE')
+            need(set(self.j) in (fields, fields | {'repositoryGrantSha256'}),'BUILD_JOURNAL_SCOPE')
             for field in ('intents','uncertain'):
                 value=self.j[field];need(type(value) is list and len(value)==len(set(value)) and all(x in dict(GRANTS) for x in value),'BUILD_JOURNAL_SCOPE')
             for field in ('uploaded','submitted','sourceVerified','registryDigestVerified','principalVerified'):need(type(self.j[field]) is bool,'BUILD_JOURNAL_SCOPE')
@@ -261,6 +290,9 @@ class Build(Operation):
             need(self.j['terminal'] in (None,'SUCCESS','FAILURE','INTERNAL_ERROR','TIMEOUT','CANCELLED','EXPIRED') and
                  (self.j['requestSha256'] is None or matches(DIGEST,self.j['requestSha256'])) and
                  set(self.j['uncertain'])<=set(self.j['intents']),'BUILD_JOURNAL_SCOPE')
+            repository_stamp = self.j.get('repositoryGrantSha256')
+            need(repository_stamp is None or (matches(DIGEST, repository_stamp)
+                 and 'repository' in self.j['intents'] and 'repository' not in self.j['uncertain']), 'BUILD_JOURNAL_SCOPE')
             need(self.call('owner',cleanup=True)==[{'account':c.OWNER,'status':'ACTIVE'}],'BUILD_OWNER')
             need(self.call('owner_token',cleanup=True)=={'ready':True},'OWNER_TOKEN')
             coverage=self.call('cache',cleanup=True)

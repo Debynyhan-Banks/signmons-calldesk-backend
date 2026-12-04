@@ -23,7 +23,8 @@ PYTHON='/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Vers
 IDENTITY='signmons-build@signmons.iam.gserviceaccount.com'
 MEMBER='serviceAccount:'+IDENTITY
 BUCKET='gs://signmons_cloudbuild'
-GRANTS=(('bucket','roles/storage.objectViewer'),('repository','roles/artifactregistry.writer'),('project','roles/logging.logWriter'))
+REPOSITORY_ROLE='roles/artifactregistry.writer'
+GRANTS=(('bucket','roles/storage.objectViewer'),('repository',REPOSITORY_ROLE),('project','roles/logging.logWriter'))
 SOURCE=c.APPLICATION_SOURCE
 ARCHIVE=c.APPLICATION_ARCHIVE
 CONFIG='7a0fb42b31a1ab26a419ed4f109f36464e881d0c6bfaa42d014366dcb48ba5c5'
@@ -56,6 +57,23 @@ def billing_digest(value):
 def target(p):return p['resources'].get('targetOperationId',p['operationId'])
 
 
+def repository_policy_bindings(policy):
+    from build import policy_membership
+    need(type(policy) is dict and set(policy) <= {'bindings', 'etag', 'version'}, 'REPOSITORY_POLICY_SHAPE')
+    policy_membership(policy, REPOSITORY_ROLE)
+    need(bool(policy.get('etag', '').strip()), 'REPOSITORY_POLICY_ETAG')
+    bindings = policy.get('bindings', [])
+    need(all('_withcond_' not in row['role'] for row in bindings) and
+         (policy.get('version') == 3 or not any('condition' in row for row in bindings)),
+         'REPOSITORY_POLICY_VERSION')
+    return sorted((dict(row, members=sorted(row['members'])) for row in bindings), key=c.canonical)
+
+
+def repository_policy_digest(policy):
+    bindings = repository_policy_bindings(policy)
+    return c.digest({'etag': policy['etag'], 'bindings': bindings})
+
+
 def vectors(p):
     """Descriptors are compared exactly before native construction; not executable prefixes."""
     stage=p['stage']; build=stage.startswith('BUILD'); qualify=stage.endswith('_QUALIFY')
@@ -71,19 +89,20 @@ def vectors(p):
           'repository':{'kind':'cli','args':['artifacts','repositories','describe','signmons','--location=us-east5','--project=signmons','--format=json']},
           'tags':{'kind':'cli','args':['artifacts','docker','tags','list',c.IMAGE_PREFIX,'--project=signmons','--format=json(tag,version)']}})
         for kind,role in GRANTS:
-            prefix={'bucket':['storage','buckets'],'repository':['artifacts','repositories'],'project':['projects']}[kind]
+            if kind == 'repository':
+                continue
+            prefix={'bucket':['storage','buckets'],'project':['projects']}[kind]
             resource=BUCKET if kind=='bucket' else 'signmons'
-            suffix=['--location=us-east5','--project=signmons'] if kind=='repository' else []
-            v[kind+'_policy']={'kind':'cli','args':[*prefix,'get-iam-policy',resource,*suffix,'--format=json']}
+            v[kind+'_policy']={'kind':'cli','args':[*prefix,'get-iam-policy',resource,'--format=json']}
             if not qualify:
                 for action in ('add','remove'):
-                    v[kind+'_'+action]={'kind':'cli','args':[*prefix,action+'-iam-policy-binding',resource,*suffix,
+                    v[kind+'_'+action]={'kind':'cli','args':[*prefix,action+'-iam-policy-binding',resource,
                         '--member='+MEMBER,'--role='+role,'--condition=None','--quiet','--format=json']}
-        names=['object_absence']
+        names=['object_absence','repository_policy']
         if qualify:
             names += ['services','owner_permissions','registry_metadata']
         else:
-            names += ['upload','source','build_token','principal_permissions','principal_source','submit','poll','reconcile','cancel','registry']
+            names += ['repository_add','repository_remove','upload','source','build_token','principal_permissions','principal_source','submit','poll','reconcile','cancel','registry']
     else:
         from lifecycle import descriptors
         v.update(descriptors(p))
@@ -96,8 +115,8 @@ def validate_plan(p):
     times=c.validate_stage(p)
     need(p['inventory']==vectors(p),'BUILD_INVENTORY')
     # Conservative whole-stage branches, including both closeouts; narrower packets must still cover them.
-    minimum={'BUILD_QUALIFY':{'cli':12,'https':22,'sql':0,'cache':1},
-             'BUILD':{'cli':29,'https':194,'sql':0,'cache':2},
+    minimum={'BUILD_QUALIFY':{'cli':12,'https':23,'sql':0,'cache':1},
+             'BUILD':{'cli':29,'https':202,'sql':0,'cache':2},
              'DEPLOY_QUALIFY':{'cli':21,'https':13,'sql':2,'cache':1},
              'DEPLOY':{'cli':118,'https':2,'sql':9,'cache':2}}[p['stage']]
     need(all(p['limits'][k]>=n for k,n in minimum.items()),'STAGE_BRANCH_BUDGET')
@@ -258,7 +277,7 @@ class NativeTransport:
                 need(bool(self.owner_token) and cached==self.owner_token,'OWNER_TOKEN_CACHE_MISMATCH')
             self.owner_token=cached;cached=None
             value={'horizonVerified':True}
-        elif kind=='https':value=self.http_call(name,variables,absolute)
+        elif kind=='https':value=self.http_call(name,variables,absolute,cleanup=cleanup)
         else:
             need(self.stage_io is not None,'DEPLOY_IO_UNBOUND')
             value=self.stage_io.dispatch(name,variables,end,cleanup)
@@ -278,8 +297,46 @@ class NativeTransport:
         if allow_absent and status==404:return {'absent':True}
         need(200<=status<300,'HTTP_REFUSED')
         return data if raw else c.strict_json(data)
-    def http_call(self,name,v,deadline):
+    def repository_iam(self, name, deadline, cleanup):
+        from build import policy_membership
+        url = 'https://artifactregistry.googleapis.com/v1/' + REPOSITORY
+        snapshot = self.context.pop('repository_policy', None)
+        if name == 'repository_policy':
+            policy = self._request('GET', url + ':getIamPolicy?options.requestedPolicyVersion=3', None, deadline)
+            repository_policy_bindings(policy)
+            if self.p['stage'] == 'BUILD':
+                self.context['repository_policy'] = (cleanup, copy.deepcopy(policy))
+            return policy
+
+        removing = name == 'repository_remove'
+        need(self.p['stage'] == 'BUILD' and snapshot is not None and snapshot[0] == cleanup == removing,
+             'REPOSITORY_POLICY_SNAPSHOT')
+        policy = snapshot[1]
+        need(policy_membership(policy, REPOSITORY_ROLE) == ('EXACT' if removing else 'ABSENT'),
+             'REPOSITORY_POLICY_MEMBERSHIP')
+        bindings = policy.setdefault('bindings', [])
+        target_rows = [row for row in bindings if row['role'] == REPOSITORY_ROLE and 'condition' not in row]
+        need(len(target_rows) <= 1, 'REPOSITORY_POLICY_DUPLICATE')
+        if removing:
+            entry = target_rows[0]
+            need(entry['members'].count(MEMBER) == 1, 'REPOSITORY_POLICY_DUPLICATE')
+            entry['members'].remove(MEMBER)
+            if not entry['members']:
+                bindings.remove(entry)
+        elif target_rows:
+            target_rows[0]['members'].append(MEMBER)
+        else:
+            bindings.append({'role': REPOSITORY_ROLE, 'members': [MEMBER]})
+        policy['version'] = 3
+        expected = repository_policy_bindings(policy)
+        result = self._request('POST', url + ':setIamPolicy', {'policy': policy}, deadline)
+        need(repository_policy_bindings(result) == expected, 'REPOSITORY_POLICY_READBACK')
+        return {'policySha256': repository_policy_digest(result)}
+
+    def http_call(self,name,v,deadline,*,cleanup=False):
         need(self.active==(name,v),'NATIVE_UNRESERVED_HTTP')
+        if name in ('repository_policy', 'repository_add', 'repository_remove'):
+            return self.repository_iam(name, deadline, cleanup)
         p=self.p;r=p['resources'];op=target(p);quote=urllib.parse.quote
         obj=artifact.object_name(op);base='https://cloudbuild.googleapis.com/v1/projects/signmons/locations/global/builds'
         storage='https://storage.googleapis.com/storage/v1/b/signmons_cloudbuild/o/'+quote(obj,safe='')

@@ -84,7 +84,7 @@ class Operation:
         self.pause(seconds);self.gate(cleanup)
     def call(self,name,variables=None,cleanup=False):
         c.need(name in self.p['inventory'],'BUILD_VECTOR');end=self.gate(cleanup)
-        kind=self.p['inventory'][name]['kind'];reserved={'BUILD':{'cli':12,'https':20,'cache':1},'DEPLOY':{'cli':60,'https':4,'sql':8,'cache':1}}.get(self.p['stage'],{})
+        kind=self.p['inventory'][name]['kind'];reserved={'BUILD':{'cli':12,'https':21,'cache':1},'DEPLOY':{'cli':60,'https':4,'sql':8,'cache':1}}.get(self.p['stage'],{})
         c.need(self.counts[kind]<self.p['limits'][kind]-(0 if cleanup else reserved.get(kind,0)),'BUILD_CALL_LIMIT')
         if kind=='cache':
             c.need(cleanup==(self.mode=='closeout') and cleanup not in self.cache_phases,'CACHE_PHASE_CONSUMED')

@@ -33,6 +33,7 @@ class Ports:
         if name=='services':return {'name':'projects/123456789012/services/'+v['service'],'state':'ENABLED'}
         if name=='owner_permissions':return {'permissions':t.PERMISSIONS[v['kind']]}
         if name=='registry_metadata':return {'next':'done','image':INPUTS[v['image']]}
+        if name=='repository_policy':return {'version':1,'etag':'BwE='}
         if name.endswith('_policy'):
             return {'bindings':[{'role':'roles/cloudbuild.serviceAgent','members':['serviceAccount:service-123456789012@gcp-sa-cloudbuild.iam.gserviceaccount.com']}] if name=='project_policy' else []}
         return {'owner':[{'account':c.OWNER,'status':'ACTIVE'}],'cache':{'horizonVerified':True},
@@ -171,7 +172,7 @@ class CollectorTests(unittest.TestCase):
                 result,ports=self.run_case({'identity':value})
                 self.assertEqual(result['status'],'BUILD_PREREQUISITES_QUALIFIED')
                 self.assertEqual(result['receipt'],baseline['receipt'])
-                self.assertEqual(result['counts'],{'cli':11,'https':14,'sql':0,'cache':1})
+                self.assertEqual(result['counts'],{'cli':10,'https':15,'sql':0,'cache':1})
                 self.assertTrue(ports.closed)
 
     def test_managed_agent_metadata_is_never_requested(self):
@@ -278,7 +279,7 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(receipt['observations']['credentialCoverageScope'],'THIS_QUALIFICATION_ONLY')
         self.assertEqual(receipt['observations']['credentialCoveredUntil'],plan('BUILD_QUALIFY')['window']['purgeEnd'])
         self.assertGreater(c.timestamp(receipt['qualifiedUntil']),c.timestamp(receipt['observations']['credentialCoveredUntil']))
-        self.assertEqual(result['counts'],{'cli':11,'https':14,'sql':0,'cache':1})
+        self.assertEqual(result['counts'],{'cli':10,'https':15,'sql':0,'cache':1})
         p=plan();p['operationId']=BUILD_ID;p['resources']['qualificationResourcesSha256']=receipt['resourcesSha256']
         receipt['execution']='EXTERNAL';c.qualification_receipt(p,receipt,c.validate_stage(p))
         for change in ('targetOperationId','qualifiedUntil','sourceManifestSha256'):
@@ -329,6 +330,151 @@ class CollectorTests(unittest.TestCase):
             with self.subTest(value=value):
                 raw={'projectId':'signmons','billingEnabled':True,'billingAccountName':value}
                 self.assertEqual(self.run_case({'billing':raw})[0]['status'],'QUALIFICATION_UNKNOWN')
+
+
+class RepositoryPolicyHttpTests(unittest.TestCase):
+    repository_url = 'https://artifactregistry.googleapis.com/v1/' + t.REPOSITORY
+    policy_url = repository_url + ':getIamPolicy?options.requestedPolicyVersion=3'
+    setter_url = repository_url + ':setIamPolicy'
+    writer = dict(t.GRANTS)['repository']
+
+    def native(self, stage='BUILD'):
+        native = object.__new__(t.NativeTransport)
+        native.p = plan(stage)
+        native.closed = False
+        native.active = None
+        native.context = {}
+        native.owner_token = 'SYNTHETIC_OWNER_TOKEN_1234567890'
+        return native
+
+    def call(self, native, name, *, cleanup=False):
+        variables = {}
+        native.active = (name, variables)
+        try:
+            return native.http_call(name, variables, 10, cleanup=cleanup)
+        finally:
+            native.active = None
+
+    @staticmethod
+    def response(payload, status=200):
+        return status, {}, c.canonical(payload).encode()
+
+    def assert_get(self, wire_call):
+        method, url, body, headers, deadline = wire_call.args
+        self.assertEqual((method, url, body, deadline), ('GET', self.policy_url, None, 10))
+        self.assertEqual(headers, {'Authorization': 'Bearer SYNTHETIC_OWNER_TOKEN_1234567890',
+                                   'x-goog-user-project': 'signmons'})
+
+    def assert_set(self, wire_call, expected):
+        method, url, body, headers, deadline = wire_call.args
+        self.assertEqual((method, url, deadline), ('POST', self.setter_url, 10))
+        self.assertEqual(c.strict_json(body), {'policy': expected})
+        self.assertEqual(headers, {'Authorization': 'Bearer SYNTHETIC_OWNER_TOKEN_1234567890',
+                                   'x-goog-user-project': 'signmons', 'Content-Type': 'application/json'})
+
+    def test_full_conditional_policy_preserved_through_add_and_remove(self):
+        native = self.native()
+        self.assertTrue(all(native.p['inventory'][name]['kind'] == 'https'
+                            for name in ('repository_policy', 'repository_add', 'repository_remove')))
+        conditional = {'role': self.writer, 'members': ['user:conditional@example.invalid'],
+                       'condition': {'title': 'Unrelated', 'description': 'Preserve this condition',
+                                     'expression': 'request.time < timestamp("2030-01-01T00:00:00Z")'}}
+        other = {'role': 'roles/artifactregistry.reader', 'members': ['user:reader@example.invalid']}
+        writer = {'role': self.writer, 'members': ['user:writer@example.invalid']}
+        before = {'version': 3, 'etag': 'BwE=', 'bindings': [other, conditional, writer]}
+        added_writer = dict(writer, members=[*writer['members'], t.MEMBER])
+        added = {'version': 3, 'etag': 'BwI=', 'bindings': [added_writer, conditional, other]}
+        removed = {'version': 3, 'etag': 'BwM=', 'bindings': [other, conditional, writer]}
+        with patch.object(t, 'bounded_http', side_effect=[self.response(value)
+                          for value in (before, added, added, removed)]) as http:
+            observed = self.call(native, 'repository_policy')
+            self.assertEqual(observed, before)
+            observed['bindings'].clear()
+            self.assertEqual(self.call(native, 'repository_add'), {'policySha256': t.repository_policy_digest(added)})
+            self.assertEqual(self.call(native, 'repository_policy', cleanup=True), added)
+            self.assertEqual(self.call(native, 'repository_remove', cleanup=True),
+                             {'policySha256': t.repository_policy_digest(removed)})
+        self.assertEqual(http.call_count, 4)
+        self.assert_get(http.call_args_list[0])
+        self.assert_set(http.call_args_list[1], dict(before, bindings=[other, conditional, added_writer]))
+        self.assert_get(http.call_args_list[2])
+        self.assert_set(http.call_args_list[3], dict(added, bindings=[writer, conditional, other]))
+
+    def test_version_one_without_conditions_is_usable_but_writes_version_three(self):
+        native = self.native()
+        before = {'version': 1, 'etag': 'BwE='}
+        added = {'version': 1, 'etag': 'BwI=', 'bindings': [{'role': self.writer, 'members': [t.MEMBER]}]}
+        with patch.object(t, 'bounded_http', side_effect=[self.response(before), self.response(added)]) as http:
+            self.assertEqual(self.call(native, 'repository_policy'), before)
+            self.assertEqual(self.call(native, 'repository_add'), {'policySha256': t.repository_policy_digest(added)})
+        self.assertEqual(http.call_count, 2)
+        self.assert_get(http.call_args_list[0])
+        self.assert_set(http.call_args_list[1], dict(added, version=3, etag=before['etag']))
+
+    def test_qualification_reads_version_three_without_retaining_write_snapshot(self):
+        native = self.native('BUILD_QUALIFY')
+        self.assertEqual(native.p['inventory']['repository_policy']['kind'], 'https')
+        self.assertNotIn('repository_add', native.p['inventory'])
+        self.assertNotIn('repository_remove', native.p['inventory'])
+        raw = {'etag': 'BwE='}
+        with patch.object(t, 'bounded_http', return_value=self.response(raw)) as http:
+            self.assertEqual(self.call(native, 'repository_policy'), raw)
+            with self.assertRaisesRegex(c.Stop, 'REPOSITORY_POLICY_SNAPSHOT'):
+                self.call(native, 'repository_add')
+        self.assertEqual(http.call_count, 1)
+        self.assert_get(http.call_args)
+
+    def test_missing_etag_lossy_alias_and_bad_types_invalidate_prior_snapshot(self):
+        valid = {'version': 3, 'etag': 'BwE='}
+        lossy = {'role': self.writer + '_withcond_deadbeef', 'members': ['user:other@example.invalid']}
+        cases = [({'version': 3}, 'REPOSITORY_POLICY_ETAG'),
+                 (dict(valid, etag=''), 'REPOSITORY_POLICY_ETAG'),
+                 (dict(valid, bindings=[lossy]), 'REPOSITORY_POLICY_VERSION'),
+                 (dict(valid, etag=[]), 'POLICY_OUTPUT'),
+                 (dict(valid, version=True), 'POLICY_OUTPUT'),
+                 (dict(valid, bindings=None), 'POLICY_OUTPUT')]
+        for raw, error in cases:
+            with self.subTest(raw=raw):
+                native = self.native()
+                with patch.object(t, 'bounded_http', side_effect=[self.response(valid), self.response(raw)]) as http:
+                    self.call(native, 'repository_policy')
+                    with self.assertRaisesRegex(c.Stop, error):
+                        self.call(native, 'repository_policy')
+                    with self.assertRaisesRegex(c.Stop, 'REPOSITORY_POLICY_SNAPSHOT'):
+                        self.call(native, 'repository_add')
+                self.assertEqual(http.call_count, 2)
+                for wire_call in http.call_args_list:
+                    self.assert_get(wire_call)
+
+    def test_wrong_phase_cannot_consume_read_for_a_write(self):
+        for name, cleanup in (('repository_add', False), ('repository_remove', True)):
+            with self.subTest(name=name):
+                native = self.native()
+                with patch.object(t, 'bounded_http', return_value=self.response({'etag': 'BwE='})) as http:
+                    with self.assertRaisesRegex(c.Stop, 'REPOSITORY_POLICY_SNAPSHOT'):
+                        self.call(native, name, cleanup=cleanup)
+                    self.call(native, 'repository_policy', cleanup=not cleanup)
+                    with self.assertRaisesRegex(c.Stop, 'REPOSITORY_POLICY_SNAPSHOT'):
+                        self.call(native, name, cleanup=cleanup)
+                self.assertEqual(http.call_count, 1)
+                self.assert_get(http.call_args)
+
+    def test_stale_or_mismatched_set_response_cannot_be_retried(self):
+        before = {'version': 1, 'etag': 'BwE='}
+        expected = {'version': 3, 'etag': 'BwE=', 'bindings': [{'role': self.writer, 'members': [t.MEMBER]}]}
+        for response, error in ((self.response({}, 409), 'HTTP_REFUSED'),
+                                (self.response({'version': 3, 'etag': 'BwI='}), 'REPOSITORY_POLICY_READBACK')):
+            with self.subTest(error=error):
+                native = self.native()
+                with patch.object(t, 'bounded_http', side_effect=[self.response(before), response]) as http:
+                    self.call(native, 'repository_policy')
+                    with self.assertRaisesRegex(c.Stop, error):
+                        self.call(native, 'repository_add')
+                    with self.assertRaisesRegex(c.Stop, 'REPOSITORY_POLICY_SNAPSHOT'):
+                        self.call(native, 'repository_add')
+                self.assertEqual(http.call_count, 2)
+                self.assert_get(http.call_args_list[0])
+                self.assert_set(http.call_args_list[1], expected)
 
 
 class NativeCredentialTests(unittest.TestCase):
