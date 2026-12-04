@@ -82,7 +82,9 @@ class Build(Operation):
         coverage=self.call('cache')
         need(type(coverage) is dict and set(coverage)=={'horizonVerified'} and coverage['horizonVerified'] is True,'OWNER_CREDENTIAL_HORIZON')
         identity=self.call('identity')
-        need(identity=={'email':IDENTITY,'disabled':False} and identity['disabled'] is False,'BUILD_IDENTITY_STATE')
+        need(type(identity) is dict and set(identity) in ({'email'}, {'email', 'disabled'}) and
+             identity.get('email') == IDENTITY and identity.get('disabled', False) is False,
+             'BUILD_IDENTITY_STATE')
         bucket=self.call('bucket');repo=self.call('repository')
         need(type(bucket) is dict and bucket.get('name')=='signmons_cloudbuild','BUILD_BUCKET')
         need(type(repo) is dict and repo.get('name')==t.REPOSITORY and repo.get('format')=='DOCKER','BUILD_REPOSITORY')

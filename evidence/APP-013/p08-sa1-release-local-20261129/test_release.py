@@ -206,6 +206,36 @@ class BuildTests(unittest.TestCase):
         with self.assertRaises(c.Stop):d.adoption_receipt(r)
         with self.assertRaises(FileExistsError):self.driver().run()
         self.assertEqual(self.ports.calls.count(('submit',False)),1)
+    def test_build_identity_sdk_output_shape(self):
+        cases = (
+            ('omitted', {'email': t.IDENTITY}, True),
+            ('enabled', {'email': t.IDENTITY, 'disabled': False}, True),
+            ('disabled', {'email': t.IDENTITY, 'disabled': True}, False),
+            ('null', {'email': t.IDENTITY, 'disabled': None}, False),
+            ('number', {'email': t.IDENTITY, 'disabled': 0}, False),
+            ('string', {'email': t.IDENTITY, 'disabled': 'false'}, False),
+            ('wrong account', {'email': 'other@example.invalid'}, False),
+            ('missing email', {'disabled': False}, False),
+            ('extra field', {'email': t.IDENTITY, 'extra': False}, False),
+            ('non-object', [{'email': t.IDENTITY}], False),
+        )
+        for label, identity, passes in cases:
+            with self.subTest(shape=label), tempfile.TemporaryDirectory(dir=self.root) as root:
+                ports = Ports(self.p, self.archive)
+                ports.overrides['identity'] = identity
+                self.now, self.elapsed = NOW, 0
+                driver = b.Build(self.p, ports, Path(root), clock=lambda: self.now,
+                                 monotonic=lambda: self.elapsed, pause=self.pause, mode='run')
+                result = driver.run()
+                self.assertEqual(ports.calls.count(('identity', False)), 1)
+                if passes:
+                    self.assertEqual(result['status'], 'BUILD_AWAITING_INDEPENDENT')
+                    self.assertEqual(ports.calls.count(('submit', False)), 1)
+                else:
+                    self.assertEqual(result['status'], 'BUILD_UNCONFIRMED')
+                    self.assertFalse(any(name.endswith('_add') or name in ('upload', 'submit')
+                                         for name, _ in ports.calls))
+
     def test_all_command_failures_contain_and_never_retry(self):
         probe=self.driver();probe.run();names={n for n,_ in self.ports.calls}
         for name in names:

@@ -2,7 +2,7 @@
   "files": {
     "artifact.py": "7a0871128d927540179f480f2c3a759ff6ecfaa695332bc0b8efd95598e65933",
     "build-inputs.json": "5de9123e78453d5215872aad84c48e5401127b67d5e513765b7650bab2442953",
-    "build.py": "2a4687d88688286bd5fd3a60d261c9b56f12a406c95cfaf82cd653e894138973",
+    "build.py": "86370305c999e1592368c8f4296c784d3647bb99aff0e6c583f520f807d80e15",
     "contract.py": "fb92a755bc1ac80e43fe2718a9c436a06004ee9c66871745054d04b533597075",
     "deployment.py": "6bdef55db12c7a2975d9734f52aaf4414d123dadd348212da299da898953990c",
     "launch.py": "bf651499f0034380c185b4792de2664f93e5f380c1f277de39ca500f1db06dc6",
@@ -12,7 +12,7 @@
     "test_integration.py": "fd459dd5f523ed8eac46d9ae318519dd7bdb1bda130f6a7fcac2535d6ecb33b0",
     "test_lifecycle.py": "04735fdf5afd77dd81b66cfa0bc5528f82185aa0a414e1028dbe56da82da3939",
     "test_qualification.py": "80ed1ca634005b7853b4875c70d6fa66069d39338eb9f4dac1199729b48aa719",
-    "test_release.py": "859bf996a13840e772471afff873f3a0d649d32bcd76084ebf610f6851003baa",
+    "test_release.py": "d11fbf7856c345a908a81a109c98c6f0e109618ad9e09323e7fc435711ec3d2c",
     "transport.py": "df5d2f09c1cc910e0da8b7cf47e7ccbd349c4f93bfeb1cec4a0408b693757906"
   },
   "reuse": {
