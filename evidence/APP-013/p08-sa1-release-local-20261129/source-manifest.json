@@ -11,9 +11,9 @@
     "release-binding.json": "e3fa0375ffb129e329526044ef05271c01dae4482a53671c348b696ec92ed155",
     "test_integration.py": "fd459dd5f523ed8eac46d9ae318519dd7bdb1bda130f6a7fcac2535d6ecb33b0",
     "test_lifecycle.py": "04735fdf5afd77dd81b66cfa0bc5528f82185aa0a414e1028dbe56da82da3939",
-    "test_qualification.py": "f50d328125a0600c1baa3d014df8dc14c219acc130064625f996c48cb8de86cd",
+    "test_qualification.py": "559628d698942caaccc4325cf2c4a710a017419664e4c6884935f6d5b3ec9b87",
     "test_release.py": "072fd8304865519cb6e8ebaf27f414c734df2e76906df393e3767e67b98a7a00",
-    "transport.py": "a23bb4db97854c2b0988bfca747798af6190fc31aad5c69ec9508d7a0fbf9f28"
+    "transport.py": "09a515ef4f1697364db22bf05668d4ab5eb9c4afa25b252b722ba7c9ba3a43ee"
   },
   "reuse": {
     "p08-key-correction-20261110/binding.py": "bd66eb3999419aa1eab2228055ad36745456e9abc74841882f038a83c7bea853",

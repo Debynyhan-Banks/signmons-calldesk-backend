@@ -78,6 +78,49 @@ class CollectorTests(unittest.TestCase):
                         self.assertIsNone(result['receipt'])
                         self.assertFalse(any(x[0]=='registry_metadata' for x in ports.calls))
 
+    def test_owner_repository_tag_read_required_in_single_qualification_request(self):
+        # Independent of t.PERMISSIONS so a missing entry cannot silently shrink the fixture.
+        expected = ['artifactregistry.repositories.get', 'artifactregistry.repositories.getIamPolicy',
+                    'artifactregistry.repositories.setIamPolicy', 'artifactregistry.dockerimages.get',
+                    'artifactregistry.tags.list', 'artifactregistry.tags.get']
+        original = Ports.call
+
+        def boundary(ports, name, variables, end, cleanup):
+            if name != 'owner_permissions' or variables['kind'] != 'repository':
+                return original(ports, name, variables, end, cleanup)
+            ports.calls.append((name, variables, cleanup))
+            native = object.__new__(t.NativeTransport)
+            native.active, native.closed, native.p = (name, variables), False, ports.p
+            native.owner_token = 'SYNTHETIC_OWNER_TOKEN'
+            return native.http_call(name, variables, 0)
+
+        cases = [('complete', 200, {'permissions': expected[::-1]}),
+                 ('missing tag read', 200, {'permissions': expected[:-1]}),
+                 ('missing field', 200, {}), ('null', 200, {'permissions': None}),
+                 ('duplicate', 200, {'permissions': expected + [expected[-1]]}),
+                 ('refused', 403, {'permissions': expected})]
+        for label, status, payload in cases:
+            with self.subTest(case=label), patch.object(Ports, 'call', new=boundary), \
+                    patch.object(t, 'bounded_http', return_value=(status, {}, c.canonical(payload).encode())) as http:
+                result, ports = self.run_case()
+                http.assert_called_once()
+                method, url, body, headers, _ = http.call_args.args
+                self.assertEqual((method, url), ('POST', 'https://artifactregistry.googleapis.com/v1/'
+                                                'projects/signmons/locations/us-east5/repositories/signmons:testIamPermissions'))
+                self.assertEqual(headers['Authorization'], 'Bearer SYNTHETIC_OWNER_TOKEN')
+                self.assertEqual(headers['x-goog-user-project'], 'signmons')
+                self.assertEqual(json.loads(body), {'permissions': expected})
+                if label == 'complete':
+                    self.assertEqual(result['status'], 'BUILD_PREREQUISITES_QUALIFIED')
+                    self.assertTrue(result['receipt']['checks']['ownerEffectiveAccess'])
+                    self.assertEqual(result['counts'], {'cli': 10, 'https': 15, 'sql': 0, 'cache': 1})
+                else:
+                    self.assertEqual(result['status'], 'QUALIFICATION_UNKNOWN')
+                    self.assertIsNone(result['receipt'])
+                    self.assertEqual(ports.calls[-1], ('owner_permissions', {'kind': 'repository'}, False))
+                    self.assertFalse(any(n in ('registry_metadata', 'upload', 'submit') or n.endswith('_add')
+                                         for n, _, _ in ports.calls))
+
     def test_audit_configuration_qualifies_without_retaining_contents(self):
         raw=Ports(plan('BUILD_QUALIFY')).call('project_policy',{},0,False)
         raw['auditConfigs']=[{'service':'allServices','auditLogConfigs':[

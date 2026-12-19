@@ -43,7 +43,7 @@ PERMISSIONS={
             'resourcemanager.projects.getIamPolicy','resourcemanager.projects.setIamPolicy','serviceusage.services.use'],
  'bucket':['storage.buckets.get','storage.buckets.getIamPolicy','storage.buckets.setIamPolicy','storage.objects.create','storage.objects.get'],
  'repository':['artifactregistry.repositories.get','artifactregistry.repositories.getIamPolicy','artifactregistry.repositories.setIamPolicy',
-               'artifactregistry.dockerimages.get','artifactregistry.tags.list'],
+               'artifactregistry.dockerimages.get','artifactregistry.tags.list','artifactregistry.tags.get'],
  'identity':['iam.serviceAccounts.get','iam.serviceAccounts.actAs','iam.serviceAccounts.getAccessToken']}
 
 
