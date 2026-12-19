@@ -123,6 +123,7 @@ class Ports:
         if name in self.overrides:
             value=self.overrides[name];return value() if callable(value) else copy.deepcopy(value)
         if name=='owner_refresh':return {'completed':True}
+        if name=='owner_permissions':return {'permissions':list(t.PERMISSIONS[variables['kind']])}
         if name=='project':return {'projectId':'signmons','projectNumber':'123456789012','lifecycleState':'ACTIVE'}
         if name=='quota_role':return copy.deepcopy(self.role)
         if name=='quota_account':return {'name':'projects/signmons/serviceAccounts/'+t.IDENTITY,
@@ -243,6 +244,115 @@ class BuildTests(unittest.TestCase):
         with self.assertRaises(c.Stop):d.adoption_receipt(r)
         with self.assertRaises(FileExistsError):self.driver().run()
         self.assertEqual(self.ports.calls.count(('submit',False)),1)
+    def test_owner_permission_wire_before_grants(self):
+        from urllib.parse import parse_qs, urlsplit
+        expected = {
+            'project': ('cloudresourcemanager.googleapis.com/v1/projects/signmons:testIamPermissions',
+                        ['cloudbuild.builds.' + v for v in ('create', 'get', 'list', 'update')] +
+                        ['resourcemanager.projects.getIamPolicy', 'resourcemanager.projects.setIamPolicy',
+                         'serviceusage.services.use']),
+            'bucket': ('storage.googleapis.com/storage/v1/b/signmons_cloudbuild/iam/testPermissions',
+                       ['storage.buckets.get', 'storage.buckets.getIamPolicy', 'storage.buckets.setIamPolicy',
+                        'storage.objects.create', 'storage.objects.get']),
+            'repository': ('artifactregistry.googleapis.com/v1/projects/signmons/locations/us-east5/'
+                           'repositories/signmons:testIamPermissions',
+                           ['artifactregistry.repositories.get', 'artifactregistry.repositories.getIamPolicy',
+                            'artifactregistry.repositories.setIamPolicy', 'artifactregistry.dockerimages.get',
+                            'artifactregistry.tags.list', 'artifactregistry.tags.get']),
+            'identity': ('iam.googleapis.com/v1/projects/-/serviceAccounts/signmons-build@signmons.iam.'
+                         'gserviceaccount.com:testIamPermissions',
+                         ['iam.serviceAccounts.get', 'iam.serviceAccounts.actAs', 'iam.serviceAccounts.getAccessToken']),
+        }
+        cases = [('complete', None, None)]
+        for kind, (_, required) in expected.items():
+            cases.extend((permission, kind, {'permissions': [p for p in required if p != permission]})
+                         for permission in required)
+        cases.extend([('null', 'identity', {'permissions': None}), ('missing', 'project', {}),
+                      ('wrong kind', 'bucket', {'permissions': t.PERMISSIONS['bucket'], 'kind': 'wrong'}),
+                      ('extra', 'repository', {'permissions': t.PERMISSIONS['repository'], 'unknown': True}),
+                      ('duplicate', 'identity', {'permissions': t.PERMISSIONS['identity'] * 2}),
+                      ('invalid member', 'identity', {'permissions': [None, 1]}),
+                      ('403', 'identity', {}), ('interrupt', 'identity', {}), ('late', 'identity', {})])
+        for label, failing, payload in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory(dir=self.root) as root:
+                ports = Ports(self.p, self.archive)
+                self.now, self.elapsed = NOW, 0
+                original, wire = ports.call, []
+
+                def call(name, variables, deadline, cleanup):
+                    if name != 'owner_permissions':
+                        return original(name, variables, deadline, cleanup)
+                    ports.calls.append((name, cleanup))
+                    kind = variables['kind']
+                    native = object.__new__(t.NativeTransport)
+                    native.active, native.closed, native.p = (name, variables), False, self.p
+                    native.owner_token = 'FIXTURE_OWNER'
+                    def response(method, url, body, headers, end):
+                        wire.append((kind, method, url, body, headers))
+                        value = {'permissions': expected[kind][1][::-1]}
+                        if kind == 'bucket':
+                            value['kind'] = 'storage#testIamPermissionsResponse'
+                        if kind == failing:
+                            if label == 'interrupt':
+                                raise KeyboardInterrupt()
+                            if label == 'late':
+                                self.pause(1200)
+                            else:
+                                value = payload
+                        status = 403 if kind == failing and label == '403' else 200
+                        return status, {}, c.canonical(value).encode()
+                    with patch.object(t, 'bounded_http', side_effect=response):
+                        return native.http_call(name, variables, deadline)
+
+                ports.call = call
+                driver = b.Build(self.p, ports, Path(root), clock=lambda: self.now,
+                                 monotonic=lambda: self.elapsed, pause=self.pause)
+                result = driver.run()
+                kinds = list(expected)
+                self.assertEqual([w[0] for w in wire], kinds[:kinds.index(failing)+1] if failing else kinds)
+                for kind, method, url, body, headers in wire:
+                    endpoint, permissions = expected[kind]
+                    self.assertEqual(headers['Authorization'], 'Bearer FIXTURE_OWNER')
+                    self.assertEqual(headers['x-goog-user-project'], 'signmons')
+                    self.assertEqual(url.split('?')[0], 'https://' + endpoint)
+                    if kind == 'bucket':
+                        self.assertEqual((method, body), ('GET', None))
+                        self.assertEqual(parse_qs(urlsplit(url).query), {'permissions': permissions})
+                    else:
+                        self.assertEqual((method, json.loads(body)), ('POST', {'permissions': permissions}))
+                names = [name for name, _ in ports.calls]
+                self.assertLess(names.index('cache'), names.index('owner_permissions'))
+                self.assertEqual(ports.calls.count(('owner_permissions', False)), len(wire))
+                if failing:
+                    self.assertEqual(result['status'], 'BUILD_UNCONFIRMED')
+                    self.assertEqual(driver.j['intents'], [])
+                    self.assertFalse(any(n.endswith(('_add', '_remove')) or n in ('build_token', 'upload', 'submit')
+                                         for n in names))
+                    self.assertEqual(set(result['cleanup'].values()), {'NOT_OWNED'})
+                else:
+                    self.assertEqual(result['status'], 'BUILD_AWAITING_INDEPENDENT')
+                    self.assertEqual(names[:names.index('bucket_add')].count('owner_permissions'), 4)
+
+    def test_owner_check_leaves_insufficient_time_before_first_write(self):
+        original = self.ports.call
+        def slow(name, variables, deadline, cleanup):
+            answer = original(name, variables, deadline, cleanup)
+            if name == 'owner_permissions' and variables['kind'] == 'identity':
+                self.pause(450)
+            return answer
+        self.ports.call = slow
+        driver = self.driver()
+        self.assertEqual(driver.run()['status'], 'BUILD_UNCONFIRMED')
+        self.assertEqual(driver.j['intents'], [])
+        self.assertNotIn(('bucket_add', False), self.ports.calls)
+        self.assertEqual(self.elapsed, 450)
+
+    def test_legacy_build_inventory_excludes_required_owner_check(self):
+        old = copy.deepcopy(self.p)
+        del old['inventory']['owner_permissions']
+        with self.assertRaisesRegex(c.Stop, 'BUILD_INVENTORY'):
+            t.validate_plan(old)
+
     def test_build_identity_sdk_output_shape(self):
         cases = (
             ('omitted', {'email': t.IDENTITY}, True),
@@ -454,10 +564,13 @@ class BuildTests(unittest.TestCase):
         self.assertTrue(all(self.p['inventory']['bucket_'+op]['kind']=='https'
                             for op in ('policy','add','remove')))
         def poll():
-            return self.ports.build('SUCCESS' if self.ports.calls.count(('poll',False))==168 else 'WORKING')
+            return self.ports.build('SUCCESS' if self.ports.calls.count(('poll',False))==164 else 'WORKING')
         self.ports.overrides['poll']=poll
         result=self.driver().run()
         forward=[self.p['inventory'][n]['kind'] for n,cleanup in self.ports.calls if not cleanup]
+        self.assertEqual(self.ports.calls.count(('owner_permissions', False)), 4)
+        self.assertEqual(self.ports.calls.count(('poll', False)), 164)
+        self.assertEqual(self.elapsed, 420 + 1336)
         self.assertEqual((forward.count('cli'),forward.count('https'),forward.count('cache')),(16,192,1))
         self.assertEqual(result['status'],'BUILD_AWAITING_INDEPENDENT')
         final=self.driver(mode='closeout').closeout()
@@ -680,7 +793,7 @@ class BuildTests(unittest.TestCase):
     def test_polling_is_finite_and_cleanup_reserved(self):
         self.ports.overrides['poll']=self.ports.build('WORKING')
         r=self.driver().run()
-        self.assertEqual(self.ports.calls.count(('poll',False)),168)
+        self.assertEqual(self.ports.calls.count(('poll',False)),164)
         self.assertEqual(r['status'],'BUILD_UNCONFIRMED');self.assertTrue(r['grantsAbsent'])
         self.assertLessEqual(r['calls'],sum(self.p['limits'].values()))
     def test_native_operation_cannot_move_attempt_to_another_root(self):
@@ -847,7 +960,10 @@ class BuildTests(unittest.TestCase):
             return self.ports.build('SUCCESS' if observations[-1]-420>=1320 else 'WORKING')
         self.ports.overrides['poll']=poll
         self.assertEqual(self.driver().run()['status'],'BUILD_AWAITING_INDEPENDENT')
-        self.assertEqual(observations[:-1],list(range(420,1741,8)))
+        self.assertGreaterEqual(observations[-2] - 420, 1320)
+        self.assertLess(observations[-3] - 420, 1320)
+        for ordinal, elapsed in enumerate(observations[:-1]):
+            self.assertAlmostEqual(elapsed, 420 + ordinal * 1336 / 163)
         self.assertEqual(self.driver().closeout()['status'],'BUILT')
         self.assertNotIn(('cancel',True),self.ports.calls)
 
@@ -862,7 +978,7 @@ class BuildTests(unittest.TestCase):
                 'build':self.ports.build('QUEUED')}}
         self.ports.overrides={'poll':slow,'submit':late_submit}
         result=self.driver().run()
-        self.assertLess(self.ports.calls.count(('poll',False)),168)
+        self.assertLess(self.ports.calls.count(('poll',False)),164)
         self.assertEqual(self.ports.calls.count(('cancel',True)),1)
         self.assertEqual(result['status'],'BUILD_UNCONFIRMED')
         self.assertTrue(result['grantsAbsent'])

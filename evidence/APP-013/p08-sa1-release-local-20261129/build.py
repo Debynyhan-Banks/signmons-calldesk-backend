@@ -244,6 +244,21 @@ class Build(Operation):
         restored = self.change_project(current, True)
         self.reserve(absent, dict(proof, restoredSha256=restored))
 
+    def require_submission_time(self):
+        # Reserve the nominal call caps from the first edit through submission.
+        # Charge elapsed time against both clocks, including the propagation wait.
+        remaining = (
+            'bucket_add', 'bucket_policy', 'repository_add', 'repository_policy',
+            'quota_account', 'quota_role', 'project_policy', 'project_add', 'project_policy',
+            'quota_account', 'quota_role', 'quota_account', 'quota_role', 'project_policy',
+            'build_token', 'principal_permissions', 'principal_permissions',
+            'upload', 'source', 'principal_source', 'submit',
+        )
+        seconds = t.BUILD_SETTLE + sum(t.call_seconds(name, self.p['inventory'][name]) for name in remaining)
+        end = self.gate()
+        now = max(self.clock(), self.origin + (self.monotonic() - self.mono_start))
+        need(now + seconds < end, 'BUILD_SUBMISSION_TIME')
+
     def preflight(self):
         need(self.call('owner')==[{'account':c.OWNER,'status':'ACTIVE'}],'BUILD_OWNER')
         need(self.call('owner_refresh')=={'completed':True},'OWNER_REFRESH')
@@ -280,10 +295,12 @@ class Build(Operation):
             need(policy_membership(policy,role)=='ABSENT','BUILD_GRANT_PREEXISTS')
             if kind == 'project':
                 self.project_admission(policy)
+        self.require_owner_permissions(t.PERMISSIONS)
         for kind,role in GRANTS:
             if kind == 'bucket':
                 before = self.call('bucket_policy')
                 need(t.bucket_stamp(before) == self.j['bucketBeforeSha256'], 'BUCKET_DRIFT')
+                self.require_submission_time()
             if kind == 'project':
                 need(self.quota_identity() == self.j['quotaRoleSha256'], 'PROJECT_ROLE_DRIFT')
                 before = self.call('project_policy')
@@ -314,7 +331,7 @@ class Build(Operation):
                     self.j['repositoryGrantSha256'] = None
                 self.j['uncertain'].append(kind)
                 raise
-        self.wait(420)
+        self.wait(t.BUILD_SETTLE)
         need(self.quota_identity() == self.j['quotaRoleSha256'] and
              project_stamp(self.call('project_policy')) == self.j['projectGrantSha256'], 'PROJECT_SETTLE_DRIFT')
     def upload_and_qualify(self):
@@ -380,9 +397,10 @@ class Build(Operation):
         need(c.matches(r'projects/(signmons|[0-9]+)/locations/global/operations/[A-Za-z0-9_-]+',response.get('name')),'BUILD_OPERATION_NAME')
         self.j['buildId']=raw['id'];self.save()
         started = self.monotonic()
-        for ordinal in range(168):
+        for ordinal in range(t.BUILD_POLLS):
             if ordinal:
-                self.wait(max(0, started + ordinal * 8 - self.monotonic()))
+                target = started + ordinal * t.BUILD_POLL_SPAN / (t.BUILD_POLLS - 1)
+                self.wait(max(0, target - self.monotonic()))
             raw=self.call('poll',{'buildId':self.j['buildId']});state=self.owned(raw)
             if state not in ('PENDING','QUEUED','WORKING'):
                 self.j['terminal']=state;self.save()

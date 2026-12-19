@@ -197,14 +197,6 @@ class Qualification(Operation):
         self.observations={k:self.p['resources'][k] for k in ('projectNumberSha256','billingAccountSha256')}
         self.observations.update(credentialCoverageScope='THIS_QUALIFICATION_ONLY',
                                  credentialCoveredUntil=self.p['window']['purgeEnd'])
-    def permissions(self,sets):
-        for kind,permissions in sets.items():
-            raw=self.call('owner_permissions',{'kind':kind})
-            keys=({'permissions'},{'permissions','kind'}) if kind=='bucket' else ({'permissions'},)
-            c.need(type(raw) is dict and set(raw) in keys and
-                   ('kind' not in raw or raw['kind']=='storage#testIamPermissionsResponse') and
-                   type(raw['permissions']) is list and
-                   sorted(raw['permissions'])==sorted(permissions),'QUALIFY_EFFECTIVE_PERMISSION')
     def run(self):
         try:
             self.start({'status':'QUALIFYING'});self.common();self.collect()
@@ -265,7 +257,7 @@ class BuildQualification(Qualification):
             c.need(type(row) is dict and set(row)=={'tag','version'} and c.matches(re.escape(prefix)+r'/tags/[A-Za-z0-9_.-]+',row['tag']) and
                    c.matches(re.escape(prefix)+'/versions/sha256:'+c.DIGEST,row['version']) and row['tag'] not in seen and
                    row['tag']!=prefix+'/tags/sa1-'+t.target(self.p).replace('-',''),'QUALIFY_TAG_EXISTS');seen.add(row['tag'])
-        c.need(self.call('object_absence')=={'absent':True},'QUALIFY_SOURCE_EXISTS');self.permissions(t.PERMISSIONS)
+        c.need(self.call('object_absence')=={'absent':True},'QUALIFY_SOURCE_EXISTS');self.require_owner_permissions(t.PERMISSIONS)
         resolved={}
         for key in REGISTRIES:
             step='manifest'
@@ -294,7 +286,7 @@ class DeploymentQualification(Qualification):
         from lifecycle import Composition,permissions
         c.need(self.p['stage']=='DEPLOY_QUALIFY','QUALIFY_STAGE')
         self.composition=Composition(self)
-        self.permissions(permissions(self.composition.restore))
+        self.require_owner_permissions(permissions(self.composition.restore))
         role=self.composition.retired_preflight(qualifying=True)
         self.observations.update(releaseSha256=c.digest(self.p['resources']['release']),returnUrl=self.p['resources']['returnUrl'],
              roleAclSha256=role,runtimeEnvironmentSha256=self.composition.environment_digest(),

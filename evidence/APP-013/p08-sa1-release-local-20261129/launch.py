@@ -84,7 +84,7 @@ class Operation:
         self.pause(seconds);self.gate(cleanup)
     def call(self,name,variables=None,cleanup=False):
         c.need(name in self.p['inventory'],'BUILD_VECTOR');end=self.gate(cleanup)
-        from transport import BUILD_RESERVE
+        from transport import BUILD_POLLS, BUILD_RESERVE
         kind=self.p['inventory'][name]['kind'];reserved={'BUILD':BUILD_RESERVE,'DEPLOY':{'cli':60,'https':4,'sql':8,'cache':1}}.get(self.p['stage'],{})
         c.need(self.counts[kind]<self.p['limits'][kind]-(0 if cleanup else reserved.get(kind,0)),'BUILD_CALL_LIMIT')
         if kind=='cache':
@@ -92,7 +92,7 @@ class Operation:
         if name=='owner_refresh':c.need(not cleanup and self.mode=='run','REFRESH_FORWARD_ONLY')
         one=name in ('owner_refresh','upload','submit','build_token','cancel','deploy') or name.endswith(('_add','_remove','_enable','_disable'))
         if one:c.need(self.named.get(name,0)==0,'MUTATION_CONSUMED')
-        if name=='poll':c.need(self.named.get(name,0)<(180 if cleanup else 168),'POLL_LIMIT')
+        if name=='poll':c.need(self.named.get(name,0)<BUILD_POLLS + (12 if cleanup else 0),'POLL_LIMIT')
         if name=='reconcile':c.need(self.named.get(name,0)<3,'RECONCILE_LIMIT')
         self.calls+=1;variables=variables or {}
         self.reserve(self.root/f'call-{self.calls:04d}.json',{'operationId':self.p['operationId'],'planSha256':c.digest(self.p),
@@ -103,6 +103,16 @@ class Operation:
         try:value=self.ports.call(name,variables,end,cleanup)
         finally:self.dispatch_reservation=None
         self.gate(cleanup);return value
+    def require_owner_permissions(self, sets):
+        for kind,permissions in sets.items():
+            raw=self.call('owner_permissions',{'kind':kind})
+            keys=({'permissions'},{'permissions','kind'}) if kind=='bucket' else ({'permissions'},)
+            c.need(type(raw) is dict and set(raw) in keys and
+                   ('kind' not in raw or raw['kind']=='storage#testIamPermissionsResponse') and
+                   type(raw['permissions']) is list and
+                   all(type(p) is str for p in raw['permissions']) and
+                   sorted(raw['permissions'])==sorted(permissions),'QUALIFY_EFFECTIVE_PERMISSION')
+
     def start(self,initial):
         self.lock_entry();self.signals();self.gate()
         c.need(self.clock()<self.times['cutoff'],'BUILD_START_CUTOFF')

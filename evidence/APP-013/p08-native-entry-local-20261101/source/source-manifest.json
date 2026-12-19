@@ -16,7 +16,7 @@
     "p08-connected-packet-20261110/bootstrap_open.py": "f0c1959493a8889c169ba9ea968ec1aec0b4f33644946edabbbfeb5607771ebb",
     "p08-coordinator-auth-local-20261031/source/authority.mjs": "4a962ad4da98453180fc6151acb3f4c9a83304283196cff2a263aa4369cefe4b",
     "p08-https-output-category-local-20261029/source/qualification_launch.py": "80418916046e92f793e6109c7b7ece0da254c4b13663d02ef7c463d8c23380e5",
-    "p08-https-output-category-local-20261029/source/source-manifest.json": "3574fef5e9578e40170ea698f65915cf9da272cb9aea59ba3b98fa33e44e01f2",
+    "p08-https-output-category-local-20261029/source/source-manifest.json": "69c1f17461698182ad1334bd72dbf66f54e33100a26c66bc28723f56077a428a",
     "p08-key-correction-20261110/binding.py": "bd66eb3999419aa1eab2228055ad36745456e9abc74841882f038a83c7bea853",
     "p08-key-correction-20261110/candidate.json": "d384d310122470abe16b4dd034b91e8faa47e5f5db89b2d512534784f474e112",
     "p08-live-binder-local-20261029/source/coordinator.py": "829b0ea7d693862c78a4febd774229ba7c101fba059462476101059bdd86b8ab",
@@ -32,7 +32,7 @@
     "p08-role-contract-local-20261029/source/qualification_launch.py": "76722d3265cda655b6b2433bc83d3bbcee06c12c6d0f66c07cad9fe2ae2e7e18",
     "p08-sa1-release-local-20261129/contract.py": "fb92a755bc1ac80e43fe2718a9c436a06004ee9c66871745054d04b533597075",
     "p08-sa1-release-local-20261129/release-binding.json": "e3fa0375ffb129e329526044ef05271c01dae4482a53671c348b696ec92ed155",
-    "p08-sa1-release-local-20261129/source-manifest.json": "a006c7853be03883cd3f8a53320a257637e1ab4c54e0e4e4d68c2046f223a6c8"
+    "p08-sa1-release-local-20261129/source-manifest.json": "625ec138eb465df05b4e75b860208b2dc8ea0ef74742c9fa15173f8a16a7496d"
   },
   "status": "LOCAL_IMPLEMENTATION_NO_OPERATION_APPROVED"
 }

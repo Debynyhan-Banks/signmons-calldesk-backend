@@ -160,7 +160,7 @@ def vectors(p):
                              '--project=signmons','--format=json']}
             v['quota_account']={'kind':'cli','args':['iam','service-accounts','describe',IDENTITY,
                                 '--project=signmons','--format=json(name,projectId,email,uniqueId,disabled)']}
-            names += ['bucket_policy','bucket_add','bucket_remove']
+            names += ['owner_permissions','bucket_policy','bucket_add','bucket_remove']
             names += ['quota_service','quota_explanation','project_policy','project_add','project_remove']
             names += ['repository_add','repository_remove','upload','source','build_token','principal_permissions','principal_source','submit','poll','reconcile','cancel','registry']
     else:
@@ -174,6 +174,10 @@ def vectors(p):
 # Cleanup: at most 14 provider calls (12 polls, one early reconciliation and
 # cancel, or fewer polls after late reconciliation), bucket 4, repo 5, project 4.
 BUILD_RESERVE = {'cli':12, 'https':28, 'cache':1}
+# Allocate one request per owner resource without borrowing from either cleanup.
+BUILD_POLLS = 164
+BUILD_POLL_SPAN = 1336
+BUILD_SETTLE = 420
 
 
 def validate_plan(p):
@@ -181,9 +185,9 @@ def validate_plan(p):
     need(p['inventory']==vectors(p),'BUILD_INVENTORY')
     # Conservative whole-stage branches, including both closeouts; narrower packets must still cover them.
     minimum={'BUILD_QUALIFY':{'cli':12,'https':24,'sql':0,'cache':1},
-             # Forward: 16 CLI, 24 HTTPS plus 168 polls. Reserve both cleanup passes.
+             # Forward includes the four owner tests, all polls and final provenance reads.
              'BUILD':{k: n + BUILD_RESERVE.get(k, 0) for k, n in
-                      {'cli':16, 'https':192, 'sql':0, 'cache':1}.items()},
+                      {'cli':16, 'https':24 + len(PERMISSIONS) + BUILD_POLLS, 'sql':0, 'cache':1}.items()},
              'DEPLOY_QUALIFY':{'cli':21,'https':13,'sql':2,'cache':1},
              'DEPLOY':{'cli':118,'https':2,'sql':9,'cache':2}}[p['stage']]
     need(all(p['limits'][k]>=n for k,n in minimum.items()),'STAGE_BRANCH_BUDGET')
@@ -321,7 +325,7 @@ class NativeTransport:
         need(self.active==(name,variables),'NATIVE_UNRESERVED_DISPATCH')
         need(name in self.p['inventory'],'BUILD_VECTOR')
         need(self.mode!='closeout' or cleanup,'CLOSEOUT_FORWARD_REFUSED')
-        if cleanup:need(name not in ('owner_refresh','upload','submit','build_token','deploy') and not name.endswith(('_add','_enable')),'CLEANUP_MUTATION_SCOPE')
+        if cleanup:need(name not in ('owner_permissions','owner_refresh','upload','submit','build_token','deploy') and not name.endswith(('_add','_enable')),'CLEANUP_MUTATION_SCOPE')
         end=min(deadline,self.times['cleanupEnd' if cleanup else 'workEnd']);now=self.clock_gate(end)
         d=self.p['inventory'][name];kind=d['kind'];need(self.counts[kind]<self.p['limits'][kind],'NATIVE_LIMIT')
         self.counts[kind]+=1
