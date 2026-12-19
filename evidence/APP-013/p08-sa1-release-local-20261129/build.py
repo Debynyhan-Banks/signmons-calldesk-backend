@@ -72,6 +72,78 @@ import transport as t
 import artifact
 from launch import Operation
 SOURCE = c.APPLICATION_SOURCE
+LOG_WRITER = dict(GRANTS)['project']
+
+
+def project_stamp(policy, *, content_only=False):
+    """Compare set-valued fields independent of order. Never journal policy contents."""
+    policy_membership(policy, LOG_WRITER)
+    policy_membership(policy, t.QUOTA_ROLE)
+    need(policy.get('etag', '').strip() and policy.get('version', 1) in (1, 3), 'PROJECT_ETAG_VERSION')
+    rows = []
+    keys = set()
+    for row in policy.get('bindings', []):
+        condition = row.get('condition')
+        key = (row['role'], c.canonical(condition))
+        need(row['role'] and '_withcond_' not in row['role'] and key not in keys and
+             row['members'] and all(row['members']) and len(row['members']) == len(set(row['members'])) and
+             (condition is None or policy.get('version') == 3 and condition['title'] and condition['expression']),
+             'PROJECT_BINDING')
+        keys.add(key)
+        rows.append(dict(row, members=sorted(row['members'])))
+    audits = copy.deepcopy(policy.get('auditConfigs', []))
+    for audit in audits:
+        logs = audit.get('auditLogConfigs', [])
+        for log in logs:
+            log.get('exemptedMembers', []).sort()
+        logs.sort(key=c.canonical)
+    body = {'bindings':sorted(rows, key=c.canonical), 'auditConfigs':sorted(audits, key=c.canonical)}
+    if not content_only:
+        body['etag'] = policy['etag']
+    return digest(body)
+
+
+def project_edit(before, plan, removing):
+    project_stamp(before)
+    result = copy.deepcopy(before)
+    result['version'] = 3
+    rows = result.setdefault('bindings', [])
+    window = plan['window']
+    title = 'SA1-quota-' + plan['operationId']
+    quota = {'role': t.QUOTA_ROLE, 'members':[MEMBER], 'condition':{
+        'title':title, 'expression':"request.time >= timestamp('{}') && request.time < timestamp('{}')".format(
+            window['start'], window['purgeEnd'])}}
+    conflicts = [r for r in rows if r['role'] == t.QUOTA_ROLE or r.get('condition', {}).get('title') == title]
+    writer = next((r for r in rows if r['role'] == LOG_WRITER and 'condition' not in r), None)
+    state = policy_membership(before, LOG_WRITER)
+    if removing:
+        need(conflicts == [quota] and writer and state == 'EXACT', 'PROJECT_INVERSE')
+        rows.remove(quota)
+        writer['members'].remove(MEMBER)
+        if not writer['members']:
+            rows.remove(writer)
+    else:
+        need(not conflicts and state == 'ABSENT', 'PROJECT_PREEXISTS')
+        if writer is None:
+            writer = {'role': LOG_WRITER, 'members':[]}
+            rows.append(writer)
+        writer['members'].append(MEMBER)
+        rows.append(quota)
+    return result
+
+
+def quota_role_stamp(role):
+    need(type(role) is dict and set(role) <= {'name','title','description','stage','deleted','includedPermissions','etag'}
+         and role.get('name') == t.QUOTA_ROLE and role.get('title') == 'Signmons Build Quota Use'
+         and role.get('includedPermissions') == [t.QUOTA_PERMISSION] and role.get('stage') == 'GA'
+         and role.get('deleted', False) is False and type(role.get('description','')) is str
+         and type(role.get('etag')) is str and role['etag'].strip(), 'QUOTA_ROLE')
+    return digest(role)
+
+
+PROJECT_PROOFS = ('projectBeforeSha256','projectContentSha256','quotaRoleSha256','projectGrantSha256')
+
+
 class Build(Operation):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
@@ -84,8 +156,60 @@ class Build(Operation):
              'BUILD_REPOSITORY_POLICY_READBACK')
         return stamp
 
+    def quota_identity(self, cleanup=False):
+        account = self.call('quota_account', cleanup=cleanup)
+        prefix = 'projects/signmons/serviceAccounts/'
+        need(type(account) is dict and set(account) <= {'name','projectId','email','uniqueId','disabled'}
+             and account.get('email') == IDENTITY and account.get('disabled',False) is False
+             and account.get('projectId') == 'signmons' and matches(r'[1-9][0-9]{5,29}',account.get('uniqueId'))
+             and account.get('name') in (prefix+IDENTITY, prefix+account['uniqueId'])
+             and digest(account['uniqueId']) == t.ACCOUNT_PIN, 'QUOTA_ACCOUNT')
+        return quota_role_stamp(self.call('quota_role', cleanup=cleanup))
+
+    def project_admission(self, policy):
+        project_edit(policy, self.p, False)
+        project = self.call('project')
+        need(type(project) is dict and project.get('projectId') == 'signmons' and project.get('lifecycleState') == 'ACTIVE'
+             and matches(r'[1-9][0-9]{5,24}',project.get('projectNumber'))
+             and digest(project['projectNumber']) == self.p['resources']['projectNumberSha256'] == t.PROJECT_PIN,
+             'QUOTA_PROJECT')
+        self.j.update(projectBeforeSha256=project_stamp(policy),
+                      projectContentSha256=project_stamp(policy, content_only=True),
+                      quotaRoleSha256=self.quota_identity())
+        need(self.call('quota_service') == {'enabled':True}, 'QUOTA_SERVICE')
+        need(self.call('quota_explanation') == {'state':'MISSING_ALLOW_NO_DENY'}, 'QUOTA_ACCESS_UNKNOWN')
+
+    def change_project(self, before, removing):
+        expected = project_edit(before, self.p, removing)
+        if removing:
+            need(project_stamp(expected, content_only=True) == self.j['projectContentSha256'], 'PROJECT_INVERSE')
+        answer = self.call('project_remove' if removing else 'project_add', cleanup=removing)
+        stamp = project_stamp(answer)
+        need(answer['etag'] != before['etag'] and stamp == project_stamp(dict(expected, etag=answer['etag'])),
+             'PROJECT_ACK')
+        need(project_stamp(self.call('project_policy', cleanup=removing)) == stamp and
+             self.quota_identity(removing) == self.j['quotaRoleSha256'], 'PROJECT_READBACK')
+        return stamp
+
+    def close_project(self, proof, absent, checked):
+        current = self.call('project_policy', cleanup=True)
+        stamp = project_stamp(current)
+        need(self.quota_identity(True) == self.j['quotaRoleSha256'], 'PROJECT_ROLE_DRIFT')
+        if absent.exists():
+            need(self.read(absent) == dict(proof, restoredSha256=stamp) and
+                 project_stamp(current, content_only=True) == self.j['projectContentSha256'], 'PROJECT_LATER_DRIFT')
+            project_edit(current, self.p, False)  # Prove both absent without sending a write.
+            return
+        need('project' not in self.j['uncertain'] and self.j['projectGrantSha256'] == stamp
+             and self.read(self.root/'journal.json')['projectGrantSha256'] == stamp, 'PROJECT_OWNERSHIP')
+        self.reserve(checked, proof)
+        self.reserve(self.root/'project-remove-attempt.json', proof)
+        restored = self.change_project(current, True)
+        self.reserve(absent, dict(proof, restoredSha256=restored))
+
     def preflight(self):
         need(self.call('owner')==[{'account':c.OWNER,'status':'ACTIVE'}],'BUILD_OWNER')
+        need(self.call('owner_refresh')=={'completed':True},'OWNER_REFRESH')
         need(self.call('owner_token')=={'ready':True},'OWNER_TOKEN')
         coverage=self.call('cache')
         need(type(coverage) is dict and set(coverage)=={'horizonVerified'} and coverage['horizonVerified'] is True,'OWNER_CREDENTIAL_HORIZON')
@@ -109,10 +233,22 @@ class Build(Operation):
                  and matches(re.escape(package)+'/versions/sha256:'+DIGEST,row['version']),'BUILD_TAG_OUTPUT')
             need(row['tag'] not in seen and row['tag']!=package+'/tags/sa1-'+self.p['operationId'].replace('-',''),'BUILD_TAG_EXISTS');seen.add(row['tag'])
         need(self.call('object_absence')=={'absent':True},'BUILD_OBJECT_EXISTS')
-        for kind,role in GRANTS:need(policy_membership(self.call(kind+'_policy'),role)=='ABSENT','BUILD_GRANT_PREEXISTS')
         for kind,role in GRANTS:
+            policy = self.call(kind+'_policy')
+            need(policy_membership(policy,role)=='ABSENT','BUILD_GRANT_PREEXISTS')
+            if kind == 'project':
+                self.project_admission(policy)
+        for kind,role in GRANTS:
+            if kind == 'project':
+                need(self.quota_identity() == self.j['quotaRoleSha256'], 'PROJECT_ROLE_DRIFT')
+                before = self.call('project_policy')
+                need(project_stamp(before) == self.j['projectBeforeSha256'], 'PROJECT_DRIFT')
             self.j['intents'].append(kind);self.save()
             try:
+                if kind == 'project':
+                    self.j['projectGrantSha256'] = self.change_project(before, False)
+                    self.save()
+                    continue
                 acknowledgement = self.call(kind+'_add')
                 if kind == 'repository':
                     policy = self.call('repository_policy')
@@ -120,6 +256,8 @@ class Build(Operation):
                     self.j['repositoryGrantSha256'] = self.verified_repository_stamp(acknowledgement, policy)
                     self.save()
             except BaseException:
+                if kind == 'project':
+                    self.j['projectGrantSha256'] = None
                 if kind == 'repository':
                     self.j['repositoryGrantSha256'] = None
                 self.j['uncertain'].append(kind)
@@ -127,14 +265,9 @@ class Build(Operation):
             if kind != 'repository':
                 need(policy_membership(self.call(kind+'_policy'),role)=='EXACT','BUILD_GRANT_UNCONFIRMED')
         self.wait(420)
+        need(self.quota_identity() == self.j['quotaRoleSha256'] and
+             project_stamp(self.call('project_policy')) == self.j['projectGrantSha256'], 'PROJECT_SETTLE_DRIFT')
     def upload_and_qualify(self):
-        self.j['uploaded']=True;self.save()
-        raw=self.call('upload');obj=artifact.object_name(self.p['operationId']);pin=self.p['resources']['upload']
-        need(type(raw) is dict and raw.get('bucket')=='signmons_cloudbuild' and raw.get('name')==obj and
-             matches(r'[1-9][0-9]{0,24}',raw.get('generation')) and raw.get('size')==str(pin['bytes']),'UPLOAD_ACK')
-        self.j['generation']=raw['generation'];self.save()
-        variables={'generation':self.j['generation']}
-        data=self.call('source',variables);need(type(data) is bytes and len(data)==pin['bytes'] and digest(data)==pin['sha256'],'UPLOAD_HASH')
         token=self.call('build_token');need(type(token) is dict and token.get('principal')==IDENTITY and
              type(token.get('expiresAt')) in (int,float) and self.clock()+60<token['expiresAt']<=self.clock()+602,'BUILD_TOKEN_HORIZON')
         for kind,permissions in [('repository',['artifactregistry.repositories.uploadArtifacts','artifactregistry.repositories.downloadArtifacts']),
@@ -142,6 +275,15 @@ class Build(Operation):
             value=self.call('principal_permissions',{'kind':kind})
             need(type(value) is dict and set(value)=={'permissions'} and type(value['permissions']) is list and
                  sorted(value['permissions'])==sorted(permissions),'BUILD_EFFECTIVE_ACCESS')
+        need(self.clock()+60 < token['expiresAt'], 'BUILD_TOKEN_HORIZON')
+        self.j['uploaded']=True;self.save()
+        raw=self.call('upload');obj=artifact.object_name(self.p['operationId']);pin=self.p['resources']['upload']
+        need(type(raw) is dict and raw.get('bucket')=='signmons_cloudbuild' and raw.get('name')==obj and
+             matches(r'[1-9][0-9]{0,24}',raw.get('generation')) and raw.get('size')==str(pin['bytes']),'UPLOAD_ACK')
+        self.j['generation']=raw['generation'];self.save()
+        variables={'generation':self.j['generation']}
+        data=self.call('source',variables);need(type(data) is bytes and len(data)==pin['bytes'] and digest(data)==pin['sha256'],'UPLOAD_HASH')
+        need(self.clock()+60 < token['expiresAt'], 'BUILD_TOKEN_HORIZON')
         data=self.call('principal_source',variables)
         need(type(data) is bytes and len(data)==pin['bytes'] and digest(data)==pin['sha256'],'BUILD_PRINCIPAL_SOURCE')
         self.j['principalVerified']=True;self.save()
@@ -179,23 +321,27 @@ class Build(Operation):
         need(self.clock()<self.times['cutoff'],'BUILD_START_CUTOFF')
         request=artifact.build_request(self.p['operationId'],self.p['resources']['resolvedInputs'],self.j['generation'])
         self.j['requestSha256']=digest(request);self.j['submitted']=True;self.save()
+        self.phase_end=self.times['cutoff']
         response=self.call('submit',{'generation':self.j['generation']})
+        self.phase_end=None
         need(type(response) is dict and type(response.get('metadata')) is dict and
              response['metadata'].get('@type')=='type.googleapis.com/google.devtools.cloudbuild.v1.BuildOperationMetadata','BUILD_OPERATION_OUTPUT')
         raw=response['metadata'].get('build');self.owned(raw)
         need(c.matches(r'projects/(signmons|[0-9]+)/locations/global/operations/[A-Za-z0-9_-]+',response.get('name')),'BUILD_OPERATION_NAME')
         self.j['buildId']=raw['id'];self.save()
+        started = self.monotonic()
         for ordinal in range(168):
+            if ordinal:
+                self.wait(max(0, started + ordinal * 8 - self.monotonic()))
             raw=self.call('poll',{'buildId':self.j['buildId']});state=self.owned(raw)
             if state not in ('PENDING','QUEUED','WORKING'):
                 self.j['terminal']=state;self.save()
                 if state=='SUCCESS':self.success(raw);return
                 raise c.Stop('BUILD_TERMINAL_FAILURE')
-            self.wait(5)
         raise c.Stop('BUILD_OBSERVATION_UNKNOWN')
     def run(self):
         try:
-            self.start({'intents':[],'uncertain':[],'uploaded':False,'generation':None,'submitted':False,'buildId':None,
+            self.start({**dict.fromkeys(PROJECT_PROOFS),'intents':[],'uncertain':[],'uploaded':False,'generation':None,'submitted':False,'buildId':None,
                         'terminal':None,'image':None,'sourceVerified':False,'registryDigestVerified':False,
                         'principalVerified':False,'requestSha256':None,'failure':None,'repositoryGrantSha256':None})
             try:
@@ -235,7 +381,9 @@ class Build(Operation):
             proof={'operationId':self.p['operationId'],'planSha256':digest(self.p),'kind':kind}
             absent=self.root/(kind+'-absent.json');checked=self.root/(kind+'-cleanup-check.json')
             try:
-                if absent.exists():
+                if kind == 'project':
+                    self.close_project(proof, absent, checked)
+                elif absent.exists():
                     need(self.read(absent)==proof and policy_membership(self.call(kind+'_policy',cleanup=True),role)=='ABSENT','BUILD_LATER_MEMBERSHIP')
                 else:
                     prior=checked.exists()
@@ -279,7 +427,9 @@ class Build(Operation):
             self.mode='closeout';self.resume()
             fields={'operationId','planSha256','intents','uncertain','uploaded','generation','submitted','buildId','terminal','image',
                     'sourceVerified','registryDigestVerified','principalVerified','requestSha256','failure'}
-            need(set(self.j) in (fields, fields | {'repositoryGrantSha256'}),'BUILD_JOURNAL_SCOPE')
+            need(set(self.j) == fields | {'repositoryGrantSha256'} | set(PROJECT_PROOFS),'BUILD_JOURNAL_SCOPE')
+            for key in PROJECT_PROOFS:
+                need(self.j[key] is None or matches(DIGEST, self.j[key]),'BUILD_JOURNAL_SCOPE')
             for field in ('intents','uncertain'):
                 value=self.j[field];need(type(value) is list and len(value)==len(set(value)) and all(x in dict(GRANTS) for x in value),'BUILD_JOURNAL_SCOPE')
             for field in ('uploaded','submitted','sourceVerified','registryDigestVerified','principalVerified'):need(type(self.j[field]) is bool,'BUILD_JOURNAL_SCOPE')

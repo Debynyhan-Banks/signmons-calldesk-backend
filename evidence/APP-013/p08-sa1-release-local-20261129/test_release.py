@@ -88,6 +88,15 @@ class Ports:
     def __init__(self,p,archive):
         self.p=p;self.archive=archive;self.members={k:False for k,_ in t.GRANTS}
         self.calls=[];self.overrides={};self.fail=None;self.closed=False;self.repository_revision=0
+        self.policy={'version':1,'etag':'aW5pdA==','bindings':[],
+                     'auditConfigs':[{'service':'allServices','auditLogConfigs':[{'logType':'ADMIN_READ'}]}]}
+        self.role={'name':t.QUOTA_ROLE,'title':'Signmons Build Quota Use','stage':'GA','etag':'cm9sZQ==',
+                   'includedPermissions':[t.QUOTA_PERMISSION]}
+    def project_write(self, removing):
+        self.policy=b.project_edit(self.policy,self.p,removing)
+        self.policy['etag']='cmVtb3ZlZA==' if removing else 'YWRkZWQ='
+        self.members['project']=not removing
+        return copy.deepcopy(self.policy)
     def repository_policy(self):
         return {'version':3,'etag':base64.b64encode(('fixture-repository-'+str(self.repository_revision)).encode()).decode(),
                 'bindings':[{'role':'roles/artifactregistry.writer','members':[t.MEMBER]}] if self.members['repository'] else []}
@@ -104,6 +113,15 @@ class Ports:
         if self.fail==(name,cleanup):raise RuntimeError('PRIVATE_SENTINEL')
         if name in self.overrides:
             value=self.overrides[name];return value() if callable(value) else copy.deepcopy(value)
+        if name=='owner_refresh':return {'completed':True}
+        if name=='project':return {'projectId':'signmons','projectNumber':'123456789012','lifecycleState':'ACTIVE'}
+        if name=='quota_role':return copy.deepcopy(self.role)
+        if name=='quota_account':return {'name':'projects/signmons/serviceAccounts/'+t.IDENTITY,
+                                         'projectId':'signmons','email':t.IDENTITY,'uniqueId':'123456789123'}
+        if name=='quota_service':return {'enabled':True}
+        if name=='quota_explanation':return {'state':'MISSING_ALLOW_NO_DENY'}
+        if name=='project_policy':return copy.deepcopy(self.policy)
+        if name in ('project_add','project_remove'):return self.project_write(name=='project_remove')
         if name=='repository_policy':return self.repository_policy()
         if name=='repository_add':return self.set_repository_member(True)
         if name=='repository_remove':return self.set_repository_member(False)
@@ -187,6 +205,8 @@ class BuildTests(unittest.TestCase):
     def setUpClass(cls):
         cls.original=artifact.reconstruct();cls.archive=upload_fixture()[0]
     def setUp(self):
+        for key,value in [('PROJECT_PIN','123456789012'),('ACCOUNT_PIN','123456789123')]:
+            mocked=patch.object(t,key,c.digest(value));mocked.start();self.addCleanup(mocked.stop)
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name).resolve();self.root.chmod(0o700)
         self.p=plan();self.ports=Ports(self.p,self.archive);self.now=NOW;self.elapsed=0
@@ -481,6 +501,236 @@ class BuildTests(unittest.TestCase):
     def test_native_rejects_extra_inventory_without_process(self):
         p=copy.deepcopy(self.p);p['inventory']['arbitrary']=['auth','print-access-token']
         with self.assertRaises(c.Stop):t.validate_plan(p)
+    def test_joint_change_preserves_unrelated_rows_and_audits(self):
+        self.ports.policy['version']=3
+        self.ports.policy['bindings']=[
+            {'role':b.LOG_WRITER,'members':['user:prior@example.invalid']},
+            {'role':'roles/viewer','members':['user:reader@example.invalid'],
+             'condition':{'title':'other','expression':'true'}}]
+        before=copy.deepcopy(self.ports.policy)
+        def add():
+            answer=self.ports.project_write(False)
+            self.assertEqual(answer['bindings'][0]['members'],['user:prior@example.invalid',t.MEMBER])
+            self.assertEqual(answer['bindings'][-1],{'role':t.QUOTA_ROLE,'members':[t.MEMBER],
+                'condition':{'title':'SA1-quota-'+OP,'expression':
+                    "request.time >= timestamp('"+iso(NOW)+"') && request.time < timestamp('"+iso(NOW+3480)+"')"}})
+            answer['bindings'][0]['members'].reverse()
+            answer['bindings'].reverse()
+            return answer
+        self.ports.overrides['project_add']=add
+        self.assertEqual(self.driver().run()['status'],'BUILD_AWAITING_INDEPENDENT')
+        self.assertEqual(self.driver().closeout()['status'],'BUILT')
+        self.assertEqual(self.ports.policy,dict(before,etag=self.ports.policy['etag']))
+        self.assertEqual(self.ports.calls.count(('project_remove',True)),1)
+        private=''.join(x.read_text() for x in self.root.glob('*.json'))
+        for part in ('prior@example.invalid','allServices','request.time','cmVtb3ZlZA==','123456789123'):
+            self.assertNotIn(part,private)
+
+    def test_invalid_role_identity_service_and_policy_stop_before_grants(self):
+        cases=[('quota_role',dict(self.ports.role,**bad)) for bad in (
+            {'includedPermissions':[t.QUOTA_PERMISSION,'extra']},{'stage':'BETA'},{'deleted':True},{'etag':''})]
+        cases.extend([('quota_account',{'email':t.IDENTITY}),('quota_service',{'enabled':False}),
+                      ('quota_explanation',{'state':'UNKNOWN'}),('project_policy',{'etag':None}),
+                      ('project_policy',dict(self.ports.policy,bindings=[{'role':t.QUOTA_ROLE,'members':['other']}]))])
+        for name,value in cases:
+            with self.subTest(name=name,value=value), tempfile.TemporaryDirectory() as folder:
+                self.root=Path(folder).resolve()
+                ports=Ports(self.p,self.archive);ports.overrides[name]=value
+                result=self.driver(ports).run()
+                self.assertEqual(result['status'],'BUILD_UNCONFIRMED')
+                self.assertFalse(any(n.endswith('_add') for n,_ in ports.calls))
+
+    def test_two_matching_reads_required_before_project_edit(self):
+        reads=iter([self.ports.policy,dict(self.ports.policy,etag='YQ==')])
+        self.ports.overrides['project_policy']=lambda:next(reads)
+        result=self.driver().run()
+        self.assertEqual(result['status'],'BUILD_UNCONFIRMED')
+        self.assertNotIn(('project_add',False),self.ports.calls)
+        self.assertFalse(any(self.ports.members.values()))
+
+    def test_lost_or_partial_project_write_never_replays_or_infers_ownership(self):
+        for case in ('lost_add','wrong_ack','lost_remove','same_etag','drift_after_ack','journal_failure'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                self.root=Path(folder).resolve();self.elapsed=0;self.now=NOW
+                ports=Ports(self.p,self.archive)
+                def write():
+                    previous=ports.policy['etag']
+                    answer=ports.project_write(case=='lost_remove')
+                    if case.startswith('lost'):raise TimeoutError()
+                    if case=='wrong_ack':answer['bindings'].pop()
+                    if case=='same_etag':answer['etag']=previous
+                    if case=='drift_after_ack':ports.policy['etag']='YWJj'
+                    return answer
+                ports.overrides['project_remove' if case=='lost_remove' else 'project_add']=write
+                driver=self.driver(ports)
+                if case=='journal_failure':
+                    save=driver.save
+                    def fail_save():
+                        if driver.j['projectGrantSha256']:raise OSError()
+                        save()
+                    driver.save=fail_save
+                result=driver.run()
+                self.assertEqual(result['cleanup']['project'],'UNKNOWN')
+                self.assertFalse(ports.members['bucket'] or ports.members['repository'])
+                later=self.driver(ports).closeout()
+                self.assertEqual(later['cleanup']['project'],'UNKNOWN')
+                self.assertEqual(ports.calls.count(('project_remove',True)),int(case=='lost_remove'))
+                self.assertEqual(ports.calls.count(('project_add',False)),1)
+                if case!='lost_remove':self.assertNotIn(('upload',False),ports.calls)
+
+    def test_restart_requires_full_policy_etag_and_role_match(self):
+        for case in ('unchanged','etag','audit','membership','role','missing_proof','after_cleanup'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                self.root=Path(folder).resolve();self.elapsed=0;self.now=NOW
+                ports=Ports(self.p,self.archive);driver=self.driver(ports)
+                if case!='after_cleanup':driver.cleanup=lambda:None
+                driver.run()
+                if case in ('etag','after_cleanup'):ports.policy['etag']='bGF0ZXI='
+                if case=='audit':ports.policy['auditConfigs']=[]
+                if case=='membership':ports.policy['bindings'][-1]['members'].append('user:other@example.invalid')
+                if case=='role':ports.role['etag']='bGF0ZXI='
+                if case=='missing_proof':driver.j['projectGrantSha256']=None;driver.save()
+                count=len(ports.calls)
+                result=self.driver(ports,mode='closeout').closeout()
+                self.assertEqual(result['status']=='BUILT',case=='unchanged')
+                self.assertEqual(('project_remove',True) in ports.calls[count:],case=='unchanged')
+                self.assertEqual(result['cleanup']['project']=='UNKNOWN',case!='unchanged')
+                self.assertFalse(ports.members['bucket'] or ports.members['repository'])
+
+    def test_effective_permissions_and_lifetime_gate_precede_upload(self):
+        for case in ('omitted','quota_missing','late','extra','denied'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                self.root=Path(folder).resolve();self.elapsed=0;self.now=NOW
+                ports=Ports(self.p,self.archive)
+                def permissions():
+                    if ports.calls.count(('principal_permissions',False))==1:
+                        return {'permissions':['artifactregistry.repositories.uploadArtifacts',
+                                               'artifactregistry.repositories.downloadArtifacts']}
+                    if case=='late':self.pause(540)
+                    if case=='denied':raise c.Stop('HTTP_REFUSED')
+                    if case=='omitted':return {}
+                    values=['logging.logEntries.create',t.QUOTA_PERMISSION]
+                    if case=='quota_missing':values.pop()
+                    if case=='extra':values.append('extra')
+                    return {'permissions':values}
+                ports.overrides['principal_permissions']=permissions
+                result=self.driver(ports).run()
+                self.assertTrue(result['grantsAbsent'])
+                self.assertEqual(ports.calls.count(('principal_permissions',False)),2)
+                self.assertFalse(any(n in ('upload','submit') for n,_ in ports.calls))
+
+    def test_elapsed_poll_targets_cover_queue_and_runtime_with_latency(self):
+        observations=[]
+        def poll():
+            observations.append(self.elapsed)
+            self.pause(3)
+            return self.ports.build('SUCCESS' if observations[-1]-420>=1320 else 'WORKING')
+        self.ports.overrides['poll']=poll
+        self.assertEqual(self.driver().run()['status'],'BUILD_AWAITING_INDEPENDENT')
+        self.assertEqual(observations[:-1],list(range(420,1741,8)))
+        self.assertEqual(self.driver().closeout()['status'],'BUILT')
+        self.assertNotIn(('cancel',True),self.ports.calls)
+
+    def test_slow_poll_stops_at_work_deadline_with_owned_cancel_only(self):
+        def slow():
+            self.pause(10)
+            return self.ports.build('WORKING')
+        def late_submit():
+            self.pause(779)
+            return {'name':'projects/signmons/locations/global/operations/test','metadata':{
+                '@type':'type.googleapis.com/google.devtools.cloudbuild.v1.BuildOperationMetadata',
+                'build':self.ports.build('QUEUED')}}
+        self.ports.overrides={'poll':slow,'submit':late_submit}
+        result=self.driver().run()
+        self.assertLess(self.ports.calls.count(('poll',False)),168)
+        self.assertEqual(self.ports.calls.count(('cancel',True)),1)
+        self.assertEqual(result['status'],'BUILD_UNCONFIRMED')
+        self.assertTrue(result['grantsAbsent'])
+
+    def test_native_joint_project_and_explanation_wire(self):
+        p=copy.deepcopy(self.p);p['execution']='EXTERNAL'
+        wire=[]
+        def http(method,url,body,headers,deadline,limit=1048576):
+            data=json.loads(body) if body else None
+            wire.append((method,url,data,headers))
+            if url.endswith(':getIamPolicy'):
+                self.assertEqual(data,{'options':{'requestedPolicyVersion':3}})
+                value=self.ports.policy
+            elif url.endswith(':setIamPolicy'):
+                self.assertEqual(data['updateMask'],'bindings,etag')
+                self.assertEqual(data['policy']['etag'],self.ports.policy['etag'])
+                self.assertEqual(data['policy']['version'],3)
+                self.assertEqual(data['policy']['auditConfigs'],self.ports.policy['auditConfigs'])
+                self.assertEqual(len(data['policy']['bindings']),0 if self.ports.members['project'] else 2)
+                value=self.ports.project_write(self.ports.members['project'])
+                self.assertEqual(value,dict(data['policy'],etag=value['etag']))
+            elif url.endswith(':troubleshoot'):
+                self.assertEqual(data['accessTuple']['principal'],t.IDENTITY)
+                self.assertEqual(data['accessTuple']['permission'],t.QUOTA_PERMISSION)
+                self.assertEqual(headers['X-Goog-FieldMask'],t.EXPLANATION_FIELDS)
+                value={'accessTuple':data['accessTuple'],'overallAccessState':'CANNOT_ACCESS',
+                       'allowPolicyExplanation':{'allowAccessState':'ALLOW_ACCESS_STATE_NOT_GRANTED'},
+                       'denyPolicyExplanation':{'denyAccessState':'DENY_ACCESS_STATE_NOT_DENIED',
+                                                'permissionDeniable':True}}
+                if len(wire)>2:value['denyPolicyExplanation'].pop('permissionDeniable')
+            else:
+                self.assertIn('/services/policytroubleshooter.googleapis.com?fields=name,state',url)
+                value={'name':'projects/123456789012/services/policytroubleshooter.googleapis.com','state':'ENABLED'}
+            return 200,{},c.canonical(value).encode()
+        with patch.object(t,'authorize_native',return_value=c.validate_stage(p)),patch.object(time,'time',return_value=NOW), \
+             patch.object(launch,'canonical_root',return_value=self.root),patch.object(artifact,'prepared_upload',return_value=upload_fixture()), \
+             patch.object(t,'bounded_http',side_effect=http):
+            native=t.NativeTransport(p)
+            op=launch.Operation(p,native,self.root,clock=time.time,monotonic=time.monotonic,pause=time.sleep)
+            self.addCleanup(op.close)
+            op.start({});native.owner_token='SYNTHETIC_OWNER_TOKEN_1234567890'
+            native.context['number']='123456789012'
+            self.assertEqual(op.call('quota_service'),{'enabled':True})
+            self.assertEqual(op.call('quota_explanation'),{'state':'MISSING_ALLOW_NO_DENY'})
+            with self.assertRaisesRegex(c.Stop,'QUOTA_ACCESS_UNKNOWN'):op.call('quota_explanation')
+            for removing in (False,True):
+                old=op.call('project_policy',cleanup=removing)
+                op.j['projectGrantSha256' if removing else 'projectBeforeSha256']=b.project_stamp(old)
+                ack=op.call('project_remove' if removing else 'project_add',cleanup=removing)
+                self.assertEqual(ack,op.call('project_policy',cleanup=removing))
+            self.assertFalse(self.ports.members['project'])
+            self.assertEqual(len(wire),9)
+            for method,url,_,headers in wire[3:]:
+                self.assertEqual(method,'POST')
+                self.assertTrue(url.startswith('https://cloudresourcemanager.googleapis.com/v1/projects/signmons:'))
+                self.assertEqual(headers['Authorization'],'Bearer '+native.owner_token)
+
+    def test_owner_refresh_has_no_capture_and_cannot_repeat(self):
+        from types import SimpleNamespace
+        vector=self.p['inventory']['owner_refresh']
+        self.assertEqual(vector['args'],['config','config-helper','--account='+c.OWNER,
+                                         '--min-expiry=3570s','--format=json','--quiet','--verbosity=none'])
+        self.assertEqual(t.owned_process([sys.executable,'-I','-B','-c','print("PRIVATE_SENTINEL")'],
+                                        time.monotonic()+3,{},discard_output=True),b'')
+        native=object.__new__(t.NativeTransport)
+        native.p=self.p;native.active=('owner_refresh',{});native.mode='run'
+        native.times=c.validate_stage(self.p);native.counts={'cli':0};native.context={}
+        with patch.object(native,'clock_gate',return_value=NOW),patch.object(native,'environment',return_value={}), \
+             patch.object(t,'load',return_value=SimpleNamespace(local_environment_gate=lambda:None)), \
+             patch.object(t,'owned_process',return_value=b'PRIVATE_SENTINEL') as helper:
+            self.assertEqual(native._dispatch('owner_refresh',{},NOW+45),{'completed':True})
+            self.assertTrue(helper.call_args.kwargs['discard_output'])
+            self.assertEqual(helper.call_args.args[0],[t.GCLOUD,*vector['args']])
+        driver=self.driver()
+        driver.call('owner_refresh')
+        with self.assertRaises(c.Stop):driver.call('owner_refresh')
+        with self.assertRaises(c.Stop):driver.call('owner_refresh',cleanup=True)
+        self.assertEqual(self.ports.calls,[('owner_refresh',False)])
+
+    def test_legacy_decision_cannot_authorize_coordinated_build(self):
+        p=copy.deepcopy(self.p);p['execution']='EXTERNAL'
+        prior={'owner':'Debynyhan Banks','decision':'APPROVE_EXACT_SA1_BUILD','externalActionAuthorized':True,
+               'operationId':p['operationId'],'scopeSha256':c.digest({k:v for k,v in p.items() if k!='decision'})}
+        raw=c.canonical(prior).encode()
+        with patch.object(c,'receipt_reference',return_value={'sha256':c.digest(raw)}), \
+             patch.object(c,'read_receipt',return_value=raw),self.assertRaisesRegex(c.Stop,'BUILD_OWNER_APPROVAL'):
+            t.authorize_native(p,'run')
+
     def test_native_fixed_upload_and_build_request_boundary(self):
         p=copy.deepcopy(self.p);p['execution']='EXTERNAL';wire=[]
         def http(method,url,body,headers,deadline,limit=1048576):
@@ -518,7 +768,7 @@ class BuildTests(unittest.TestCase):
 
     def test_credential_coverage_before_mutation_and_independent_read_is_reserved(self):
         normal=self.driver().run();self.assertEqual(normal['status'],'BUILD_AWAITING_INDEPENDENT')
-        self.assertEqual(self.ports.calls[:3],[('owner',False),('owner_token',False),('cache',False)])
+        self.assertEqual(self.ports.calls[:4],[('owner',False),('owner_refresh',False),('owner_token',False),('cache',False)])
         self.assertEqual(normal['counts']['cache'],1)
         before=len(self.ports.calls);independent=self.driver(mode='closeout')
         result=independent.closeout();self.assertEqual(result['status'],'BUILT')

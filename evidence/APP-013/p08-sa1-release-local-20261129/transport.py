@@ -25,6 +25,13 @@ MEMBER='serviceAccount:'+IDENTITY
 BUCKET='gs://signmons_cloudbuild'
 REPOSITORY_ROLE='roles/artifactregistry.writer'
 GRANTS=(('bucket','roles/storage.objectViewer'),('repository',REPOSITORY_ROLE),('project','roles/logging.logWriter'))
+QUOTA_ROLE='projects/signmons/roles/SignmonsBuildQuotaUse'
+QUOTA_PERMISSION='serviceusage.services.use'
+PROJECT_PIN='37d4aa0f46ca5b8f0b81b1148bda235a0f4a9a424b6b4638ec993d889563be54'
+ACCOUNT_PIN='b5b458d1f327360fc7582a069f7c7e0cd37bd60a1706269ddf30945d602a0b5c'
+EXPLANATION_FIELDS=('overallAccessState,accessTuple(principal,fullResourceName,permission,'
+                    'conditionContext(request(receiveTime))),allowPolicyExplanation(allowAccessState),'
+                    'denyPolicyExplanation(denyAccessState,permissionDeniable)')
 SOURCE=c.APPLICATION_SOURCE
 ARCHIVE=c.APPLICATION_ARCHIVE
 CONFIG='7a0fb42b31a1ab26a419ed4f109f36464e881d0c6bfaa42d014366dcb48ba5c5'
@@ -89,7 +96,7 @@ def vectors(p):
           'repository':{'kind':'cli','args':['artifacts','repositories','describe','signmons','--location=us-east5','--project=signmons','--format=json']},
           'tags':{'kind':'cli','args':['artifacts','docker','tags','list',c.IMAGE_PREFIX,'--project=signmons','--format=json(tag,version)']}})
         for kind,role in GRANTS:
-            if kind == 'repository':
+            if kind == 'repository' or (kind == 'project' and not qualify):
                 continue
             prefix={'bucket':['storage','buckets'],'project':['projects']}[kind]
             resource=BUCKET if kind=='bucket' else 'signmons'
@@ -102,6 +109,13 @@ def vectors(p):
         if qualify:
             names += ['services','owner_permissions','registry_metadata','registry_config_redirect']
         else:
+            v['owner_refresh']={'kind':'cli','args':['config','config-helper','--account='+c.OWNER,
+                                '--min-expiry=3570s','--format=json','--quiet','--verbosity=none']}
+            v['quota_role']={'kind':'cli','args':['iam','roles','describe','SignmonsBuildQuotaUse',
+                             '--project=signmons','--format=json']}
+            v['quota_account']={'kind':'cli','args':['iam','service-accounts','describe',IDENTITY,
+                                '--project=signmons','--format=json(name,projectId,email,uniqueId,disabled)']}
+            names += ['quota_service','quota_explanation','project_policy','project_add','project_remove']
             names += ['repository_add','repository_remove','upload','source','build_token','principal_permissions','principal_source','submit','poll','reconcile','cancel','registry']
     else:
         from lifecycle import descriptors
@@ -116,7 +130,7 @@ def validate_plan(p):
     need(p['inventory']==vectors(p),'BUILD_INVENTORY')
     # Conservative whole-stage branches, including both closeouts; narrower packets must still cover them.
     minimum={'BUILD_QUALIFY':{'cli':12,'https':24,'sql':0,'cache':1},
-             'BUILD':{'cli':29,'https':202,'sql':0,'cache':2},
+             'BUILD':{'cli':37,'https':216,'sql':0,'cache':2},
              'DEPLOY_QUALIFY':{'cli':21,'https':13,'sql':2,'cache':1},
              'DEPLOY':{'cli':118,'https':2,'sql':9,'cache':2}}[p['stage']]
     need(all(p['limits'][k]>=n for k,n in minimum.items()),'STAGE_BRANCH_BUDGET')
@@ -131,7 +145,7 @@ def call_seconds(name,descriptor,cleanup=False):
          args[:3] in (['iam','service-accounts','enable'],['iam','service-accounts','disable']) or
          args[:2] in (['secrets','add-iam-policy-binding'],['secrets','remove-iam-policy-binding']) or
          args[:3]==['run','services','update-traffic'])
-    if name in ('owner_token','upload','submit','source','principal_source') or iam:return 30
+    if name in ('owner_refresh','owner_token','upload','submit','source','principal_source') or iam:return 30
     if kind=='https':return 10
     if kind=='cli' and cleanup and not name.endswith(('_enable','_disable')):return 6
     return 8
@@ -141,9 +155,17 @@ def authorize_native(p,mode):
     times=validate_plan(p)
     need(p['execution']=='EXTERNAL' and mode in ('run','closeout'),'BUILD_NATIVE_AUTHORITY')
     ref=c.receipt_reference(p['decision']);raw=c.read_receipt(ref);a=c.strict_json(raw)
-    need(c.digest(raw)==ref['sha256'] and a=={'owner':'Debynyhan Banks','decision':'APPROVE_EXACT_SA1_'+p['stage'],
+    # A previous generic Build decision cannot authorize the coordinated edit.
+    review = {}
+    if p['stage']=='BUILD':
+        need(p['resources']['projectNumberSha256']==PROJECT_PIN,'BUILD_PROJECT_PIN')
+        review={'coordinatedReview':{'visibility':'COMPLETE_ALLOW_DENY_NO_CONFLICT',
+                'cleanup':'VERIFIED_THROUGH_PURGE','role':QUOTA_ROLE,'principal':MEMBER,
+                'quotaStart':p['window']['start'],'quotaEnd':p['window']['purgeEnd'],
+                'accountIdSha256':ACCOUNT_PIN,'ownerRefreshOnce':True}}
+    need(c.digest(raw)==ref['sha256'] and c.canonical(a)==c.canonical({**review,'owner':'Debynyhan Banks','decision':'APPROVE_EXACT_SA1_'+p['stage'],
          'externalActionAuthorized':True,'operationId':p['operationId'],
-         'scopeSha256':c.digest({k:v for k,v in p.items() if k!='decision'})},'BUILD_OWNER_APPROVAL')
+         'scopeSha256':c.digest({k:v for k,v in p.items() if k!='decision'})}),'BUILD_OWNER_APPROVAL')
     manifest=c.verify_local()
     need(c.digest(c.local_bytes(c.HERE/'source-manifest.json'))==p['sourceManifestSha256'],'BUILD_SOURCE_MANIFEST')
     entries={str((c.HERE/n).relative_to(c.BACKEND)):h for n,h in manifest['files'].items()}
@@ -246,7 +268,7 @@ class NativeTransport:
         need(self.active==(name,variables),'NATIVE_UNRESERVED_DISPATCH')
         need(name in self.p['inventory'],'BUILD_VECTOR')
         need(self.mode!='closeout' or cleanup,'CLOSEOUT_FORWARD_REFUSED')
-        if cleanup:need(name not in ('upload','submit','build_token','deploy') and not name.endswith(('_add','_enable')),'CLEANUP_MUTATION_SCOPE')
+        if cleanup:need(name not in ('owner_refresh','upload','submit','build_token','deploy') and not name.endswith(('_add','_enable')),'CLEANUP_MUTATION_SCOPE')
         end=min(deadline,self.times['cleanupEnd' if cleanup else 'workEnd']);now=self.clock_gate(end)
         d=self.p['inventory'][name];kind=d['kind'];need(self.counts[kind]<self.p['limits'][kind],'NATIVE_LIMIT')
         self.counts[kind]+=1
@@ -256,13 +278,17 @@ class NativeTransport:
             args=list(d['args'])
             args=[x.replace('<OBSERVED_BILLING>',self.context.get('billing','')).replace('<OBSERVED_PROJECT_NUMBER>',self.context.get('number','')) for x in args]
             need(not ('<OBSERVED_' in ''.join(args)) and (name!='billing_account' or self.context.get('billing')),'CLI_CONTEXT')
-            if name=='owner_token':
+            if name in ('owner_token','owner_refresh'):
                 restore=load('p08-restoration-local-20261028/source/restore.py','sa1_environment');restore.local_environment_gate()
-            raw=owned_process([GCLOUD,*args],absolute,self.environment())
+            if name=='owner_refresh':
+                owned_process([GCLOUD,*args],absolute,self.environment(),discard_output=True)
+                value={'completed':True}
+            else:
+                raw=owned_process([GCLOUD,*args],absolute,self.environment())
+                if name!='owner_token':value=c.strict_json(raw)
             if name=='owner_token':
                 token=raw.decode('utf-8','strict').strip();need(c.matches(r'[A-Za-z0-9._~+/=-]{20,4096}',token),'TOKEN_SHAPE')
                 self.owner_token=token;value={'ready':True}
-            else:value=c.strict_json(raw)
             if name=='project':
                 number=value.get('projectNumber');need(c.matches(r'[1-9][0-9]{5,24}',number) and
                     c.digest(number)==self.p['resources']['projectNumberSha256'],'PROJECT_NUMBER');self.context['number']=number
@@ -290,7 +316,7 @@ class NativeTransport:
             token=self.owner_token if principal=='owner' else self.build_token
             need(token and urllib.parse.urlsplit(url).hostname in ('storage.googleapis.com','cloudbuild.googleapis.com',
                  'artifactregistry.googleapis.com','cloudresourcemanager.googleapis.com','iam.googleapis.com',
-                 'iamcredentials.googleapis.com','serviceusage.googleapis.com','secretmanager.googleapis.com','run.googleapis.com'),'HTTP_AUTH_HOST')
+                 'iamcredentials.googleapis.com','serviceusage.googleapis.com','policytroubleshooter.googleapis.com','secretmanager.googleapis.com','run.googleapis.com'),'HTTP_AUTH_HOST')
             hs.update({'Authorization':'Bearer '+token,'x-goog-user-project':'signmons'})
         if isinstance(body,dict):body=c.canonical(body).encode();hs['Content-Type']='application/json'
         status,response_headers,data=bounded_http(method,url,body,hs,deadline)
@@ -333,8 +359,51 @@ class NativeTransport:
         need(repository_policy_bindings(result) == expected, 'REPOSITORY_POLICY_READBACK')
         return {'policySha256': repository_policy_digest(result)}
 
+    def project_iam(self, name, deadline, cleanup):
+        from build import project_stamp, project_edit
+        url = 'https://cloudresourcemanager.googleapis.com/v1/projects/signmons:'
+        snapshot = self.context.pop('project_policy', None)
+        need(self.p['stage']=='BUILD', 'PROJECT_STAGE')
+        if name == 'project_policy':
+            policy = self._request('POST', url+'getIamPolicy', {'options':{'requestedPolicyVersion':3}}, deadline)
+            project_stamp(policy)
+            self.context['project_policy'] = (cleanup, copy.deepcopy(policy))
+            return policy
+        removing = name == 'project_remove'
+        need(snapshot and snapshot[0] == cleanup == removing, 'PROJECT_POLICY_SNAPSHOT')
+        before = snapshot[1]
+        key = 'projectGrantSha256' if removing else 'projectBeforeSha256'
+        need(self.operation.j.get(key) == project_stamp(before), 'PROJECT_POLICY_CHANGED')
+        policy = project_edit(before, self.p, removing)
+        return self._request('POST', url+'setIamPolicy',
+                             {'policy':policy,'updateMask':'bindings,etag'}, deadline)
+
+    def quota_read(self, name, deadline):
+        number = self.context['number']
+        need(self.p['stage']=='BUILD' and c.digest(number)==PROJECT_PIN,'BUILD_PROJECT_PIN')
+        if name=='quota_service':
+            service='projects/'+number+'/services/policytroubleshooter.googleapis.com'
+            result=self._request('GET','https://serviceusage.googleapis.com/v1/'+service+'?fields=name,state',None,deadline)
+            need(result=={'name':service,'state':'ENABLED'},'QUOTA_SERVICE')
+            return {'enabled':True}
+        when=dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        target={'principal':IDENTITY,'permission':QUOTA_PERMISSION,
+                'fullResourceName':'//cloudresourcemanager.googleapis.com/projects/'+number,
+                'conditionContext':{'request':{'receiveTime':when}}}
+        result=self._request('POST','https://policytroubleshooter.googleapis.com/v3/iam:troubleshoot',
+                             {'accessTuple':target},deadline,headers={'X-Goog-FieldMask':EXPLANATION_FIELDS})
+        expected={'accessTuple':target,'overallAccessState':'CANNOT_ACCESS',
+                  'allowPolicyExplanation':{'allowAccessState':'ALLOW_ACCESS_STATE_NOT_GRANTED'},
+                  'denyPolicyExplanation':{'denyAccessState':'DENY_ACCESS_STATE_NOT_DENIED','permissionDeniable':True}}
+        need(c.canonical(result)==c.canonical(expected),'QUOTA_ACCESS_UNKNOWN')
+        return {'state':'MISSING_ALLOW_NO_DENY'}
+
     def http_call(self,name,v,deadline,*,cleanup=False):
         need(self.active==(name,v),'NATIVE_UNRESERVED_HTTP')
+        if name in ('project_policy','project_add','project_remove'):
+            return self.project_iam(name, deadline, cleanup)
+        if name in ('quota_service','quota_explanation'):
+            return self.quota_read(name, deadline)
         if name in ('repository_policy', 'repository_add', 'repository_remove'):
             return self.repository_iam(name, deadline, cleanup)
         p=self.p;r=p['resources'];op=target(p);quote=urllib.parse.quote
@@ -409,7 +478,7 @@ class NativeTransport:
         self.owner_token=self.build_token=self.password='';self.upload_bytes=None;self.context.clear();self.closed=True
 
 
-def owned_process(argv, deadline, env, limit=1048576, input_bytes=None):
+def owned_process(argv, deadline, env, limit=1048576, input_bytes=None, *, discard_output=False):
     """Bound stdout+stderr while reaping only the process group we just created."""
     need(isinstance(argv, list) and argv and all(type(x) is str for x in argv), 'PROCESS_VECTOR')
     need(type(limit) is int and 1 <= limit <= 1048576 and time.monotonic() < deadline, 'PROCESS_DEADLINE')
@@ -418,8 +487,9 @@ def owned_process(argv, deadline, env, limit=1048576, input_bytes=None):
     run_end = deadline - reserve
     need(started < run_end, 'PROCESS_DEADLINE')
     need(input_bytes is None or type(input_bytes) is bytes and len(input_bytes) <= 1048576, "PROCESS_INPUT")
-    proc = subprocess.Popen(argv, stdin=subprocess.PIPE if input_bytes is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, env=env, start_new_session=True)
+    output = subprocess.DEVNULL if discard_output else subprocess.PIPE
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE if input_bytes is not None else subprocess.DEVNULL, stdout=output,
+                            stderr=output, env=env, start_new_session=True)
     pending = memoryview(input_bytes or b"")
     chunks = bytearray(); total = 0; selector = selectors.DefaultSelector()
     try:
@@ -428,6 +498,7 @@ def owned_process(argv, deadline, env, limit=1048576, input_bytes=None):
             if pending: selector.register(proc.stdin, selectors.EVENT_WRITE)
             else: proc.stdin.close()
         for pipe in (proc.stdout, proc.stderr):
+            if pipe is None: continue
             os.set_blocking(pipe.fileno(), False); selector.register(pipe, selectors.EVENT_READ)
         while selector.get_map():
             remaining = run_end - time.monotonic(); need(remaining > 0, 'PROCESS_TIMEOUT')
@@ -456,5 +527,7 @@ def owned_process(argv, deadline, env, limit=1048576, input_bytes=None):
             proc.wait(timeout=max(.001, deadline - time.monotonic()))
             need(time.monotonic() <= deadline, 'PROCESS_CLOSEOUT_UNCONFIRMED')
         finally:
-            selector.close(); proc.stdout.close(); proc.stderr.close()
+            selector.close()
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe is not None: pipe.close()
             if proc.stdin is not None: proc.stdin.close()

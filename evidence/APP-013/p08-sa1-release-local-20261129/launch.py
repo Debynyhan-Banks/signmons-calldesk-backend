@@ -84,11 +84,12 @@ class Operation:
         self.pause(seconds);self.gate(cleanup)
     def call(self,name,variables=None,cleanup=False):
         c.need(name in self.p['inventory'],'BUILD_VECTOR');end=self.gate(cleanup)
-        kind=self.p['inventory'][name]['kind'];reserved={'BUILD':{'cli':12,'https':21,'cache':1},'DEPLOY':{'cli':60,'https':4,'sql':8,'cache':1}}.get(self.p['stage'],{})
+        kind=self.p['inventory'][name]['kind'];reserved={'BUILD':{'cli':18,'https':28,'cache':1},'DEPLOY':{'cli':60,'https':4,'sql':8,'cache':1}}.get(self.p['stage'],{})
         c.need(self.counts[kind]<self.p['limits'][kind]-(0 if cleanup else reserved.get(kind,0)),'BUILD_CALL_LIMIT')
         if kind=='cache':
             c.need(cleanup==(self.mode=='closeout') and cleanup not in self.cache_phases,'CACHE_PHASE_CONSUMED')
-        one=name in ('upload','submit','build_token','cancel','deploy') or name.endswith(('_add','_remove','_enable','_disable'))
+        if name=='owner_refresh':c.need(not cleanup and self.mode=='run','REFRESH_FORWARD_ONLY')
+        one=name in ('owner_refresh','upload','submit','build_token','cancel','deploy') or name.endswith(('_add','_remove','_enable','_disable'))
         if one:c.need(self.named.get(name,0)==0,'MUTATION_CONSUMED')
         if name=='poll':c.need(self.named.get(name,0)<(180 if cleanup else 168),'POLL_LIMIT')
         if name=='reconcile':c.need(self.named.get(name,0)<3,'RECONCILE_LIMIT')
