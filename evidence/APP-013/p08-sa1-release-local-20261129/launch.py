@@ -84,7 +84,8 @@ class Operation:
         self.pause(seconds);self.gate(cleanup)
     def call(self,name,variables=None,cleanup=False):
         c.need(name in self.p['inventory'],'BUILD_VECTOR');end=self.gate(cleanup)
-        kind=self.p['inventory'][name]['kind'];reserved={'BUILD':{'cli':18,'https':28,'cache':1},'DEPLOY':{'cli':60,'https':4,'sql':8,'cache':1}}.get(self.p['stage'],{})
+        from transport import BUILD_RESERVE
+        kind=self.p['inventory'][name]['kind'];reserved={'BUILD':BUILD_RESERVE,'DEPLOY':{'cli':60,'https':4,'sql':8,'cache':1}}.get(self.p['stage'],{})
         c.need(self.counts[kind]<self.p['limits'][kind]-(0 if cleanup else reserved.get(kind,0)),'BUILD_CALL_LIMIT')
         if kind=='cache':
             c.need(cleanup==(self.mode=='closeout') and cleanup not in self.cache_phases,'CACHE_PHASE_CONSUMED')
@@ -170,7 +171,7 @@ def purge(p,root,clock=time.time):
         expected={'operationId':p['operationId'],'planSha256':c.digest(p)}
         c.need(c.strict_json(c.local_bytes(root/'attempt.json'))==expected,'PURGE_OWNERSHIP')
         names={x.name for x in root.iterdir()}
-        allowed={'entry.lock','attempt.json','journal.json','independent-attempt.json','result.json','independent-result.json',
+        allowed={'bucket-grant.json','entry.lock','attempt.json','journal.json','independent-attempt.json','result.json','independent-result.json',
                  'journal.tmp','result.tmp','independent-result.tmp'}
         c.need(all(n in allowed or c.matches(r'call-[0-9]{4}\.json',n) or c.matches(r'(bucket|repository|project)-(absent|cleanup-check|remove-attempt)\.json',n) or
                    c.matches(r'retire-[0-9]{2}-(attempt|absent|check)\.json',n) for n in names),'PURGE_INVENTORY')

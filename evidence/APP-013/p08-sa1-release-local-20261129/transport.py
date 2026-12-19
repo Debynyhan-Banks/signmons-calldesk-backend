@@ -64,6 +64,59 @@ def billing_digest(value):
 def target(p):return p['resources'].get('targetOperationId',p['operationId'])
 
 
+BUCKET_ROLE = dict(GRANTS)['bucket']
+BUCKET_RESOURCE = 'projects/_/buckets/signmons_cloudbuild'
+BUCKET_IAM_URL = 'https://storage.googleapis.com/storage/v1/b/signmons_cloudbuild/iam'
+
+
+def bucket_stamp(policy, *, content_only=False):
+    """Validate the Storage response before projecting set-valued fields for comparison."""
+    from build import policy_membership
+    need(type(policy) is dict and set(policy) == {'kind','resourceId','version','etag','bindings'}
+         and policy['kind'] == 'storage#policy' and policy['resourceId'] == BUCKET_RESOURCE
+         and type(policy['version']) is int and policy['version'] in (1, 3)
+         and c.matches(r'[!-~]{1,1024}', policy['etag']), 'BUCKET_POLICY_SHAPE')
+    policy_membership({'bindings': policy['bindings']}, BUCKET_ROLE)
+    normalized = []
+    seen = set()
+    for row in policy['bindings']:
+        condition = row.get('condition')
+        key = (row['role'], c.canonical(condition))
+        members = row['members']
+        need(row['role'].strip() and '_withcond_' not in row['role'] and key not in seen and
+             members and all(member.strip() for member in members) and len(members) == len(set(members)),
+             'BUCKET_BINDING')
+        if condition is not None:
+            need(policy['version'] == 3 and 'location' not in condition and
+                 condition['title'].strip() and condition['expression'].strip(), 'BUCKET_CONDITION')
+        seen.add(key)
+        normalized.append(dict(row, members=sorted(members)))
+    value = dict(policy, bindings=sorted(normalized, key=c.canonical))
+    if content_only:
+        del value['etag']
+    return c.digest(value)
+
+
+def bucket_edit(before, removing):
+    """Only add or invert the unconditioned member, preserving every other row."""
+    from build import policy_membership
+    bucket_stamp(before)
+    state = policy_membership({'bindings': before['bindings']}, BUCKET_ROLE)
+    need(state == ('EXACT' if removing else 'ABSENT'), 'BUCKET_POLICY_MEMBERSHIP')
+    result = copy.deepcopy(before)
+    rows = result['bindings']
+    row = next((r for r in rows if r['role'] == BUCKET_ROLE and 'condition' not in r), None)
+    if removing:
+        row['members'].remove(MEMBER)
+        if not row['members']:
+            rows.remove(row)
+    elif row is None:
+        rows.append({'role': BUCKET_ROLE, 'members': [MEMBER]})
+    else:
+        row['members'].append(MEMBER)
+    return result
+
+
 def repository_policy_bindings(policy):
     from build import policy_membership
     need(type(policy) is dict and set(policy) <= {'bindings', 'etag', 'version'}, 'REPOSITORY_POLICY_SHAPE')
@@ -95,18 +148,10 @@ def vectors(p):
           'bucket':{'kind':'cli','args':['storage','buckets','describe',BUCKET,'--raw','--format=json']},
           'repository':{'kind':'cli','args':['artifacts','repositories','describe','signmons','--location=us-east5','--project=signmons','--format=json']},
           'tags':{'kind':'cli','args':['artifacts','docker','tags','list',c.IMAGE_PREFIX,'--project=signmons','--format=json(tag,version)']}})
-        for kind,role in GRANTS:
-            if kind == 'repository' or (kind == 'project' and not qualify):
-                continue
-            prefix={'bucket':['storage','buckets'],'project':['projects']}[kind]
-            resource=BUCKET if kind=='bucket' else 'signmons'
-            v[kind+'_policy']={'kind':'cli','args':[*prefix,'get-iam-policy',resource,'--format=json']}
-            if not qualify:
-                for action in ('add','remove'):
-                    v[kind+'_'+action]={'kind':'cli','args':[*prefix,action+'-iam-policy-binding',resource,
-                        '--member='+MEMBER,'--role='+role,'--condition=None','--quiet','--format=json']}
         names=['object_absence','repository_policy']
         if qualify:
+            v['bucket_policy']={'kind':'cli','args':['storage','buckets','get-iam-policy',BUCKET,'--format=json']}
+            v['project_policy']={'kind':'cli','args':['projects','get-iam-policy','signmons','--format=json']}
             names += ['services','owner_permissions','registry_metadata','registry_config_redirect']
         else:
             v['owner_refresh']={'kind':'cli','args':['config','config-helper','--account='+c.OWNER,
@@ -115,6 +160,7 @@ def vectors(p):
                              '--project=signmons','--format=json']}
             v['quota_account']={'kind':'cli','args':['iam','service-accounts','describe',IDENTITY,
                                 '--project=signmons','--format=json(name,projectId,email,uniqueId,disabled)']}
+            names += ['bucket_policy','bucket_add','bucket_remove']
             names += ['quota_service','quota_explanation','project_policy','project_add','project_remove']
             names += ['repository_add','repository_remove','upload','source','build_token','principal_permissions','principal_source','submit','poll','reconcile','cancel','registry']
     else:
@@ -125,12 +171,19 @@ def vectors(p):
     return v
 
 
+# Cleanup: at most 14 provider calls (12 polls, one early reconciliation and
+# cancel, or fewer polls after late reconciliation), bucket 4, repo 5, project 4.
+BUILD_RESERVE = {'cli':12, 'https':28, 'cache':1}
+
+
 def validate_plan(p):
     times=c.validate_stage(p)
     need(p['inventory']==vectors(p),'BUILD_INVENTORY')
     # Conservative whole-stage branches, including both closeouts; narrower packets must still cover them.
     minimum={'BUILD_QUALIFY':{'cli':12,'https':24,'sql':0,'cache':1},
-             'BUILD':{'cli':37,'https':216,'sql':0,'cache':2},
+             # Forward: 16 CLI, 24 HTTPS plus 168 polls. Reserve both cleanup passes.
+             'BUILD':{k: n + BUILD_RESERVE.get(k, 0) for k, n in
+                      {'cli':16, 'https':192, 'sql':0, 'cache':1}.items()},
              'DEPLOY_QUALIFY':{'cli':21,'https':13,'sql':2,'cache':1},
              'DEPLOY':{'cli':118,'https':2,'sql':9,'cache':2}}[p['stage']]
     need(all(p['limits'][k]>=n for k,n in minimum.items()),'STAGE_BRANCH_BUDGET')
@@ -359,6 +412,28 @@ class NativeTransport:
         need(repository_policy_bindings(result) == expected, 'REPOSITORY_POLICY_READBACK')
         return {'policySha256': repository_policy_digest(result)}
 
+    def bucket_iam(self, name, deadline, cleanup):
+        need(self.p['stage'] == 'BUILD', 'BUCKET_STAGE')
+        snapshot = self.context.pop('bucket_policy', None)
+        if name == 'bucket_policy':
+            policy = self._request('GET', BUCKET_IAM_URL+'?optionsRequestedPolicyVersion=3', None, deadline)
+            bucket_stamp(policy)
+            self.context['bucket_policy'] = (cleanup, copy.deepcopy(policy))
+            return policy
+
+        removing = name == 'bucket_remove'
+        need(snapshot and snapshot[0] == cleanup == removing, 'BUCKET_POLICY_SNAPSHOT')
+        before = snapshot[1]
+        journal = self.operation.j
+        key = 'bucketGrantSha256' if removing else 'bucketBeforeSha256'
+        need(journal.get(key) == bucket_stamp(before), 'BUCKET_POLICY_CHANGED')
+        expected = bucket_edit(before, removing)
+        restored = expected if removing else before
+        need(bucket_stamp(restored, content_only=True) == journal.get('bucketContentSha256'), 'BUCKET_INVERSE')
+        # Storage takes a policy directly. Its etag guards the read-to-write interval.
+        body = {k: expected[k] for k in ('bindings', 'version', 'etag')}
+        return self._request('PUT', BUCKET_IAM_URL, body, deadline)
+
     def project_iam(self, name, deadline, cleanup):
         from build import project_stamp, project_edit
         url = 'https://cloudresourcemanager.googleapis.com/v1/projects/signmons:'
@@ -400,6 +475,8 @@ class NativeTransport:
 
     def http_call(self,name,v,deadline,*,cleanup=False):
         need(self.active==(name,v),'NATIVE_UNRESERVED_HTTP')
+        if name in ('bucket_policy','bucket_add','bucket_remove'):
+            return self.bucket_iam(name, deadline, cleanup)
         if name in ('project_policy','project_add','project_remove'):
             return self.project_iam(name, deadline, cleanup)
         if name in ('quota_service','quota_explanation'):

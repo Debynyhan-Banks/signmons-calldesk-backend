@@ -141,6 +141,7 @@ def quota_role_stamp(role):
     return digest(role)
 
 
+BUCKET_PROOFS = ('bucketBeforeSha256', 'bucketContentSha256', 'bucketGrantSha256')
 PROJECT_PROOFS = ('projectBeforeSha256','projectContentSha256','quotaRoleSha256','projectGrantSha256')
 
 
@@ -178,6 +179,42 @@ class Build(Operation):
                       quotaRoleSha256=self.quota_identity())
         need(self.call('quota_service') == {'enabled':True}, 'QUOTA_SERVICE')
         need(self.call('quota_explanation') == {'state':'MISSING_ALLOW_NO_DENY'}, 'QUOTA_ACCESS_UNKNOWN')
+
+    def change_bucket(self, before, removing):
+        expected = t.bucket_edit(before, removing)
+        original = expected if removing else before
+        need(t.bucket_stamp(original, content_only=True) == self.j['bucketContentSha256'], 'BUCKET_INVERSE')
+        answer = self.call('bucket_remove' if removing else 'bucket_add', cleanup=removing)
+        stamp = t.bucket_stamp(answer)
+        need(answer['etag'] != before['etag'] and stamp == t.bucket_stamp(dict(expected, etag=answer['etag'])),
+             'BUCKET_ACK')
+        need(t.bucket_stamp(self.call('bucket_policy', cleanup=removing)) == stamp, 'BUCKET_READBACK')
+        return stamp
+
+    def bucket_proof(self):
+        return {key: self.j[key] for key in ('operationId', 'planSha256', *BUCKET_PROOFS)}
+
+    def close_bucket(self, absent, checked):
+        # Intent alone, even with a matching member, cannot authorize deletion.
+        proof = self.bucket_proof()
+        need('bucket' not in self.j['uncertain'] and
+             all(matches(DIGEST, proof[key]) for key in BUCKET_PROOFS) and
+             self.read(self.root/'bucket-grant.json') == proof, 'BUCKET_NO_GRANT_PROOF')
+        saved = self.read(self.root/'journal.json')
+        need(all(saved.get(k) == v for k, v in proof.items()) and 'bucket' in saved['intents'] and
+             'bucket' not in saved['uncertain'], 'BUCKET_JOURNAL_DRIFT')
+        current = self.call('bucket_policy', cleanup=True)
+        stamp = t.bucket_stamp(current)
+        if absent.exists():
+            need(self.read(absent) == dict(proof, restoredSha256=stamp) and
+                 t.bucket_stamp(current, content_only=True) == proof['bucketContentSha256'],
+                 'BUCKET_RESTORED_DRIFT')
+            return
+        need(stamp == proof['bucketGrantSha256'], 'BUCKET_OWNERSHIP')
+        self.reserve(checked, proof)
+        self.reserve(self.root/'bucket-remove-attempt.json', proof)
+        restored = self.change_bucket(current, True)
+        self.reserve(absent, dict(proof, restoredSha256=restored))
 
     def change_project(self, before, removing):
         expected = project_edit(before, self.p, removing)
@@ -235,16 +272,29 @@ class Build(Operation):
         need(self.call('object_absence')=={'absent':True},'BUILD_OBJECT_EXISTS')
         for kind,role in GRANTS:
             policy = self.call(kind+'_policy')
+            if kind == 'bucket':
+                t.bucket_edit(policy, False)
+                self.j.update(bucketBeforeSha256=t.bucket_stamp(policy),
+                              bucketContentSha256=t.bucket_stamp(policy, content_only=True))
+                continue
             need(policy_membership(policy,role)=='ABSENT','BUILD_GRANT_PREEXISTS')
             if kind == 'project':
                 self.project_admission(policy)
         for kind,role in GRANTS:
+            if kind == 'bucket':
+                before = self.call('bucket_policy')
+                need(t.bucket_stamp(before) == self.j['bucketBeforeSha256'], 'BUCKET_DRIFT')
             if kind == 'project':
                 need(self.quota_identity() == self.j['quotaRoleSha256'], 'PROJECT_ROLE_DRIFT')
                 before = self.call('project_policy')
                 need(project_stamp(before) == self.j['projectBeforeSha256'], 'PROJECT_DRIFT')
             self.j['intents'].append(kind);self.save()
             try:
+                if kind == 'bucket':
+                    self.j['bucketGrantSha256'] = self.change_bucket(before, False)
+                    self.save()
+                    self.reserve(self.root/'bucket-grant.json', self.bucket_proof())
+                    continue
                 if kind == 'project':
                     self.j['projectGrantSha256'] = self.change_project(before, False)
                     self.save()
@@ -256,14 +306,14 @@ class Build(Operation):
                     self.j['repositoryGrantSha256'] = self.verified_repository_stamp(acknowledgement, policy)
                     self.save()
             except BaseException:
+                if kind == 'bucket':
+                    self.j['bucketGrantSha256'] = None
                 if kind == 'project':
                     self.j['projectGrantSha256'] = None
                 if kind == 'repository':
                     self.j['repositoryGrantSha256'] = None
                 self.j['uncertain'].append(kind)
                 raise
-            if kind != 'repository':
-                need(policy_membership(self.call(kind+'_policy'),role)=='EXACT','BUILD_GRANT_UNCONFIRMED')
         self.wait(420)
         need(self.quota_identity() == self.j['quotaRoleSha256'] and
              project_stamp(self.call('project_policy')) == self.j['projectGrantSha256'], 'PROJECT_SETTLE_DRIFT')
@@ -341,7 +391,7 @@ class Build(Operation):
         raise c.Stop('BUILD_OBSERVATION_UNKNOWN')
     def run(self):
         try:
-            self.start({**dict.fromkeys(PROJECT_PROOFS),'intents':[],'uncertain':[],'uploaded':False,'generation':None,'submitted':False,'buildId':None,
+            self.start({**dict.fromkeys(PROJECT_PROOFS + BUCKET_PROOFS),'intents':[],'uncertain':[],'uploaded':False,'generation':None,'submitted':False,'buildId':None,
                         'terminal':None,'image':None,'sourceVerified':False,'registryDigestVerified':False,
                         'principalVerified':False,'requestSha256':None,'failure':None,'repositoryGrantSha256':None})
             try:
@@ -381,7 +431,9 @@ class Build(Operation):
             proof={'operationId':self.p['operationId'],'planSha256':digest(self.p),'kind':kind}
             absent=self.root/(kind+'-absent.json');checked=self.root/(kind+'-cleanup-check.json')
             try:
-                if kind == 'project':
+                if kind == 'bucket':
+                    self.close_bucket(absent, checked)
+                elif kind == 'project':
                     self.close_project(proof, absent, checked)
                 elif absent.exists():
                     need(self.read(absent)==proof and policy_membership(self.call(kind+'_policy',cleanup=True),role)=='ABSENT','BUILD_LATER_MEMBERSHIP')
@@ -427,7 +479,10 @@ class Build(Operation):
             self.mode='closeout';self.resume()
             fields={'operationId','planSha256','intents','uncertain','uploaded','generation','submitted','buildId','terminal','image',
                     'sourceVerified','registryDigestVerified','principalVerified','requestSha256','failure'}
-            need(set(self.j) == fields | {'repositoryGrantSha256'} | set(PROJECT_PROOFS),'BUILD_JOURNAL_SCOPE')
+            # Missing bucket proof blocks only the bucket inverse. Preserve independent
+            # cleanup of other verified resources even if a bucket field was lost.
+            need(set(self.j) - set(BUCKET_PROOFS) == fields | {'repositoryGrantSha256'} | set(PROJECT_PROOFS),
+                 'BUILD_JOURNAL_SCOPE')
             for key in PROJECT_PROOFS:
                 need(self.j[key] is None or matches(DIGEST, self.j[key]),'BUILD_JOURNAL_SCOPE')
             for field in ('intents','uncertain'):

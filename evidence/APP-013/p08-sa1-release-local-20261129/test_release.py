@@ -88,10 +88,19 @@ class Ports:
     def __init__(self,p,archive):
         self.p=p;self.archive=archive;self.members={k:False for k,_ in t.GRANTS}
         self.calls=[];self.overrides={};self.fail=None;self.closed=False;self.repository_revision=0
+        self.bucket_revision=0
         self.policy={'version':1,'etag':'aW5pdA==','bindings':[],
                      'auditConfigs':[{'service':'allServices','auditLogConfigs':[{'logType':'ADMIN_READ'}]}]}
         self.role={'name':t.QUOTA_ROLE,'title':'Signmons Build Quota Use','stage':'GA','etag':'cm9sZQ==',
                    'includedPermissions':[t.QUOTA_PERMISSION]}
+    def bucket_policy(self):
+        return {'kind':'storage#policy','resourceId':t.BUCKET_RESOURCE,'version':3,
+                'etag':base64.b64encode(('revision-'+str(self.bucket_revision)).encode()).decode(),
+                'bindings':[{'role':t.BUCKET_ROLE,'members':[t.MEMBER]}] if self.members['bucket'] else []}
+    def set_bucket_member(self, present):
+        self.members['bucket']=present
+        self.bucket_revision+=1
+        return self.bucket_policy()
     def project_write(self, removing):
         self.policy=b.project_edit(self.policy,self.p,removing)
         self.policy['etag']='cmVtb3ZlZA==' if removing else 'YWRkZWQ='
@@ -125,10 +134,8 @@ class Ports:
         if name=='repository_policy':return self.repository_policy()
         if name=='repository_add':return self.set_repository_member(True)
         if name=='repository_remove':return self.set_repository_member(False)
-        for kind,role in t.GRANTS:
-            if name==kind+'_policy':return {'bindings':[{'role':role,'members':[t.MEMBER]}] if self.members[kind] else []}
-            if name==kind+'_add':self.members[kind]=True;return {}
-            if name==kind+'_remove':self.members[kind]=False;return {}
+        if name=='bucket_policy':return self.bucket_policy()
+        if name in ('bucket_add','bucket_remove'):return self.set_bucket_member(name=='bucket_add')
         if name=='principal_permissions':return {'permissions':(['artifactregistry.repositories.uploadArtifacts','artifactregistry.repositories.downloadArtifacts'] if variables['kind']=='repository' else ['logging.logEntries.create','serviceusage.services.use'])}
         return {'owner':[{'account':c.OWNER,'status':'ACTIVE'}],'owner_token':{'ready':True},'cache':{'horizonVerified':True},
                 'identity':{'email':t.IDENTITY,'disabled':False},'bucket':{'name':'signmons_cloudbuild'},
@@ -303,7 +310,7 @@ class BuildTests(unittest.TestCase):
         original=Ports.call
         def with_audit(ports,name,variables,deadline,cleanup):
             value=original(ports,name,variables,deadline,cleanup)
-            if name.endswith('_policy') and name!='repository_policy':
+            if name=='project_policy':  # Storage returns a storage#policy without project audit settings.
                 value['auditConfigs']=[{'service':'allServices','auditLogConfigs':[{'logType':'ADMIN_READ'}]}]
             return value
         with patch.object(Ports,'call',new=with_audit):result=self.driver().run()
@@ -312,6 +319,219 @@ class BuildTests(unittest.TestCase):
         for kind,_ in t.GRANTS:
             self.assertIn((kind+'_add',False),self.ports.calls)
             self.assertIn((kind+'_remove',True),self.ports.calls)
+
+    def test_bucket_unacknowledged_grant_never_removed(self):
+        for case in ('lost_ack','rejected_then_other_grant','same_etag','wrong_delta',
+                     'readback_drift','late','journal_failure','interrupted_before_proof'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                self.root=Path(folder).resolve();self.now=NOW;self.elapsed=0
+                ports=Ports(self.p,self.archive)
+                driver=self.driver(ports)
+                def add():
+                    prior=ports.bucket_policy()
+                    if case=='rejected_then_other_grant':
+                        # Our write did not apply. Another writer grants the same access.
+                        ports.set_bucket_member(True)
+                        raise c.Stop('HTTP_REFUSED')
+                    answer=ports.set_bucket_member(True)
+                    if case=='lost_ack':raise TimeoutError()
+                    if case=='same_etag':answer['etag']=prior['etag']
+                    if case=='wrong_delta':answer['bindings'][0]['members'].append('user:other@example.invalid')
+                    if case=='readback_drift':ports.bucket_revision+=1
+                    if case=='late':self.pause(1201)
+                    return answer
+                ports.overrides['bucket_add']=add
+                if case=='journal_failure':
+                    save=driver.save
+                    def fail_save():
+                        if driver.j['bucketGrantSha256']:raise OSError()
+                        save()
+                    driver.save=fail_save
+                if case=='interrupted_before_proof':
+                    reserve=driver.reserve
+                    def stop(path,record):
+                        if path.name=='bucket-grant.json':raise KeyboardInterrupt()
+                        reserve(path,record)
+                    driver.reserve=stop
+                result=driver.run()
+                later=self.driver(ports,mode='closeout').closeout()
+                for item in (result,later):
+                    self.assertEqual(item['cleanup']['bucket'],'UNKNOWN')
+                    self.assertIn('bucket',item['residuals'])
+                    self.assertEqual(item['status'],'BUILD_UNCONFIRMED')
+                self.assertTrue(ports.members['bucket'])
+                self.assertEqual(ports.calls.count(('bucket_add',False)),1)
+                self.assertFalse(any(n in ('bucket_remove','repository_add','upload') for n,_ in ports.calls))
+
+    def test_bucket_restart_requires_matching_durable_proof(self):
+        for case in ('owned','bucket_replaced','missing_marker','missing_field','other_operation','missing_journal_hash'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                self.root=Path(folder).resolve();self.now=NOW;self.elapsed=0
+                ports=Ports(self.p,self.archive)
+                driver=self.driver(ports)
+                driver.cleanup=lambda:None
+                driver.run()
+                self.assertTrue(all(ports.members.values()))
+                marker=self.root/'bucket-grant.json'
+                self.assertEqual(driver.read(marker),driver.bucket_proof())
+                if case=='bucket_replaced':
+                    ports.set_bucket_member(False)
+                    ports.set_bucket_member(True)
+                if case=='missing_marker':marker.unlink()
+                if case=='missing_field':del driver.j['bucketBeforeSha256'];driver.save()
+                if case=='missing_journal_hash':driver.j['bucketGrantSha256']=None;driver.save()
+                if case=='other_operation':driver.disk.atomic(marker,dict(driver.bucket_proof(),operationId=JOB))
+                later=self.driver(ports,mode='closeout').closeout()
+                owned=case=='owned'
+                self.assertEqual(ports.calls.count(('bucket_remove',True)),int(owned))
+                self.assertEqual(ports.members['bucket'],not owned)
+                self.assertFalse(ports.members['repository'] or ports.members['project'])
+                self.assertEqual(later['cleanup']['bucket'],'VERIFIED_ABSENT' if owned else 'UNKNOWN')
+                self.assertEqual(later['status'],'BUILT' if owned else 'BUILD_UNCONFIRMED')
+                count=len(ports.calls)
+                with self.assertRaises(FileExistsError):self.driver(ports,mode='closeout').closeout()
+                self.assertEqual(len(ports.calls),count)
+
+    def test_bucket_inverse_uncertainty_and_restored_drift_block_success(self):
+        for case in ('lost_remove','malformed_remove','readback_drift','later_etag','later_row'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                self.root=Path(folder).resolve();self.now=NOW;self.elapsed=0
+                ports=Ports(self.p,self.archive)
+                def remove():
+                    answer=ports.set_bucket_member(False)
+                    if case=='lost_remove':raise TimeoutError()
+                    if case=='malformed_remove':answer.pop('etag')
+                    if case=='readback_drift':ports.bucket_revision+=1
+                    return answer
+                ports.overrides['bucket_remove']=remove
+                result=self.driver(ports).run()
+                if case=='later_etag':ports.bucket_revision+=1
+                if case=='later_row':
+                    value=ports.bucket_policy()
+                    value['bindings'].append({'role':'roles/viewer','members':['user:later@example.invalid']})
+                    ports.overrides['bucket_policy']=value
+                self.assertEqual(result['grantsAbsent'],case.startswith('later_'))
+                later=self.driver(ports,mode='closeout').closeout()
+                self.assertEqual(later['cleanup']['bucket'],'UNKNOWN')
+                self.assertEqual(later['status'],'BUILD_UNCONFIRMED')
+                self.assertEqual(ports.calls.count(('bucket_remove',True)),1)
+                self.assertFalse(any(ports.members.values()))
+
+    def test_bucket_shape_and_unrelated_bindings(self):
+        role=t.BUCKET_ROLE
+        prior={'role':role,'members':['user:prior@example.invalid','user:second@example.invalid']}
+        conditional={'role':role,'members':['user:reader@example.invalid'],
+                     'condition':{'title':'other','expression':'true','description':'keep'}}
+        before=dict(self.ports.bucket_policy(),bindings=[prior,conditional])
+        added=t.bucket_edit(before,False)
+        self.assertEqual(added['bindings'][0]['members'],prior['members']+[t.MEMBER])
+        self.assertEqual(added['bindings'][1],conditional)
+        added['bindings'][0]['members'].reverse()
+        added['bindings'].reverse()
+        self.assertEqual(t.bucket_stamp(t.bucket_edit(added,True)),t.bucket_stamp(before))
+        bad=[None,[],dict(before,version=True),dict(before,version=1),dict(before,version=2),
+             dict(before,kind='other'),dict(before,resourceId='projects/_/buckets/other'),
+             dict(before,etag=' '),dict(before,etag=None),dict(before,auditConfigs=[]),
+             dict(before,bindings=None),dict(before,bindings=[prior,prior]),
+             dict(before,bindings=[dict(prior,members=['x','x'])]),
+             dict(before,bindings=[dict(prior,condition=None)]),
+             dict(before,bindings=[dict(conditional,condition={'title':'x'})]),
+             dict(before,bindings=[dict(conditional,members=[t.MEMBER])])]
+        bad.extend({k:v for k,v in before.items() if k!=key} for key in before)
+        for value in bad:
+            with self.subTest(value=value),self.assertRaises(c.Stop):t.bucket_edit(value,False)
+        changed=dict(before,etag='bmV3')
+        self.ports.overrides['bucket_policy']=iter([before,changed]).__next__
+        self.assertEqual(self.driver().run()['status'],'BUILD_UNCONFIRMED')
+        self.assertNotIn(('bucket_add',False),self.ports.calls)
+
+    def test_bucket_build_limits_include_last_poll_and_both_closeouts(self):
+        self.p['limits']={'cli':28,'https':220,'sql':0,'cache':2}
+        for key in ('https','cli','cache'):
+            lower=copy.deepcopy(self.p);lower['limits'][key]-=1
+            with self.assertRaisesRegex(c.Stop,'STAGE_BRANCH_BUDGET'):t.validate_plan(lower)
+        self.assertEqual(t.vectors(plan('BUILD_QUALIFY'))['bucket_policy']['kind'],'cli')
+        self.assertTrue(all(self.p['inventory']['bucket_'+op]['kind']=='https'
+                            for op in ('policy','add','remove')))
+        def poll():
+            return self.ports.build('SUCCESS' if self.ports.calls.count(('poll',False))==168 else 'WORKING')
+        self.ports.overrides['poll']=poll
+        result=self.driver().run()
+        forward=[self.p['inventory'][n]['kind'] for n,cleanup in self.ports.calls if not cleanup]
+        self.assertEqual((forward.count('cli'),forward.count('https'),forward.count('cache')),(16,192,1))
+        self.assertEqual(result['status'],'BUILD_AWAITING_INDEPENDENT')
+        final=self.driver(mode='closeout').closeout()
+        self.assertEqual(final['status'],'BUILT')
+        self.assertTrue(all(final['counts'][k]<=v for k,v in self.p['limits'].items()))
+        self.assertTrue((self.root/'bucket-grant.json').is_file())
+        with patch.object(launch,'canonical_root',return_value=self.root):
+            launch.purge(self.p,self.root,clock=lambda:NOW+3400)
+        self.assertFalse(self.root.exists())
+
+    def test_bucket_native_wire_uses_final_read_etag_and_refuses_races(self):
+        for race in ('none','add','remove'):
+            with self.subTest(race=race), tempfile.TemporaryDirectory() as folder:
+                self.root=Path(folder).resolve();self.now=NOW;self.elapsed=0
+                ports=Ports(self.p,self.archive)
+                driver=self.driver(ports)
+                native=object.__new__(t.NativeTransport)
+                native.p=self.p;native.context={};native.closed=False;native.operation=driver
+                native.owner_token='SYNTHETIC_OWNER_TOKEN_1234567890'
+                original=ports.call
+                prior={'role':t.BUCKET_ROLE,'members':['user:prior@example.invalid']}
+                other={'role':'roles/storage.objectAdmin','members':['user:admin@example.invalid'],
+                       'condition':{'title':'keep','expression':'true'}}
+                stored=dict(ports.bucket_policy(),bindings=[prior,other])
+                writes=[]
+                reads=[]
+                def http(method,url,body,headers,deadline,limit=1048576):
+                    base='https://storage.googleapis.com/storage/v1/b/signmons_cloudbuild/iam'
+                    self.assertEqual(headers['Authorization'],'Bearer '+native.owner_token)
+                    self.assertEqual(headers['x-goog-user-project'],'signmons')
+                    key=native.active[0]
+                    if method=='GET':
+                        reads.append(url)
+                        self.assertEqual(url,base+'?optionsRequestedPolicyVersion=3')
+                        self.assertIsNone(body)
+                    else:
+                        self.assertEqual((method,url),('PUT',base))
+                        sent=json.loads(body)
+                        self.assertEqual(set(sent),{'version','bindings','etag'})
+                        self.assertEqual(sent['version'],3)
+                        self.assertEqual(sent['etag'],stored['etag'])
+                        writes.append(key)
+                        if key=='bucket_'+race:
+                            # A second writer changed the policy after the last GET.
+                            stored['etag']='Y29uY3VycmVudA=='
+                        if sent['etag']!=stored['etag']:
+                            return 412,{},b'PRIVATE_SENTINEL'
+                        members=prior['members']+([t.MEMBER] if key=='bucket_add' else [])
+                        self.assertEqual(sent['bindings'],[dict(prior,members=members),other])
+                        stored.update(bindings=sent['bindings'],etag='YWRk' if key=='bucket_add' else 'Z29uZQ==')
+                    return 200,{},c.canonical(stored).encode()
+                def dispatch(name,v,end,cleanup):
+                    if name not in ('bucket_policy','bucket_add','bucket_remove'):
+                        return original(name,v,end,cleanup)
+                    ports.calls.append((name,cleanup))
+                    native.active=(name,v)
+                    try:return native.http_call(name,v,end,cleanup=cleanup)
+                    finally:native.active=None
+                ports.call=dispatch
+                with patch.object(t,'bounded_http',side_effect=http):
+                    driver.run()
+                    worker=self.driver(ports,mode='closeout')
+                    native.context.clear();native.operation=worker
+                    result=worker.closeout()
+                self.assertEqual(writes,['bucket_add'] if race=='add' else ['bucket_add','bucket_remove'])
+                self.assertEqual(result['status'],'BUILT' if race=='none' else 'BUILD_UNCONFIRMED')
+                self.assertEqual(t.MEMBER in stored['bindings'][0]['members'],race=='remove')
+                self.assertEqual(stored['bindings'][1],other)
+                self.assertFalse(ports.members['repository'] or ports.members['project'])
+                if race=='none':self.assertEqual(len(reads),6)
+                if race=='add':self.assertNotIn(('upload',False),ports.calls)
+                private=''.join(x.read_text() for x in self.root.glob('*.json'))
+                for part in ('PRIVATE_SENTINEL','prior@example.invalid','admin@example.invalid',native.owner_token):
+                    self.assertNotIn(part,private)
 
     def test_repository_cleanup_requires_acknowledged_persisted_policy_digest(self):
         observed=[]
