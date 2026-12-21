@@ -326,6 +326,7 @@ class BuildTests(unittest.TestCase):
                 if failing:
                     self.assertEqual(result['status'], 'BUILD_UNCONFIRMED')
                     self.assertEqual(driver.j['intents'], [])
+                    self.assertNotIn('preflight', driver.j)
                     self.assertFalse(any(n.endswith(('_add', '_remove')) or n in ('build_token', 'upload', 'submit')
                                          for n in names))
                     self.assertEqual(set(result['cleanup'].values()), {'NOT_OWNED'})
@@ -1027,7 +1028,12 @@ class BuildTests(unittest.TestCase):
             for removing in (False,True):
                 old=op.call('project_policy',cleanup=removing)
                 op.j['projectGrantSha256' if removing else 'projectBeforeSha256']=b.project_stamp(old)
-                ack=op.call('project_remove' if removing else 'project_add',cleanup=removing)
+                if not removing:
+                    with self.assertRaisesRegex(c.Stop, 'BUILD_PREFLIGHT_REQUIRED'):
+                        op.call('project_add')
+                # Isolate serialization after testing refusal on the generic driver.
+                with patch.object(op, 'require_preflight', return_value=None):
+                    ack=op.call('project_remove' if removing else 'project_add',cleanup=removing)
                 self.assertEqual(ack,op.call('project_policy',cleanup=removing))
             self.assertFalse(self.ports.members['project'])
             self.assertEqual(len(wire),9)
@@ -1058,6 +1064,123 @@ class BuildTests(unittest.TestCase):
         with self.assertRaises(c.Stop):driver.call('owner_refresh',cleanup=True)
         self.assertEqual(self.ports.calls,[('owner_refresh',False)])
 
+    def test_cleanup_review_is_not_a_future_credential_claim(self):
+        p = dict(self.p, execution='EXTERNAL')
+        review = dict(visibility='COMPLETE_ALLOW_DENY_NO_CONFLICT',
+                      cleanup='REQUIRE_VERIFICATION_BEFORE_GRANTS', cleanupAuthorityReviewed=True,
+                      role=t.QUOTA_ROLE, principal=t.MEMBER, accountIdSha256=t.ACCOUNT_PIN,
+                      quotaStart=p['window']['start'], quotaEnd=p['window']['purgeEnd'], ownerRefreshOnce=True)
+        approval = dict(owner=p['owner'], decision='APPROVE_EXACT_SA1_BUILD', externalActionAuthorized=True,
+                        operationId=OP, scopeSha256=c.digest({k:v for k,v in p.items() if k!='decision'}))
+
+        def check(fields, phase):
+            data = c.canonical(dict(approval, coordinatedReview=fields)).encode()
+            ref = dict(commit='0'*40, path='APP013_P08_SA1_TEST.json', sha256=c.digest(data))
+            # Stop at the first source check. The local integration replay also validates all pins.
+            with patch.object(c, 'read_receipt', return_value=data), \
+                 patch.object(c, 'verify_local', side_effect=c.Stop('SOURCE_BOUNDARY')):
+                t.authorize_native(dict(p, decision=ref), phase)
+
+        old = dict(review, cleanup='VERIFIED_THROUGH_PURGE')
+        del old['cleanupAuthorityReviewed']
+        for phase in ('run','closeout'):
+            with self.assertRaisesRegex(c.Stop, 'SOURCE_BOUNDARY'):
+                check(review, phase)
+            for bad in [old, dict(review, cleanupAuthorityReviewed=1), dict(review, visibility='UNKNOWN'),
+                        dict(review, cleanup='VERIFIED_THROUGH_PURGE'), dict(review, quotaEnd=iso(NOW+1)),
+                        *({k:v for k,v in review.items() if k != field} for field in review)]:
+                with self.subTest(phase=phase, keys=list(bad)), self.assertRaisesRegex(c.Stop, 'BUILD_OWNER_APPROVAL'):
+                    check(bad, phase)
+
+    def test_preflight_proof_precedes_intents_and_cannot_be_reused(self):
+        driver = self.driver()
+        seen = []
+        original = driver.save
+        def observe():
+            original()
+            if driver.j.get('preflight') and not driver.j['intents']:
+                seen.append(driver.read(self.root/'journal.json')['preflight'])
+                self.assertEqual(self.ports.calls.count(('owner_permissions', False)), 4)
+                self.assertFalse(any(n.endswith('_add') for n,_ in self.ports.calls))
+        driver.save = observe
+        self.assertEqual(driver.run()['status'], 'BUILD_AWAITING_INDEPENDENT')
+        self.assertEqual(seen, [dict(operationId=OP, planSha256=c.digest(self.p),
+                                   permissionSetsSha256=c.digest(t.PERMISSIONS),
+                                   credentialVerifiedPast=iso(NOW+3480), submissionCutoff=iso(NOW+1200))])
+        fresh = self.driver()
+        fresh.j = driver.j
+        with self.assertRaisesRegex(c.Stop, 'BUILD_PREFLIGHT_REQUIRED'):
+            fresh.call('bucket_add')
+        self.assertEqual(self.driver(mode='closeout').closeout()['status'], 'BUILT')
+
+    def test_preflight_refuses_unproven_forward_calls(self):
+        driver = self.driver()
+        for name in ('bucket_add','repository_add','project_add','build_token','upload','submit'):
+            with self.subTest(name=name), self.assertRaisesRegex(c.Stop, 'BUILD_PREFLIGHT_REQUIRED'):
+                driver.call(name)
+        self.assertEqual(self.ports.calls, [])
+        self.assertEqual(list(self.root.glob('call-*.json')), [])
+
+    def test_preflight_evidence_must_survive_before_intent(self):
+        for case in ('missing','foreign','short','permissions','plan','attempt','interrupted','late','write_error'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                self.root = Path(folder).resolve()
+                self.now, self.elapsed = NOW, 0
+                ports = Ports(self.p, self.archive)
+                driver = self.driver(ports)
+                save = driver.save
+                def fault():
+                    save()
+                    if driver.j.get('preflight') and not driver.j['failure']:
+                        if case == 'interrupted':
+                            raise KeyboardInterrupt()
+                        if case == 'write_error':
+                            raise OSError('PRIVATE_SENTINEL')
+                        if case == 'late':
+                            return self.pause(450)
+                        path = self.root/('attempt.json' if case == 'attempt' else 'journal.json')
+                        record = driver.read(path)
+                        if case == 'missing':
+                            del record['preflight']
+                        elif case == 'attempt':
+                            record['operationId'] = BUILD_ID
+                        else:
+                            field = dict(foreign='operationId', short='credentialVerifiedPast',
+                                         permissions='permissionSetsSha256', plan='planSha256')[case]
+                            record['preflight'][field] = '0'*64
+                        driver.disk.atomic(path, record)
+                driver.save = fault
+                self.assertEqual(driver.run()['status'], 'BUILD_UNCONFIRMED')
+                self.assertEqual(driver.j['intents'], [])
+                self.assertFalse(any(n.endswith(('_add','_remove')) or n in ('build_token','upload','submit')
+                                     for n,_ in ports.calls))
+
+    def test_cleanup_after_interruption_with_damaged_preflight_proof(self):
+        for case in ('intact','lost','conflict'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                self.root = Path(folder).resolve()
+                self.now, self.elapsed = NOW, 0
+                ports = Ports(self.p, self.archive)
+                driver = self.driver(ports)
+                ports.overrides['build_token'] = lambda: (_ for _ in ()).throw(KeyboardInterrupt())
+                with patch.object(driver, 'cleanup', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    driver.run()
+                self.assertTrue(all(ports.members.values()))
+                path = self.root/'journal.json'
+                journal = driver.read(path)
+                if case == 'lost':
+                    del journal['preflight']
+                if case == 'conflict':
+                    journal['preflight']['planSha256'] = '0'*64
+                driver.disk.atomic(path, journal)
+                result = self.driver(ports, mode='closeout').closeout()
+                self.assertEqual(result['status'], 'BUILD_UNCONFIRMED')
+                self.assertEqual(result['residuals'], [] if case == 'intact' else ['PREFLIGHT_UNCONFIRMED'])
+                self.assertTrue(result['grantsAbsent'])
+                self.assertFalse(any(ports.members.values()))
+                self.assertEqual(ports.calls.count(('owner_refresh',False)), 1)
+                self.assertNotIn(('upload',False), ports.calls)
+
     def test_legacy_decision_cannot_authorize_coordinated_build(self):
         p=copy.deepcopy(self.p);p['execution']='EXTERNAL'
         prior={'owner':'Debynyhan Banks','decision':'APPROVE_EXACT_SA1_BUILD','externalActionAuthorized':True,
@@ -1076,12 +1199,18 @@ class BuildTests(unittest.TestCase):
              patch.object(t,'bounded_http',side_effect=http):
             native=t.NativeTransport(p);op=launch.Operation(p,native,self.root,clock=time.time,monotonic=time.monotonic,pause=time.sleep)
             op.start({});native.owner_token='SYNTHETIC_OWNER_TOKEN_1234567890'
-            op.call('upload');op.call('submit',{'generation':'123'})
+            with self.assertRaisesRegex(c.Stop, 'BUILD_PREFLIGHT_REQUIRED'):
+                op.call('upload')
+            self.assertFalse(wire)
+            # Only the wire fixture may stand in for the separate Build state machine.
+            with patch.object(op, 'require_preflight', return_value=None):
+                op.call('upload');op.call('submit',{'generation':'123'})
             self.assertEqual(wire[0][0],'POST');self.assertIn('ifGenerationMatch=0',wire[0][1]);self.assertEqual(wire[0][2],self.archive)
             self.assertEqual(json.loads(wire[1][2]),artifact.build_request(OP,INPUTS,'123'))
             self.assertTrue(wire[1][1].startswith('https://cloudbuild.googleapis.com/v1/projects/signmons/locations/global/builds?'))
             self.assertFalse(any(url.endswith('/b') for _,url,_,_ in wire))
-            with self.assertRaises(c.Stop):op.call('upload')
+            with patch.object(op, 'require_preflight', return_value=None), self.assertRaisesRegex(c.Stop, 'MUTATION_CONSUMED'):
+                op.call('upload')
             with self.assertRaises(c.Stop):op.call('poll',{'buildId':BUILD_ID,'url':'https://evil.invalid'})
             with self.assertRaises(c.Stop):native._request('POST','https://storage.googleapis.com/storage/v1/b',{},time.monotonic()+1)
             self.assertEqual(len(wire),2);op.close();self.assertIsNone(native.upload_bytes)

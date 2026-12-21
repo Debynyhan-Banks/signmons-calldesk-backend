@@ -149,6 +149,32 @@ class Build(Operation):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         need(self.p['stage']=='BUILD','BUILD_STAGE')
+        # A receipt on disk never grants a new process permission to write.
+        self._preflight_digest = None
+
+    def preflight_record(self):
+        return {
+            'operationId': self.p['operationId'],
+            'planSha256': digest(self.p),
+            'permissionSetsSha256': digest(t.PERMISSIONS),
+            'credentialVerifiedPast': self.p['window']['purgeEnd'],
+            'submissionCutoff': self.p['window']['cutoff'],
+        }
+
+    def require_preflight(self):
+        # A single locked forward attempt must have completed the checks and
+        # persisted their exact result. Recovery uses separate ownership proofs.
+        need(self.mode == 'run' and self.lock is not None and self.persistence
+             and self._preflight_digest is not None, 'BUILD_PREFLIGHT_REQUIRED')
+        proof = self.preflight_record()
+        need(self.j.get('preflight') == proof and digest(proof) == self._preflight_digest
+             and self.read(self.root/'journal.json') == self.j
+             and self.read(self.root/'attempt.json') == {
+                 'operationId': proof['operationId'], 'planSha256': proof['planSha256']},
+             'BUILD_PREFLIGHT_DRIFT')
+        self.gate()
+        need(max(self.last, self.origin + (self.monotonic() - self.mono_start))
+             < self.times['cutoff'], 'BUILD_PREFLIGHT_EXPIRED')
 
     @staticmethod
     def verified_repository_stamp(acknowledgement, policy):
@@ -261,8 +287,10 @@ class Build(Operation):
 
     def preflight(self):
         need(self.call('owner')==[{'account':c.OWNER,'status':'ACTIVE'}],'BUILD_OWNER')
-        need(self.call('owner_refresh')=={'completed':True},'OWNER_REFRESH')
-        need(self.call('owner_token')=={'ready':True},'OWNER_TOKEN')
+        refresh = self.call('owner_refresh')
+        need(type(refresh) is dict and set(refresh) == {'completed'} and refresh['completed'] is True, 'OWNER_REFRESH')
+        token = self.call('owner_token')
+        need(type(token) is dict and set(token) == {'ready'} and token['ready'] is True, 'OWNER_TOKEN')
         coverage=self.call('cache')
         need(type(coverage) is dict and set(coverage)=={'horizonVerified'} and coverage['horizonVerified'] is True,'OWNER_CREDENTIAL_HORIZON')
         identity=self.call('identity')
@@ -301,10 +329,17 @@ class Build(Operation):
                 before = self.call('bucket_policy')
                 need(t.bucket_stamp(before) == self.j['bucketBeforeSha256'], 'BUCKET_DRIFT')
                 self.require_submission_time()
+                # All owner checks, the policy explanation and the final bucket
+                # fingerprint matched. Save the proof before recording any intent.
+                self.j['preflight'] = self.preflight_record()
+                self.save()
+                self._preflight_digest = digest(self.j['preflight'])
+                self.require_submission_time()
             if kind == 'project':
                 need(self.quota_identity() == self.j['quotaRoleSha256'], 'PROJECT_ROLE_DRIFT')
                 before = self.call('project_policy')
                 need(project_stamp(before) == self.j['projectBeforeSha256'], 'PROJECT_DRIFT')
+            self.require_preflight()
             self.j['intents'].append(kind);self.save()
             try:
                 if kind == 'bucket':
@@ -480,6 +515,9 @@ class Build(Operation):
             except BaseException:states[kind]='UNKNOWN';residuals.append(kind)
         residuals+=['MUTATION_UNCERTAIN:'+x for x in self.j['uncertain']]
         if not self.persistence:residuals.append('PERSISTENCE_UNKNOWN')
+        # Lost evidence blocks success, never an independently owned inverse.
+        if self.j['intents'] and self.j.get('preflight') != self.preflight_record():
+            residuals.append('PREFLIGHT_UNCONFIRMED')
         clean=all(v=='VERIFIED_ABSENT' for v in states.values())
         good=bool(self.j['image'] and self.j['terminal']=='SUCCESS' and self.j['principalVerified'] and
                   self.j['sourceVerified'] and self.j['registryDigestVerified'] and clean and not residuals and self.j['failure'] is None)
@@ -499,7 +537,7 @@ class Build(Operation):
                     'sourceVerified','registryDigestVerified','principalVerified','requestSha256','failure'}
             # Missing bucket proof blocks only the bucket inverse. Preserve independent
             # cleanup of other verified resources even if a bucket field was lost.
-            need(set(self.j) - set(BUCKET_PROOFS) == fields | {'repositoryGrantSha256'} | set(PROJECT_PROOFS),
+            need(set(self.j) - set(BUCKET_PROOFS) - {'preflight'} == fields | {'repositoryGrantSha256'} | set(PROJECT_PROOFS),
                  'BUILD_JOURNAL_SCOPE')
             for key in PROJECT_PROOFS:
                 need(self.j[key] is None or matches(DIGEST, self.j[key]),'BUILD_JOURNAL_SCOPE')

@@ -14,6 +14,6 @@
     "test_private_inventory_cc1.py": "ff50193e6f48428a77a3a0068e71c9afec698b75b05e03a10584bd554cf7cd3f",
     "test_transports.mjs": "44cab11f2f6d082b0a858ac152e92ab25d8745bb45252c74b71ca80a583fdef9"
   },
-  "runtimeManifestSha256": "5d4492bfe3f225e6ba0777efc47b71bbb9b438ee370ce34ba7ab1f674d84e487",
+  "runtimeManifestSha256": "ec5d8f02031ec0603adfcdb1d9a97c78d8e5b6316d1d7b2c419d781a56b7768d",
   "status": "LOCAL_TEST_PROVENANCE_ONLY"
 }

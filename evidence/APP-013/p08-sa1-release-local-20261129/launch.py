@@ -82,8 +82,15 @@ class Operation:
         c.need(type(seconds) in (int,float) and seconds>=0,'WAIT_SCOPE')
         c.need(self.clock()+seconds<self.gate(cleanup),'WAIT_DEADLINE')
         self.pause(seconds);self.gate(cleanup)
+    def require_preflight(self):
+        # A generic Operation cannot supply Build evidence.
+        raise c.Stop('BUILD_PREFLIGHT_REQUIRED')
+
     def call(self,name,variables=None,cleanup=False):
         c.need(name in self.p['inventory'],'BUILD_VECTOR');end=self.gate(cleanup)
+        if self.p['stage'] == 'BUILD' and (name.endswith('_add') or name in ('build_token', 'upload', 'submit')):
+            c.need(not cleanup, 'CLEANUP_MUTATION_SCOPE')
+            self.require_preflight()
         from transport import BUILD_POLLS, BUILD_RESERVE
         kind=self.p['inventory'][name]['kind'];reserved={'BUILD':BUILD_RESERVE,'DEPLOY':{'cli':60,'https':4,'sql':8,'cache':1}}.get(self.p['stage'],{})
         c.need(self.counts[kind]<self.p['limits'][kind]-(0 if cleanup else reserved.get(kind,0)),'BUILD_CALL_LIMIT')

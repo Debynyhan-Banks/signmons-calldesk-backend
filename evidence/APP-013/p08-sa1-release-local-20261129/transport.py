@@ -212,12 +212,14 @@ def authorize_native(p,mode):
     times=validate_plan(p)
     need(p['execution']=='EXTERNAL' and mode in ('run','closeout'),'BUILD_NATIVE_AUTHORITY')
     ref=c.receipt_reference(p['decision']);raw=c.read_receipt(ref);a=c.strict_json(raw)
-    # A previous generic Build decision cannot authorize the coordinated edit.
+    # The owner approves a conditional operation. Actual credential coverage and
+    # effective permissions must be proven inside this attempt before any grant.
     review = {}
     if p['stage']=='BUILD':
         need(p['resources']['projectNumberSha256']==PROJECT_PIN,'BUILD_PROJECT_PIN')
         review={'coordinatedReview':{'visibility':'COMPLETE_ALLOW_DENY_NO_CONFLICT',
-                'cleanup':'VERIFIED_THROUGH_PURGE','role':QUOTA_ROLE,'principal':MEMBER,
+                'cleanup':'REQUIRE_VERIFICATION_BEFORE_GRANTS','cleanupAuthorityReviewed':True,
+                'role':QUOTA_ROLE,'principal':MEMBER,
                 'quotaStart':p['window']['start'],'quotaEnd':p['window']['purgeEnd'],
                 'accountIdSha256':ACCOUNT_PIN,'ownerRefreshOnce':True}}
     need(c.digest(raw)==ref['sha256'] and c.canonical(a)==c.canonical({**review,'owner':'Debynyhan Banks','decision':'APPROVE_EXACT_SA1_'+p['stage'],
