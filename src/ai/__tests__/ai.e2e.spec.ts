@@ -35,6 +35,8 @@ class FakeAiProvider implements IAiProvider {
                     phone: "555-111-2222",
                     address: "123 Main St",
                     issueCategory: "HEATING",
+                    propertyType: "COMMERCIAL",
+                    serviceIntent: "REPAIR",
                     urgency: "EMERGENCY",
                     description: "No heat",
                     preferredTime: "ASAP",
@@ -175,6 +177,35 @@ describeOrSkip("AI create-job flow (e2e)", () => {
     await app.close();
   });
 
+  async function submitRequest(
+    tenantId: string,
+    sessionId: string,
+    message: string,
+  ) {
+    const server: Parameters<typeof request>[0] = app.getHttpServer();
+    const send = (text: string) =>
+      request(server)
+        .post("/ai/triage")
+        .set(devHeaders(tenantId))
+        .send({ sessionId, message: text })
+        .expect(201);
+    const question = await send(message);
+    expect(question.body).toMatchObject({
+      status: "reply",
+      reply: expect.stringMatching(/email.*skip/i),
+    });
+    expect(await prisma.job.findMany({ where: { tenantId } })).toHaveLength(0);
+    const saved = await send("Skip");
+    expect(saved.body).toMatchObject({
+      status: "job_created",
+      message: expect.stringMatching(/service request received/i),
+    });
+    expect((saved.body as { message: string }).message).not.toMatch(
+      /paid|payment verified|booked|dispatched/i,
+    );
+    return saved;
+  }
+
   it("creates a tenant and a job via HTTP APIs", async () => {
     const adminToken = process.env.ADMIN_API_TOKEN ?? "test-admin-token";
     const server: Parameters<typeof request>[0] = app.getHttpServer();
@@ -192,14 +223,11 @@ describeOrSkip("AI create-job flow (e2e)", () => {
     const tenantId = tenantPayload.tenantId;
     expect(tenantId).toBeDefined();
 
-    const triageResponse = await request(server)
-      .post("/ai/triage")
-      .set(devHeaders(tenantId))
-      .send({
-        sessionId: "session-abc",
-        message: "Caller reports no heat and wants immediate help.",
-      })
-      .expect(201);
+    const triageResponse = await submitRequest(
+      tenantId,
+      "session-abc",
+      "Caller reports no heat and wants immediate help.",
+    );
 
     const triageBody = triageResponse.body as {
       status: string;
@@ -276,23 +304,16 @@ describeOrSkip("AI create-job flow (e2e)", () => {
     const tenantAId = (tenantAResponse.body as { tenantId: string }).tenantId;
     const tenantBId = (tenantBResponse.body as { tenantId: string }).tenantId;
 
-    await request(server)
-      .post("/ai/triage")
-      .set(devHeaders(tenantAId))
-      .send({
-        sessionId: "session-a",
-        message: "Tenant A needs help with heating.",
-      })
-      .expect(201);
-
-    await request(server)
-      .post("/ai/triage")
-      .set(devHeaders(tenantBId))
-      .send({
-        sessionId: "session-b",
-        message: "Tenant B needs help with cooling.",
-      })
-      .expect(201);
+    await submitRequest(
+      tenantAId,
+      "session-a",
+      "Tenant A needs help with heating.",
+    );
+    await submitRequest(
+      tenantBId,
+      "session-b",
+      "Tenant B needs help with cooling.",
+    );
 
     const tenantAJobs = await prisma.job.findMany({
       where: { tenantId: tenantAId },
