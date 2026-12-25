@@ -1,5 +1,17 @@
 # Backend Session Handoff
 
+**Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**December 25, 2026 · Local corrections implemented. Connected proof pending.** Resolve the branch pair and starting revisions from `$SIGNMONS_GOVERNANCE_REPO/GLOBAL_EXECUTION_POINTER.md`. Follow the December 25 section of `$SIGNMONS_GOVERNANCE_REPO/APP013_3A_PAYMENT_SECTION_CARD_20261020.md`. Both boards and agent instructions now point to the same payment checkpoint. Preserve 1A, 1B, 2A and 2B (4/8 walkthrough milestones). 3A remains open.
+
+Engineering owns the local changes, tests and timing assessment. The owner retains separate authority over connected diagnostics, provider actions and acceptance. Operator access remains unconfirmed. The next connected result is a correlated read of the admitted job, followed by signed Sandbox payment proof for that job under separate authority. No retry or release is authorized. Record verification outcomes separately from historical test counts. No scope deviation.
+
+**Local checks.** Backend commits `a1e8bfe`, `0904096` and `05e15ab` cover payments, the protected read and CallDesk respectively. The complete backend suite passed 2,749 tests across 135 suites using a synthetic PostgreSQL 18 database, including the normally optional CallDesk tests. The UI passed 170 tests and desktop and mobile recovery checks. All 15 deadline checks passed. In an isolated delayed-response check the protected reader distinguished a 200 from a 401 at 6.749 seconds. The 25 restricted-role database checks passed with an isolated, password-authenticated loopback test adaptation because the Linux sandbox refused Unix socket creation. The checked-in Mac harness retains its private socket requirement. Independent cleanup also passed after interruption. No live payment or cloud service was used.
+
+**Release hold.** Do not launch the December 21 package on this branch. Its source check correctly rejects the changed native transport. Review the dependent manifests, include `src/payments/checkout-attempt.ts` in the fresh application inputs and verify the designated Mac before scheduling anything. The original package and its source pins have not been rewritten. The December 25 payment card records the archive comparison and timing check. Historical attempts retired before this code may lack matching fingerprints. Stop for explicit reconciliation if a previous payment cannot be identified or a late event contradicts confirmed closure.
+
+**Historical evidence follows.** Earlier prompts, dates and approvals do not resume a session.
+
 ## October 20 — 3A/P07 read-only qualification completed with blockers
 
 **Section and status:** APP-013/3A/P07 is implemented and locally tested; live demonstration and owner acceptance remain pending.

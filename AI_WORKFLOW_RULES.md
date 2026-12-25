@@ -2,7 +2,10 @@
 
 ## Session Start
 
-Before coding, read governance docs in this order:
+Resolve the paired worktrees through `DOCS_INDEX.md`, both `AGENTS.md` files and the focused governance `GLOBAL_EXECUTION_POINTER.md`. Verify branches, HEADs, starting revisions and local changes. Follow `SYSTEM_OF_RECORD.md` for precedence. Check both boards and handoffs against the active header, including section, stage, substage and authority.
+
+Read the focused governance documents before coding.
+
 1. `SAAS_SCOPE_DOD.md`
 2. `EXECUTION_BOARD.md`
 3. `GLOBAL_EXECUTION_POINTER.md`
@@ -13,14 +16,15 @@ Before coding, read governance docs in this order:
 8. `LINK_CTA_MAP.md`
 9. `MARKETING_SITEMAP.md`
 
-(Use absolute paths in `DOCS_INDEX.md`.)
+Read the active ticket and section card from that same governance checkout. Keep exact reviewed paths and revision pins in operational packages unchanged.
 
 ## Execution Rules
 
 - Execute only the current backend `Now` ticket.
 - No scope expansion.
-- One focused commit.
-- Do not start APP implementation until marketing pointer unlock is explicit.
+- When authorized, make focused commits per logical change and separate evidence commits as required.
+- Apply the marketing hold only while the approved queue is marketing-first. The aligned board and pointer select the active APP ticket. Do not resume paused marketing work.
+- Complete routine steps within the approved card. Keep external actions under their separate approvals. Review acceptance alone starts no session.
 - Keep backend API behavior aligned to governance route/CTA contracts.
 
 ## Required Reporting

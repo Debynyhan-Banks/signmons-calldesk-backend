@@ -1,5 +1,9 @@
 # Signmons Backend Execution Board
 
+**Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**December 25, 2026.** Read `$SIGNMONS_GOVERNANCE_REPO/GLOBAL_EXECUTION_POINTER.md` for the paired worktrees, authority and next observable result. Continue the December 25 section of `$SIGNMONS_GOVERNANCE_REPO/APP013_3A_PAYMENT_SECTION_CARD_20261020.md` within the existing ticket. Earlier status entries are historical. The approved Now and Next lists below retain their order.
+
 ## October 20 — 3A/P07 read-only qualification completed with blockers
 
 P07 is review-ready after the bounded controlled-policy, stable-request/recovery and exact webhook-resource patch. Evidence: `evidence/APP-013/p07-local-implementation-20261020.md`. Focused 65/65 and full backend 2,611 tests pass; lint/build/architecture, UI lint/build, desktop/mobile browser QA and governance checks pass. No deployment, runtime/database mutation, Stripe Checkout/event/charge, commit or push occurred.
@@ -790,7 +794,7 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 ## Now
 
 - [ ] APP-013 Twilio-backed notification center and transactional customer messaging (`SCR-APP-021`, `SCR-APP-022`, `SCR-TECH-005`)
-  - 2B and closeout accepted October 19; current next section 3A. Fixed walkthrough 4/8 accepted, not whole-MVP completion. Preserve enabled52 admitted job and closure evidence; 3A entry card and exact Sandbox approval remain. BE-001 residual proof remains inside full APP-013 acceptance.
+  - 2B and closeout accepted October 19. Preserve the enabled52 admitted job and closure evidence. Continue 3A under the active checkpoint above. Walkthrough acceptance remains 4/8. BE-001 residual proof remains inside full APP-013 acceptance.
 
 ## Next
 
