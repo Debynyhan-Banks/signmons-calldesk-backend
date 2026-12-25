@@ -460,7 +460,11 @@ try {
   const context = { tenantId: tenant.id, userId: ownerId, role: "owner" };
   const policy = new JobPaymentPolicyService(runtime);
   const sessions = new Map();
+  const closedUnpaid = new Set();
   const provider = {
+    async isClosedUnpaid({ sessionId }) {
+      return closedUnpaid.has(sessionId);
+    },
     async createCheckout(input) {
       mockCheckoutCalls++;
       if (!sessions.has(input.idempotencyKey))
@@ -1161,6 +1165,93 @@ try {
   await observe(
     "concurrent stale success cannot overwrite a committed full-refund state",
     () => concurrentEvents("refund-before-stale-success"),
+  );
+  await check(
+    "local expiry cannot overwrite a payment that settled before delayed delivery",
+    async () => {
+      const row = await boundJob();
+      await payments.create(createInput(row));
+      const first = await owner.payment.update({
+        where: { tenantId_jobId: { tenantId: tenant.id, jobId: row.id } },
+        data: { checkoutExpiresAt: new Date(Date.now() - 60000) },
+      });
+      const before = mockCheckoutCalls;
+      await rejectStatus(() => payments.create(createInput(row)), 409);
+      assert.equal(mockCheckoutCalls, before);
+      await receive(hooks, signed(first));
+      const paid = (await counts(row.id)).payment;
+      assert.equal(paid.status, "SUCCEEDED");
+      assert.equal(paid.stripeCheckoutSessionId, first.stripeCheckoutSessionId);
+    },
+  );
+  await check(
+    "replacing a confirmed expired session preserves late delivery and rejects the retired key",
+    async () => {
+      const row = await boundJob();
+      const firstRequest = createInput(row);
+      await payments.create(firstRequest);
+      const first = (await counts(row.id)).payment;
+      await receive(hooks, signed(first, "checkout.session.expired"));
+      closedUnpaid.add(first.stripeCheckoutSessionId);
+      await payments.create(createInput(row));
+      const second = (await counts(row.id)).payment;
+      assert.notEqual(
+        first.stripeCheckoutSessionId,
+        second.stripeCheckoutSessionId,
+      );
+      await receive(hooks, signed(first, "checkout.session.expired"));
+      await rejectStatus(() => receive(hooks, signed(first)), 422);
+      assert.deepEqual((await counts(row.id)).payment, second);
+      await receive(hooks, signed(second, "checkout.session.expired"));
+      closedUnpaid.add(second.stripeCheckoutSessionId);
+      const before = mockCheckoutCalls;
+      await rejectStatus(() => payments.create(firstRequest), 409);
+      const other = await boundJob();
+      await rejectStatus(
+        () =>
+          payments.create({
+            ...createInput(other),
+            idempotencyKey: firstRequest.idempotencyKey,
+          }),
+        409,
+      );
+      assert.equal((await counts(other.id)).payment, null);
+      assert.equal(mockCheckoutCalls, before);
+    },
+  );
+  await check(
+    "full refund, stale partial, replacement, late prior success and second refund stay isolated",
+    async () => {
+      const row = await boundJob();
+      const payAndRefund = async (previous) => {
+        await payments.create(createInput(row));
+        const payment = (await counts(row.id)).payment;
+        assert.equal(payment.stripeChargeId, null);
+        if (previous) {
+          await receive(hooks, signed(previous));
+          assert.deepEqual((await counts(row.id)).payment, payment);
+        }
+        await receive(hooks, signed(payment));
+        const id = "ch_local_" + randomBytes(8).toString("hex");
+        const refund = (amount) =>
+          signed(payment, "charge.refunded", {
+            id,
+            amount: payment.amountTotalCents,
+            amount_refunded: amount,
+          });
+        await receive(hooks, refund(payment.amountTotalCents));
+        await receive(hooks, refund(1));
+        const settled = (await counts(row.id)).payment;
+        assert.equal(settled.status, "REFUNDED");
+        assert.equal(settled.refundStatus, "FULL");
+        assert.equal(settled.refundAmountCents, payment.amountTotalCents);
+        assert.equal(settled.stripeChargeId, id);
+        return settled;
+      };
+      const first = await payAndRefund(null);
+      const second = await payAndRefund(first);
+      assert.notEqual(first.stripeChargeId, second.stripeChargeId);
+    },
   );
 } catch (error) {
   if (interruption && error.message === "EXPECTED_LOCAL_INTERRUPTION")

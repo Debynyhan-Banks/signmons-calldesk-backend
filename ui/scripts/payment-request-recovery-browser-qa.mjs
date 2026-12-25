@@ -109,6 +109,7 @@ try {
     const expectedSyntheticFailures = [];
     const requestKeys = [];
     let active = false;
+    let expired = false;
     let createAttempts = 0;
     let recoverAttempts = 0;
     page.on("pageerror", (error) => errors.push(error.message));
@@ -141,14 +142,13 @@ try {
         path === `/jobs/${jobId}/payment-request`
       )
         return json({
-          paymentRequestId: active
-            ? "30000000-0000-4000-8000-000000000003"
-            : null,
-          status: active ? "PENDING" : "NOT_REQUESTED",
-          amountTotalCents: active ? 12500 : null,
-          currency: active ? "usd" : null,
-          requestedAt: active ? now : null,
-          checkoutExpiresAt: active ? expiresAt : null,
+          paymentRequestId:
+            active || expired ? "30000000-0000-4000-8000-000000000003" : null,
+          status: active || expired ? "PENDING" : "NOT_REQUESTED",
+          amountTotalCents: active || expired ? 12500 : null,
+          currency: active || expired ? "usd" : null,
+          requestedAt: active || expired ? now : null,
+          checkoutExpiresAt: active || expired ? expiresAt : null,
           requestActive: active,
         });
       if (
@@ -165,6 +165,9 @@ try {
         if (createAttempts === 1)
           return json({ message: "Synthetic lost response" }, 503);
         active = true;
+        expired = false;
+        if (createAttempts === 3)
+          return json({ message: "Synthetic accepted but response lost" }, 503);
         return json({
           paymentRequestId: "30000000-0000-4000-8000-000000000003",
           status: "PENDING",
@@ -181,13 +184,18 @@ try {
         path === `/jobs/${jobId}/payment-request/recover`
       ) {
         recoverAttempts += 1;
+        if (recoverAttempts === 1)
+          return json({ message: "Synthetic recovery unavailable" }, 503);
         return json({
           status: "payment_checkout",
           checkoutUrl,
           checkoutExpiresAt: expiresAt,
         });
       }
-      return json({ message: `Unexpected fixture request ${request.method()} ${path}` }, 500);
+      return json(
+        { message: `Unexpected fixture request ${request.method()} ${path}` },
+        500,
+      );
     });
 
     await page.goto(`${origin}/app/dispatch`, { waitUntil: "networkidle" });
@@ -211,23 +219,62 @@ try {
     assert.match(requestKeys[0], /^[0-9a-f-]{36}$/i);
     assert.equal(requestKeys[1], requestKeys[0]);
 
-    active = true;
-    await page.reload({ waitUntil: "networkidle" });
     const recover = page.getByRole("button", {
       name: "Recover active payment request",
     });
-    if ((await recover.count()) === 0) {
-      await page
-        .getByLabel("Firebase operator ID token")
-        .fill("synthetic-browser-fixture-token");
-      await page.getByRole("button", { name: "Connect" }).click();
-      await recover.waitFor();
-    }
+    const replace = page.getByRole("button", {
+      name: "Create replacement request",
+    });
+    const reload = async (button) => {
+      await page.reload({ waitUntil: "networkidle" });
+      if (await page.getByLabel("Firebase operator ID token").count()) {
+        await page
+          .getByLabel("Firebase operator ID token")
+          .fill("synthetic-browser-fixture-token");
+        await page.getByRole("button", { name: "Connect" }).click();
+      }
+      await button.waitFor();
+    };
+    // Lose a response after the server commits, then recover after reload.
+    active = false;
+    expired = true;
+    await reload(replace);
+    await replace.click();
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "Synthetic accepted but response lost" })
+      .waitFor();
+    assert.notEqual(requestKeys[2], requestKeys[1]);
+    const pendingKey = () =>
+      page.evaluate((id) => {
+        const key = Object.keys(sessionStorage).find(
+          (k) =>
+            k.startsWith("signmons:payment-request:") && k.endsWith(`:${id}`),
+        );
+        return key ? sessionStorage.getItem(key) : null;
+      }, jobId);
+    await reload(recover);
+    assert.equal(await pendingKey(), requestKeys[2]);
+    await recover.click();
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "Synthetic recovery unavailable" })
+      .waitFor();
+    assert.equal(await pendingKey(), requestKeys[2]);
     await recover.click();
     const recovered = page.getByRole("link", { name: "Open test checkout" });
     await recovered.waitFor();
     assert.equal(await recovered.getAttribute("href"), checkoutUrl);
-    assert.equal(recoverAttempts, 1);
+    assert.equal(recoverAttempts, 2);
+    assert.equal(await pendingKey(), null);
+    active = false;
+    expired = true;
+    await reload(replace);
+    await replace.click();
+    await recovered.waitFor();
+    assert.equal(createAttempts, 4);
+    assert.match(requestKeys[3], /^[0-9a-f-]{36}$/i);
+    assert.notEqual(requestKeys[3], requestKeys[2]);
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -235,14 +282,16 @@ try {
       true,
     );
     assert.deepEqual(errors, []);
-    assert.equal(expectedSyntheticFailures.length, 1);
+    assert.equal(expectedSyntheticFailures.length, 3);
     results.push({
       viewport: viewport.name,
       stableRetry: true,
       activeRecovery: true,
+      failedRecoveryPreservesKey: true,
+      replacementUsesNewKey: true,
       horizontalOverflow: false,
       errors: 0,
-      expectedSyntheticFailures: 1,
+      expectedSyntheticFailures: 3,
     });
     await page.close();
   }

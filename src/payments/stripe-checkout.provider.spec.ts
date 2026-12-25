@@ -4,6 +4,28 @@ import appConfig from "../config/app.config";
 import { StripeCheckoutProvider } from "./stripe-checkout.provider";
 
 const activeExpiresAt = Math.floor(Date.now() / 1000) + 60 * 60;
+const previous = {
+  sessionId: "cs_previous",
+  connectedAccountId: "acct_connected",
+  tenantId: "tenant",
+  jobId: "job",
+  paymentRequestId: "payment",
+  amountTotalCents: 12500,
+  currency: "usd",
+  paymentIntentId: null,
+  failed: false,
+};
+const expired = {
+  id: previous.sessionId,
+  mode: "payment",
+  livemode: false,
+  amount_total: 12500,
+  currency: "usd",
+  status: "expired",
+  payment_status: "unpaid",
+  expires_at: Math.floor(Date.now() / 1000) - 1,
+  metadata: { tenantId: "tenant", jobId: "job", paymentRequestId: "payment" },
+};
 
 describe("StripeCheckoutProvider", () => {
   let fetchMock: jest.SpiedFunction<typeof fetch>;
@@ -136,6 +158,77 @@ describe("StripeCheckoutProvider", () => {
     });
   });
 
+  it("checks the exact connected-account resource before confirming unpaid closure", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify(expired)));
+    const provider = new StripeCheckoutProvider(config({}));
+    await expect(provider.isClosedUnpaid(previous)).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.stripe.com/v1/checkout/sessions/cs_previous",
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({
+          "Stripe-Account": previous.connectedAccountId,
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    { status: "open" },
+    { status: "complete" },
+    { payment_status: "paid" },
+    { payment_status: "no_payment_required" },
+    { amount_total: 100 },
+    { currency: "eur" },
+    { livemode: true },
+    { metadata: { ...expired.metadata, jobId: "foreign" } },
+  ])(
+    "refuses replacement when the prior session is inconclusive %o",
+    async (changed) => {
+      fetchMock.mockResolvedValue(
+        new Response(JSON.stringify({ ...expired, ...changed })),
+      );
+      const provider = new StripeCheckoutProvider(config({}));
+      await expect(provider.isClosedUnpaid(previous)).resolves.toBe(false);
+    },
+  );
+
+  it.each([
+    ["processing", false],
+    ["succeeded", false],
+    ["requires_payment_method", true],
+    ["canceled", true],
+  ] as const)(
+    "checks the failed asynchronous intent state %s",
+    async (status, allowed) => {
+      fetchMock.mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            ...expired,
+            status: "complete",
+            payment_intent: { id: "pi_previous", status },
+          }),
+        ),
+      );
+      const provider = new StripeCheckoutProvider(config({}));
+      await expect(
+        provider.isClosedUnpaid({
+          ...previous,
+          failed: true,
+          paymentIntentId: "pi_previous",
+        }),
+      ).resolves.toBe(allowed);
+    },
+  );
+
+  it("fails closed on a failed lookup, sanitized for the operator", async () => {
+    fetchMock.mockRejectedValue(new Error("private provider result"));
+    const provider = new StripeCheckoutProvider(config({}));
+    await expect(provider.isClosedUnpaid(previous)).rejects.toThrow(
+      "Secure payment checkout is temporarily unavailable.",
+    );
+  });
+
   it("does not recover a completed Checkout", async () => {
     fetchMock.mockResolvedValue(
       new Response(
@@ -165,6 +258,7 @@ function config(
 ): ConfigType<typeof appConfig> {
   return {
     stripeSecretKey: "sk_test_not_real",
+    stripeWebhookLivemode: false,
     customerPaymentReturnUrl: "https://app.example.test/payment/status",
     ...overrides,
   } as ConfigType<typeof appConfig>;

@@ -10,6 +10,7 @@ import { JobStatus, PaymentStatus, RefundStatus } from "@prisma/client";
 import type { PrismaService } from "../prisma/prisma.service";
 import type { PaymentCheckoutProvider } from "./interfaces/payment-checkout-provider.interface";
 import { PaymentRequestsService } from "./payment-requests.service";
+import { checkoutReference, RETIRED_CHECKOUT } from "./checkout-attempt";
 
 const tenantId = "10000000-0000-4000-8000-000000000001";
 const jobId = "20000000-0000-4000-8000-000000000002";
@@ -24,17 +25,15 @@ describe("PaymentRequestsService", () => {
     job: { findFirst: jest.fn(), updateMany: jest.fn() },
     tenantSubscription: { findFirst: jest.fn() },
     payment: {
+      create: jest.fn(),
       updateMany: jest.fn(),
       findFirst: jest.fn(),
     },
-    auditLog: { create: jest.fn() },
+    auditLog: { create: jest.fn(), findFirst: jest.fn() },
   };
   const prisma = {
     job: { findFirst: jest.fn() },
-    payment: {
-      create: jest.fn(),
-      updateMany: jest.fn(),
-    },
+
     stripeEvent: { findMany: jest.fn() },
     auditLog: { create: jest.fn() },
     $transaction: jest.fn((callback: (client: typeof transaction) => unknown) =>
@@ -44,6 +43,7 @@ describe("PaymentRequestsService", () => {
   const provider: jest.Mocked<PaymentCheckoutProvider> = {
     createCheckout: jest.fn(),
     recoverCheckout: jest.fn(),
+    isClosedUnpaid: jest.fn(),
   };
   const service = new PaymentRequestsService(
     prisma as unknown as PrismaService,
@@ -52,14 +52,15 @@ describe("PaymentRequestsService", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    prisma.payment.create.mockResolvedValue({ id: "payment-1" });
-    prisma.payment.updateMany.mockResolvedValue({ count: 1 });
+    transaction.payment.create.mockResolvedValue({ id: "payment-1" });
     transaction.payment.updateMany.mockResolvedValue({ count: 1 });
     transaction.job.updateMany.mockResolvedValue({ count: 1 });
     transaction.tenantSubscription.findFirst.mockResolvedValue({
       planId: "growth",
     });
     transaction.auditLog.create.mockResolvedValue({ id: "audit-1" });
+    transaction.auditLog.findFirst.mockResolvedValue(null);
+    provider.isClosedUnpaid.mockResolvedValue(true);
     transaction.payment.findFirst.mockResolvedValue(paymentRecord());
     provider.createCheckout.mockResolvedValue({
       sessionId: "cs_test_private",
@@ -89,7 +90,7 @@ describe("PaymentRequestsService", () => {
       currency: "usd",
       label: "Required service deposit",
     });
-    expect(prisma.payment.create).toHaveBeenCalledWith({
+    expect(transaction.payment.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         tenantId,
         jobId,
@@ -144,6 +145,7 @@ describe("PaymentRequestsService", () => {
       .digest("hex");
     const existing = paymentRecord({
       requestKeyHash,
+      requestedAt: new Date(),
       stripeCheckoutSessionId: "cs_test_private",
     });
     prisma.job.findFirst.mockResolvedValue(jobRecord({ payment: existing }));
@@ -152,8 +154,7 @@ describe("PaymentRequestsService", () => {
 
     const result = await service.create(createInput());
 
-    expect(prisma.payment.create).not.toHaveBeenCalled();
-    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    expect(transaction.payment.create).not.toHaveBeenCalled();
     expect(provider.createCheckout).toHaveBeenCalledTimes(1);
     expect(transaction.auditLog.create).not.toHaveBeenCalled();
     expect(result.checkoutUrl).toBe("https://checkout.stripe.test/session");
@@ -166,7 +167,7 @@ describe("PaymentRequestsService", () => {
       NotFoundException,
     );
     expect(provider.createCheckout).not.toHaveBeenCalled();
-    expect(prisma.payment.create).not.toHaveBeenCalled();
+    expect(transaction.payment.create).not.toHaveBeenCalled();
   });
 
   it("fails closed when required pricing is missing", async () => {
@@ -196,11 +197,13 @@ describe("PaymentRequestsService", () => {
     expect(provider.createCheckout).not.toHaveBeenCalled();
   });
 
-  it("allows a new request key after the prior checkout expires", async () => {
+  it("allows a new key after confirming provider expiry, retaining only prior fingerprints", async () => {
     prisma.job.findFirst.mockResolvedValue(
       jobRecord({
         payment: paymentRecord({
           requestKeyHash: "expired-request-key-hash",
+          stripeCheckoutSessionId: "cs_prior",
+          stripePaymentIntentId: "pi_prior",
           checkoutExpiresAt: new Date(Date.now() - 60_000),
         }),
       }),
@@ -208,12 +211,24 @@ describe("PaymentRequestsService", () => {
 
     const result = await service.create(createInput());
 
-    expect(prisma.payment.updateMany).toHaveBeenCalledWith(
+    expect(provider.isClosedUnpaid).toHaveBeenCalledWith({
+      sessionId: "cs_prior",
+      paymentIntentId: "pi_prior",
+      connectedAccountId: "acct_connected",
+      tenantId,
+      jobId,
+      paymentRequestId: "payment-1",
+      currency: "usd",
+      amountTotalCents: 12500,
+      failed: false,
+    });
+    expect(transaction.payment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           tenantId,
           id: "payment-1",
-          OR: expect.any(Array),
+          stripeCheckoutSessionId: "cs_prior",
+          status: PaymentStatus.PENDING,
         }),
         data: expect.objectContaining({
           status: PaymentStatus.PENDING,
@@ -223,6 +238,21 @@ describe("PaymentRequestsService", () => {
             .digest("hex"),
         }),
       }),
+    );
+    expect(transaction.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: RETIRED_CHECKOUT,
+        tenantId,
+        entityId: "payment-1",
+        metadata: expect.objectContaining({
+          sessionRef: checkoutReference("acct_connected", "cs_prior"),
+          intentRef: checkoutReference("acct_connected", "pi_prior"),
+          requestKeyHash: "expired-request-key-hash",
+        }),
+      }),
+    });
+    expect(JSON.stringify(transaction.auditLog.create.mock.calls)).not.toMatch(
+      /acct_connected|cs_prior|pi_prior/,
     );
     expect(provider.createCheckout).toHaveBeenCalledTimes(1);
     expect(result.checkoutUrl).toBe("https://checkout.stripe.test/session");
@@ -245,6 +275,201 @@ describe("PaymentRequestsService", () => {
       ConflictException,
     );
     expect(provider.createCheckout).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    PaymentStatus.PENDING,
+    PaymentStatus.FAILED,
+    PaymentStatus.CANCELED,
+  ])(
+    "preserves the %s session for a late event unless the provider confirms closure",
+    async (status) => {
+      prisma.job.findFirst.mockResolvedValue(
+        jobRecord({
+          payment: paymentRecord({
+            status,
+            checkoutExpiresAt: new Date(Date.now() - 1),
+          }),
+        }),
+      );
+      provider.isClosedUnpaid.mockResolvedValue(false);
+      await expect(service.create(createInput())).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(provider.isClosedUnpaid).toHaveBeenCalledTimes(1);
+      expect(transaction.payment.updateMany).not.toHaveBeenCalled();
+      expect(provider.createCheckout).not.toHaveBeenCalled();
+    },
+  );
+
+  it("will not issue Checkout if a webhook wins the reservation race", async () => {
+    prisma.job.findFirst.mockResolvedValue(
+      jobRecord({
+        payment: paymentRecord({ checkoutExpiresAt: new Date(Date.now() - 1) }),
+      }),
+    );
+    transaction.payment.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(service.create(createInput())).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(provider.isClosedUnpaid).toHaveBeenCalledTimes(1);
+    expect(provider.createCheckout).not.toHaveBeenCalled();
+    expect(transaction.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it("does not return a stale URL when the persisted attempt changed", async () => {
+    prisma.job.findFirst.mockResolvedValue(jobRecord());
+    transaction.payment.updateMany.mockResolvedValueOnce({ count: 0 });
+    transaction.payment.findFirst.mockResolvedValueOnce(null);
+    await expect(service.create(createInput())).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(transaction.payment.findFirst).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        requestKeyHash: createHash("sha256")
+          .update(idempotencyKey)
+          .digest("hex"),
+        stripeCheckoutSessionId: "cs_test_private",
+        status: PaymentStatus.PENDING,
+      }),
+    });
+  });
+
+  it("resets all charge and refund identifiers after a verified full refund", async () => {
+    prisma.job.findFirst.mockResolvedValue(
+      jobRecord({
+        payment: paymentRecord({
+          status: PaymentStatus.REFUNDED,
+          refundStatus: RefundStatus.FULL,
+          refundAmountCents: 12500,
+          stripeChargeId: "ch_old",
+          stripeRefundId: "re_old",
+          stripeCheckoutSessionId: "cs_old",
+          stripePaymentIntentId: "pi_old",
+        }),
+      }),
+    );
+    await service.create(createInput());
+    expect(provider.isClosedUnpaid).not.toHaveBeenCalled();
+    expect(transaction.payment.updateMany).toHaveBeenNthCalledWith(1, {
+      where: expect.objectContaining({
+        stripeChargeId: "ch_old",
+        status: PaymentStatus.REFUNDED,
+      }),
+      data: expect.objectContaining({
+        stripeChargeId: null,
+        stripeRefundId: null,
+        stripeCheckoutSessionId: null,
+        stripePaymentIntentId: null,
+        refundStatus: RefundStatus.NONE,
+        refundAmountCents: null,
+      }),
+    });
+    expect(transaction.auditLog.create).toHaveBeenNthCalledWith(1, {
+      data: expect.objectContaining({
+        metadata: expect.objectContaining({
+          chargeRef: checkoutReference("acct_connected", "ch_old"),
+        }),
+      }),
+    });
+  });
+
+  it.each([false, true])(
+    "rolls back a retired key before opening checkout (replacement %s)",
+    async (replacement) => {
+      prisma.job.findFirst.mockResolvedValue(
+        jobRecord({
+          payment: replacement
+            ? paymentRecord({ checkoutExpiresAt: new Date(Date.now() - 1) })
+            : null,
+        }),
+      );
+      transaction.auditLog.findFirst.mockResolvedValue({
+        id: "retired-attempt",
+      });
+      await expect(service.create(createInput())).rejects.toThrow(
+        "This request key has already been retired.",
+      );
+      expect(transaction.auditLog.findFirst).toHaveBeenCalledWith({
+        where: {
+          tenantId,
+          entityType: "Payment",
+          action: RETIRED_CHECKOUT,
+          metadata: {
+            path: ["requestKeyHash"],
+            equals: createHash("sha256").update(idempotencyKey).digest("hex"),
+          },
+        },
+        select: { id: true },
+      });
+      expect(provider.createCheckout).not.toHaveBeenCalled();
+      expect(transaction.auditLog.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a conflicting refund record even if the provider lookup could return unpaid", async () => {
+    prisma.job.findFirst.mockResolvedValue(
+      jobRecord({ payment: paymentRecord({ status: PaymentStatus.REFUNDED }) }),
+    );
+    await expect(service.create(createInput())).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(provider.isClosedUnpaid).not.toHaveBeenCalled();
+    expect(provider.createCheckout).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ageMinutes: 4, sameKey: true, session: false },
+    { ageMinutes: 6, sameKey: false, session: false },
+    { ageMinutes: 1441, sameKey: true, session: false },
+    { ageMinutes: 1441, sameKey: true, session: true },
+  ])(
+    "protects a reservation from an unsafe retry (%o)",
+    async ({ ageMinutes, sameKey, session }) => {
+      prisma.job.findFirst.mockResolvedValue(
+        jobRecord({
+          payment: paymentRecord({
+            stripeCheckoutSessionId: session ? "cs_test_private" : null,
+            checkoutExpiresAt: session ? expiresAt : null,
+            stripePaymentIntentId: null,
+            requestedAt: new Date(Date.now() - ageMinutes * 60_000),
+            requestKeyHash: sameKey
+              ? createHash("sha256").update(idempotencyKey).digest("hex")
+              : "other",
+          }),
+        }),
+      );
+      await expect(service.create(createInput())).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(provider.createCheckout).not.toHaveBeenCalled();
+      expect(transaction.payment.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uses the original key and reservation age to recover a lost response after the hold", async () => {
+    const requestedAt = new Date(Date.now() - 6 * 60_000);
+    prisma.job.findFirst.mockResolvedValue(
+      jobRecord({
+        payment: paymentRecord({
+          stripeCheckoutSessionId: null,
+          stripePaymentIntentId: null,
+          checkoutExpiresAt: null,
+          requestedAt,
+          requestKeyHash: createHash("sha256")
+            .update(idempotencyKey)
+            .digest("hex"),
+        }),
+      }),
+    );
+    await service.create(createInput());
+    expect(transaction.payment.updateMany).toHaveBeenNthCalledWith(1, {
+      where: expect.any(Object),
+      data: expect.objectContaining({ requestedAt }),
+    });
+    expect(provider.createCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({ idempotencyKey }),
+    );
   });
 
   it("marks and audits a reserved request when checkout creation fails", async () => {

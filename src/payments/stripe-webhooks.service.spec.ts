@@ -9,6 +9,7 @@ import type { ConfigType } from "@nestjs/config";
 import appConfig from "../config/app.config";
 import type { PrismaService } from "../prisma/prisma.service";
 import { StripeWebhooksService } from "./stripe-webhooks.service";
+import { checkoutReference } from "./checkout-attempt";
 
 const webhookSecret = "whsec_test_webhook_secret";
 const tenantId = "10000000-0000-4000-8000-000000000001";
@@ -26,9 +27,10 @@ describe("StripeWebhooksService", () => {
       update: jest.fn(),
     },
     payment: { findFirst: jest.fn(), update: jest.fn() },
-    auditLog: { create: jest.fn() },
+    auditLog: { create: jest.fn(), findFirst: jest.fn() },
   };
   const prisma = {
+    auditLog: { findFirst: jest.fn() },
     tenantOrganization: { findFirst: jest.fn() },
     payment: { findFirst: jest.fn() },
     $transaction: jest.fn((callback: (client: typeof transaction) => unknown) =>
@@ -46,6 +48,8 @@ describe("StripeWebhooksService", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.auditLog.findFirst.mockResolvedValue(null);
+    transaction.auditLog.findFirst.mockResolvedValue(null);
     prisma.tenantOrganization.findFirst.mockResolvedValue({ id: tenantId });
     prisma.payment.findFirst.mockResolvedValue(payment());
     transaction.$queryRaw.mockResolvedValue([{ id: paymentId }]);
@@ -129,6 +133,178 @@ describe("StripeWebhooksService", () => {
     expect(
       JSON.stringify(transaction.stripeEvent.createMany.mock.calls),
     ).not.toContain("customer_email");
+  });
+
+  it.each(["no_payment_required", "unpaid", undefined])(
+    "keeps a positive amount pending for completed status %p",
+    async (paymentStatus) => {
+      const request = signedRequest(
+        event("checkout.session.completed", {
+          id: "cs_test_success",
+          payment_status: paymentStatus,
+          amount_total: 10000,
+          currency: "usd",
+        }),
+      );
+      await service.receive(request.body, request.header);
+      expect(transaction.payment.update).not.toHaveBeenCalled();
+      expect(transaction.auditLog.create).not.toHaveBeenCalled();
+      expect(transaction.stripeEvent.update).toHaveBeenCalled();
+    },
+  );
+
+  it.each(["unpaid", "no_payment_required"])(
+    "refuses contradictory asynchronous success with status %p",
+    async (paymentStatus) => {
+      const request = signedRequest(
+        event("checkout.session.async_payment_succeeded", {
+          id: "cs_test_success",
+          payment_intent: "pi_test_success",
+          payment_status: paymentStatus,
+          amount_total: 10000,
+          currency: "usd",
+        }),
+      );
+      await expect(
+        service.receive(request.body, request.header),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(transaction.payment.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it("applies a signed asynchronous success for the exact session", async () => {
+    const request = signedRequest(
+      event("checkout.session.async_payment_succeeded", {
+        id: "cs_test_success",
+        payment_intent: "pi_test_success",
+        amount_total: 10000,
+        currency: "usd",
+      }),
+    );
+    await service.receive(request.body, request.header);
+    expect(transaction.payment.update).toHaveBeenCalledWith({
+      where: expect.any(Object),
+      data: expect.objectContaining({ status: PaymentStatus.SUCCEEDED }),
+    });
+  });
+
+  it("does not rebind a known payment intent from a conflicting paid event", async () => {
+    const request = signedRequest(
+      event("checkout.session.completed", {
+        id: "cs_test_success",
+        payment_status: "paid",
+        payment_intent: "pi_other",
+        amount_total: 10000,
+        currency: "usd",
+      }),
+    );
+    await expect(
+      service.receive(request.body, request.header),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(transaction.payment.update).not.toHaveBeenCalled();
+  });
+
+  it.each([2500, 5000, 10000])(
+    "retains a cumulative refund of %i when an older snapshot arrives",
+    async (refundAmountCents) => {
+      transaction.payment.findFirst.mockResolvedValue(
+        payment({
+          status:
+            refundAmountCents === 10000
+              ? PaymentStatus.REFUNDED
+              : PaymentStatus.SUCCEEDED,
+          refundStatus:
+            refundAmountCents === 10000
+              ? RefundStatus.FULL
+              : RefundStatus.PARTIAL,
+          stripeChargeId: "ch_test_refund",
+          refundAmountCents,
+        }),
+      );
+      const request = signedRequest(
+        event("charge.refunded", {
+          id: "ch_test_refund",
+          payment_intent: "pi_test_success",
+          amount: 10000,
+          amount_refunded: 2500,
+          currency: "usd",
+        }),
+      );
+      await service.receive(request.body, request.header);
+      expect(transaction.payment.update).not.toHaveBeenCalled();
+      expect(transaction.auditLog.create).not.toHaveBeenCalled();
+      expect(transaction.stripeEvent.update).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("records a verified late event for a refunded session without changing its replacement", async () => {
+    prisma.payment.findFirst.mockResolvedValue(null);
+    prisma.auditLog.findFirst.mockResolvedValue({
+      entityId: paymentId,
+      metadata: {
+        jobId,
+        status: PaymentStatus.REFUNDED,
+        amountTotalCents: 10000,
+        currency: "usd",
+        intentRef: checkoutReference(accountId, "pi_retired"),
+      },
+    });
+    const request = signedRequest(
+      event("checkout.session.completed", {
+        id: "cs_retired",
+        payment_status: "paid",
+        payment_intent: "pi_retired",
+        amount_total: 10000,
+        currency: "usd",
+        metadata: { jobId, tenantId, paymentRequestId: paymentId },
+      }),
+    );
+    await service.receive(request.body, request.header);
+    expect(prisma.auditLog.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          tenantId,
+          metadata: {
+            path: ["sessionRef"],
+            equals: checkoutReference(accountId, "cs_retired"),
+          },
+        }),
+      }),
+    );
+    expect(transaction.stripeEvent.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          payload: expect.objectContaining({ retired: true, paymentId }),
+        }),
+      }),
+    );
+    expect(transaction.payment.update).not.toHaveBeenCalled();
+  });
+
+  it("requires reconciliation for a late paid event conflicting with confirmed expiry", async () => {
+    prisma.payment.findFirst.mockResolvedValue(null);
+    prisma.auditLog.findFirst.mockResolvedValue({
+      entityId: paymentId,
+      metadata: {
+        jobId,
+        status: PaymentStatus.CANCELED,
+        amountTotalCents: 10000,
+        currency: "usd",
+      },
+    });
+    const request = signedRequest(
+      event("checkout.session.completed", {
+        id: "cs_retired",
+        payment_status: "paid",
+        amount_total: 10000,
+        currency: "usd",
+      }),
+    );
+    await expect(
+      service.receive(request.body, request.header),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(transaction.stripeEvent.createMany).not.toHaveBeenCalled();
+    expect(transaction.payment.update).not.toHaveBeenCalled();
   });
 
   it("rejects invalid signatures before database access", async () => {

@@ -18,6 +18,7 @@ import {
 } from "@prisma/client";
 import appConfig from "../config/app.config";
 import { PrismaService } from "../prisma/prisma.service";
+import { checkoutReference, RETIRED_CHECKOUT } from "./checkout-attempt";
 
 const SIGNATURE_TOLERANCE_SECONDS = 300;
 const HANDLED_EVENTS = new Set([
@@ -76,7 +77,7 @@ export class StripeWebhooksService {
 
     const payment = await this.findPayment(tenant.id, event.account, event);
     if (!payment) {
-      throw new NotFoundException("Webhook payment is not recognized.");
+      return this.receiveRetired(tenant.id, event);
     }
 
     // Preserve early payload validation; only the locked reread decides state.
@@ -102,24 +103,22 @@ export class StripeWebhooksService {
         event,
         transaction,
       );
+      if (!currentPayment) {
+        return this.receiveRetired(tenant.id, event, transaction);
+      }
       if (
-        !currentPayment ||
         currentPayment.id !== payment.id ||
         currentPayment.jobId !== payment.jobId
       ) {
         throw new NotFoundException("Webhook payment is no longer current.");
       }
       const transition = this.transition(event, currentPayment);
-      const inserted = await transaction.stripeEvent.createMany({
-        data: {
-          tenantId: tenant.id,
-          stripeEventId: event.id,
-          type: event.type,
-          payload: this.auditPayload(event, currentPayment.id),
-          processingStatus: StripeEventStatus.PENDING,
-        },
-        skipDuplicates: true,
-      });
+      const inserted = await this.recordEvent(
+        transaction,
+        tenant.id,
+        event,
+        currentPayment.id,
+      );
       if (inserted.count === 0) {
         return { received: true, handled: true, duplicate: true };
       }
@@ -152,20 +151,120 @@ export class StripeWebhooksService {
           },
         });
       }
-      await transaction.stripeEvent.update({
-        where: {
-          tenantId_stripeEventId: {
-            tenantId: tenant.id,
-            stripeEventId: event.id,
-          },
-        },
-        data: {
-          processingStatus: StripeEventStatus.PROCESSED,
-          processedAt: new Date(),
-          errorMessage: null,
-        },
-      });
+      await this.markProcessed(transaction, tenant.id, event.id);
       return { received: true, handled: true, duplicate: false };
+    });
+  }
+
+  /** A retired attempt can explain late delivery, never settle a new attempt. */
+  private async receiveRetired(
+    tenantId: string,
+    event: StripeEvent,
+    client?: Prisma.TransactionClient,
+  ) {
+    const object = event.data.object;
+    const refund = event.type === "charge.refunded";
+    const checkout = event.type.startsWith("checkout.session.");
+    const id = this.prefixed(
+      object.id,
+      checkout ? "cs_" : refund ? "ch_" : "pi_",
+    );
+    if (!id) throw new NotFoundException("Webhook payment is not recognized.");
+    const prior = await (client ?? this.prisma).auditLog.findFirst({
+      where: {
+        tenantId,
+        entityType: "Payment",
+        action: RETIRED_CHECKOUT,
+        metadata: {
+          path: [checkout ? "sessionRef" : refund ? "chargeRef" : "intentRef"],
+          equals: checkoutReference(event.account, id),
+        },
+      },
+      select: { entityId: true, metadata: true },
+    });
+    const retired = this.record(prior?.metadata);
+    const intent = this.prefixed(object.payment_intent, "pi_");
+    if (
+      !prior ||
+      !retired ||
+      typeof retired.jobId !== "string" ||
+      !this.metadataMatches(object, tenantId, prior.entityId, retired.jobId) ||
+      (refund && (!intent || !retired.intentRef)) ||
+      (intent &&
+        retired.intentRef &&
+        retired.intentRef !== checkoutReference(event.account, intent))
+    ) {
+      throw new NotFoundException("Webhook payment is not recognized.");
+    }
+    if (
+      refund ||
+      event.type === "checkout.session.async_payment_succeeded" ||
+      (event.type === "checkout.session.completed" &&
+        object.payment_status === "paid")
+    ) {
+      // An unexpected settlement for a provider-confirmed unpaid session
+      // requires reconciliation. Do not silently acknowledge or credit it.
+      if (
+        retired.status !== PaymentStatus.REFUNDED ||
+        retired.amountTotalCents !==
+          (refund ? object.amount : object.amount_total) ||
+        retired.currency !== object.currency
+      ) {
+        throw new UnprocessableEntityException(
+          "Retired checkout requires reconciliation.",
+        );
+      }
+    }
+    const acknowledge = async (tx: Prisma.TransactionClient) => {
+      const inserted = await this.recordEvent(
+        tx,
+        tenantId,
+        event,
+        prior.entityId,
+        true,
+      );
+      if (inserted.count) await this.markProcessed(tx, tenantId, event.id);
+      return { received: true, handled: true, duplicate: inserted.count === 0 };
+    };
+    return client ? acknowledge(client) : this.prisma.$transaction(acknowledge);
+  }
+
+  private recordEvent(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    event: StripeEvent,
+    paymentId: string,
+    retired = false,
+  ) {
+    return tx.stripeEvent.createMany({
+      data: {
+        tenantId,
+        stripeEventId: event.id,
+        type: event.type,
+        payload: {
+          type: event.type,
+          paymentId,
+          created: event.created,
+          ...(retired ? { retired: true } : {}),
+        },
+        processingStatus: StripeEventStatus.PENDING,
+      },
+      skipDuplicates: true,
+    });
+  }
+
+  private markProcessed(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    stripeEventId: string,
+  ) {
+    return tx.stripeEvent.update({
+      where: { tenantId_stripeEventId: { tenantId, stripeEventId } },
+      data: {
+        processingStatus: StripeEventStatus.PROCESSED,
+        processedAt: new Date(),
+        errorMessage: null,
+      },
     });
   }
 
@@ -227,7 +326,6 @@ export class StripeWebhooksService {
     client: Prisma.TransactionClient = this.prisma,
   ) {
     const object = event.data.object;
-    const metadata = this.record(object.metadata);
     let resource: Prisma.PaymentWhereInput | null = null;
     if (event.type.startsWith("checkout.session.")) {
       const sessionId = this.prefixed(object.id, "cs_");
@@ -267,15 +365,27 @@ export class StripeWebhooksService {
     )
       return null;
 
+    return this.metadataMatches(object, tenantId, payment.id, payment.jobId)
+      ? payment
+      : null;
+  }
+
+  private metadataMatches(
+    object: StripeObject,
+    tenantId: string,
+    paymentId: string,
+    jobId: string,
+  ) {
+    const metadata = this.record(object.metadata);
     for (const [key, expected] of [
-      ["paymentRequestId", payment.id],
-      ["jobId", payment.jobId],
+      ["paymentRequestId", paymentId],
+      ["jobId", jobId],
       ["tenantId", tenantId],
     ] as const) {
       if (metadata && key in metadata && metadata[key] !== expected)
-        return null;
+        return false;
     }
-    return payment;
+    return true;
   }
 
   private transition(
@@ -283,6 +393,8 @@ export class StripeWebhooksService {
     payment: {
       status: PaymentStatus;
       refundStatus: RefundStatus;
+      refundAmountCents: number | null;
+      stripePaymentIntentId: string | null;
       amountTotalCents: number;
       currency: string;
     },
@@ -290,8 +402,7 @@ export class StripeWebhooksService {
     const object = event.data.object;
     if (
       event.type === "checkout.session.completed" &&
-      object.payment_status !== "paid" &&
-      object.payment_status !== "no_payment_required"
+      object.payment_status !== "paid"
     ) {
       return {};
     }
@@ -299,12 +410,29 @@ export class StripeWebhooksService {
       event.type === "checkout.session.completed" ||
       event.type === "checkout.session.async_payment_succeeded"
     ) {
+      if (
+        event.type === "checkout.session.async_payment_succeeded" &&
+        object.payment_status !== undefined &&
+        object.payment_status !== "paid"
+      ) {
+        throw new UnprocessableEntityException(
+          "Asynchronous checkout status conflicts with payment success.",
+        );
+      }
       this.assertExpectedMoney(object, payment);
       if (payment.status === PaymentStatus.REFUNDED) return {};
+      const intent = this.prefixed(object.payment_intent, "pi_");
+      if (
+        intent &&
+        payment.stripePaymentIntentId &&
+        payment.stripePaymentIntentId !== intent
+      )
+        throw new UnprocessableEntityException(
+          "Stripe payment intent does not match the checkout.",
+        );
       return {
         status: PaymentStatus.SUCCEEDED,
-        stripePaymentIntentId:
-          this.prefixed(object.payment_intent, "pi_") ?? undefined,
+        stripePaymentIntentId: intent ?? undefined,
       };
     }
     if (
@@ -332,6 +460,13 @@ export class StripeWebhooksService {
           "Stripe refund amount is invalid.",
         );
       }
+      // Stripe snapshots are cumulative and can arrive out of order.
+      if (
+        payment.status === PaymentStatus.REFUNDED ||
+        payment.refundStatus === RefundStatus.FULL ||
+        refunded <= (payment.refundAmountCents ?? 0)
+      )
+        return {};
       return {
         status: refunded === amount ? PaymentStatus.REFUNDED : payment.status,
         refundStatus:
@@ -373,14 +508,6 @@ export class StripeWebhooksService {
         ? { stripeChargeId: transition.stripeChargeId }
         : {}),
     };
-  }
-
-  private auditPayload(event: StripeEvent, paymentId: string) {
-    return {
-      type: event.type,
-      paymentId,
-      created: event.created,
-    } satisfies Prisma.InputJsonObject;
   }
 
   private isEvent(value: unknown): value is StripeEvent {

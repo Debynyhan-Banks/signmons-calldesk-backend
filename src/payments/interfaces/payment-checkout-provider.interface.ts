@@ -26,6 +26,16 @@ export type RecoverCheckoutResult = {
   expiresAt: Date;
 };
 
+export type PriorCheckout = RecoverCheckoutRequest & {
+  paymentIntentId: string | null;
+  tenantId: string;
+  jobId: string;
+  paymentRequestId: string;
+  amountTotalCents: number;
+  currency: string;
+  failed: boolean;
+};
+
 export interface PaymentCheckoutProvider {
   createCheckout(
     request: CreateCheckoutRequest,
@@ -33,4 +43,5 @@ export interface PaymentCheckoutProvider {
   recoverCheckout(
     request: RecoverCheckoutRequest,
   ): Promise<RecoverCheckoutResult | null>;
+  isClosedUnpaid(request: PriorCheckout): Promise<boolean>;
 }

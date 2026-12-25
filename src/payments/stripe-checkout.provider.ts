@@ -9,6 +9,7 @@ import type {
   CheckoutRequestResult,
   CreateCheckoutRequest,
   PaymentCheckoutProvider,
+  PriorCheckout,
   RecoverCheckoutRequest,
   RecoverCheckoutResult,
 } from "./interfaces/payment-checkout-provider.interface";
@@ -48,7 +49,7 @@ export class StripeCheckoutProvider implements PaymentCheckoutProvider {
       if (
         typeof session.id !== "string" ||
         typeof session.url !== "string" ||
-        typeof session.expires_at !== "number"
+        !Number.isSafeInteger(session.expires_at)
       ) {
         throw new Error("Stripe Checkout returned an invalid response.");
       }
@@ -60,7 +61,7 @@ export class StripeCheckoutProvider implements PaymentCheckoutProvider {
             ? session.payment_intent
             : null,
         checkoutUrl: session.url,
-        expiresAt: new Date(session.expires_at * 1000),
+        expiresAt: new Date(Number(session.expires_at) * 1000),
       };
     } catch {
       throw new ServiceUnavailableException(
@@ -69,13 +70,11 @@ export class StripeCheckoutProvider implements PaymentCheckoutProvider {
     }
   }
 
-  async recoverCheckout(
-    request: RecoverCheckoutRequest,
-  ): Promise<RecoverCheckoutResult | null> {
+  private async lookup(request: RecoverCheckoutRequest, expandIntent = false) {
     const secretKey = this.secretKey();
     try {
       const response = await fetch(
-        `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(request.sessionId)}`,
+        `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(request.sessionId)}${expandIntent ? "?expand%5B%5D=payment_intent" : ""}`,
         {
           method: "GET",
           headers: {
@@ -91,14 +90,65 @@ export class StripeCheckoutProvider implements PaymentCheckoutProvider {
         session.id !== request.sessionId ||
         typeof session.status !== "string" ||
         typeof session.payment_status !== "string" ||
-        typeof session.expires_at !== "number"
+        !Number.isSafeInteger(session.expires_at)
       ) {
         throw new Error("Stripe Checkout returned an invalid response.");
       }
+      return session;
+    } catch {
+      throw new ServiceUnavailableException(
+        "Secure payment checkout is temporarily unavailable.",
+      );
+    }
+  }
+
+  async isClosedUnpaid(request: PriorCheckout): Promise<boolean> {
+    const session = await this.lookup(request, request.failed);
+    const metadata = session.metadata as Record<string, unknown> | undefined;
+    if (
+      session.livemode !== this.config.stripeWebhookLivemode ||
+      session.mode !== "payment" ||
+      session.payment_status !== "unpaid" ||
+      session.amount_total !== request.amountTotalCents ||
+      session.currency !== request.currency ||
+      metadata?.tenantId !== request.tenantId ||
+      metadata.jobId !== request.jobId ||
+      metadata.paymentRequestId !== request.paymentRequestId
+    )
+      return false;
+
+    const intent = session.payment_intent;
+    const expanded =
+      intent && typeof intent === "object"
+        ? (intent as Record<string, unknown>)
+        : null;
+    const intentId = typeof intent === "string" ? intent : expanded?.id;
+    if (request.paymentIntentId && request.paymentIntentId !== intentId)
+      return false;
+    if (session.status === "expired") return true;
+
+    // Complete + unpaid can still mean processing. Only a signed failure
+    // together with a closed session and failed intent permits replacement.
+    return (
+      request.failed &&
+      session.status === "complete" &&
+      typeof intentId === "string" &&
+      intentId.startsWith("pi_") &&
+      (expanded?.status === "canceled" ||
+        expanded?.status === "requires_payment_method")
+    );
+  }
+
+  async recoverCheckout(
+    request: RecoverCheckoutRequest,
+  ): Promise<RecoverCheckoutResult | null> {
+    const session = await this.lookup(request);
+    try {
+      const expiresAt = new Date(Number(session.expires_at) * 1000);
       if (
         session.status !== "open" ||
         session.payment_status !== "unpaid" ||
-        session.expires_at * 1000 <= Date.now()
+        expiresAt.getTime() <= Date.now()
       ) {
         return null;
       }
@@ -114,7 +164,7 @@ export class StripeCheckoutProvider implements PaymentCheckoutProvider {
       }
       return {
         checkoutUrl: checkoutUrl.toString(),
-        expiresAt: new Date(session.expires_at * 1000),
+        expiresAt,
       };
     } catch {
       throw new ServiceUnavailableException(

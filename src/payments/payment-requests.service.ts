@@ -11,6 +11,7 @@ import {
 import {
   AuditActorType,
   JobStatus,
+  type Payment,
   PaymentStatus,
   Prisma,
   RefundStatus,
@@ -24,12 +25,25 @@ import {
 } from "../scheduling/calendar-operation-guard";
 import type { PaymentCheckoutProvider } from "./interfaces/payment-checkout-provider.interface";
 import { PAYMENT_CHECKOUT_PROVIDER } from "./payments.constants";
+import { checkoutReference, RETIRED_CHECKOUT } from "./checkout-attempt";
 
 type PaymentRequirement = {
   kind: "DEPOSIT" | "SERVICE_FEE" | "DEPOSIT_AND_SERVICE_FEE";
   label: string;
   amountTotalCents: number;
   currency: string;
+};
+
+type CheckoutReservation = {
+  tenantId: string;
+  jobId: string;
+  actorId: string;
+  traceId: string;
+  paymentId: string;
+  requestKeyHash: string;
+  connectedAccountId: string;
+  requirement: PaymentRequirement;
+  existingPayment: Payment | null;
 };
 
 type PaymentTracking = {
@@ -56,6 +70,8 @@ const RETRYABLE_PAYMENT_STATUSES = new Set<PaymentStatus>([
   PaymentStatus.REFUNDED,
 ]);
 const REQUEST_RESERVATION_TIMEOUT_MS = 5 * 60 * 1000;
+// Stripe v1 may prune idempotency keys at 24h. Leave time for the bounded call.
+const REQUEST_REPLAY_LIMIT_MS = 24 * 60 * 60 * 1000 - 60_000;
 
 @Injectable()
 export class PaymentRequestsService {
@@ -438,6 +454,26 @@ export class PaymentRequestsService {
     if (job.payment?.status === PaymentStatus.SUCCEEDED) {
       throw new ConflictException("Required payment has already succeeded.");
     }
+    const connectedAccountId = job.tenant.stripeConnectAccountId;
+    if (
+      job.payment &&
+      job.payment.destinationAccountId !== connectedAccountId
+    ) {
+      throw new ConflictException(
+        "Reconcile the prior payment account before retrying.",
+      );
+    }
+    if (
+      replay &&
+      job.payment &&
+      (!this.withinReplayWindow(job.payment) ||
+        job.payment.amountTotalCents !== requirement.amountTotalCents ||
+        job.payment.currency !== requirement.currency)
+    ) {
+      throw new ConflictException(
+        "Recover the existing payment instead of replaying this request.",
+      );
+    }
     if (sameRequest && job.payment?.stripeCheckoutSessionId && !replay) {
       throw new ConflictException(
         "The payment link is not active. Create a new request key to retry.",
@@ -457,19 +493,15 @@ export class PaymentRequestsService {
       await this.reserveRequest({
         tenantId: input.tenantId,
         jobId: input.jobId,
+        actorId: input.actorId,
+        traceId: input.traceId,
         paymentId,
         requestKeyHash,
-        connectedAccountId: job.tenant.stripeConnectAccountId,
+        connectedAccountId,
         requirement,
         existingPayment: job.payment,
       });
     }
-
-    const connectedAccountId =
-      job.payment?.requestKeyHash === requestKeyHash &&
-      job.payment.destinationAccountId
-        ? job.payment.destinationAccountId
-        : job.tenant.stripeConnectAccountId;
 
     let checkout;
     try {
@@ -511,98 +543,177 @@ export class PaymentRequestsService {
     return { ...this.tracking(persisted), checkoutUrl: checkout.checkoutUrl };
   }
 
-  private async reserveRequest(input: {
-    tenantId: string;
-    jobId: string;
-    paymentId: string;
-    requestKeyHash: string;
-    connectedAccountId: string;
-    requirement: PaymentRequirement;
-    existingPayment: {
-      id: string;
-      status: PaymentStatus;
-      updatedAt: Date;
-      requestedAt: Date | null;
-      checkoutExpiresAt: Date | null;
-    } | null;
-  }): Promise<void> {
-    if (!input.existingPayment) {
-      try {
-        await this.prisma.payment.create({
-          data: {
-            id: input.paymentId,
-            tenantId: input.tenantId,
-            jobId: input.jobId,
-            jobTenantId: input.tenantId,
-            status: PaymentStatus.PENDING,
-            requestKeyHash: input.requestKeyHash,
-            requestedAt: new Date(),
-            destinationAccountId: input.connectedAccountId,
-            amountTotalCents: input.requirement.amountTotalCents,
-            applicationFeeAmountCents: 0,
-            currency: input.requirement.currency,
-          },
-        });
-        return;
-      } catch (error) {
-        if (this.prismaCode(error) === "P2002") {
-          throw new ConflictException(
-            "A payment request is already being created for this job.",
-          );
-        }
-        throw error;
-      }
-    }
-
+  private async assertCanReserve(input: CheckoutReservation, prior: Payment) {
     if (
-      !RETRYABLE_PAYMENT_STATUSES.has(input.existingPayment.status) &&
-      !this.expiredOrAbandoned(input.existingPayment)
+      !RETRYABLE_PAYMENT_STATUSES.has(prior.status) &&
+      !this.expiredOrAbandoned(prior)
     ) {
       throw new ConflictException(
         "An active payment request already exists for this job.",
       );
     }
-    const updated = await this.prisma.payment.updateMany({
-      where: {
-        tenantId: input.tenantId,
-        id: input.paymentId,
-        updatedAt: input.existingPayment.updatedAt,
-        OR: [
-          { status: { in: [...RETRYABLE_PAYMENT_STATUSES] } },
-          {
-            status: PaymentStatus.PENDING,
-            checkoutExpiresAt: { lte: new Date() },
-          },
-          {
-            status: PaymentStatus.PENDING,
-            checkoutExpiresAt: null,
-            requestedAt: {
-              lte: new Date(Date.now() - REQUEST_RESERVATION_TIMEOUT_MS),
+
+    // A timeout can follow a successful provider POST. Without a session ID
+    // only that same idempotent operation can resolve the uncertainty.
+    const sessionId = prior.stripeCheckoutSessionId;
+    if (!sessionId) {
+      if (
+        prior.requestKeyHash !== input.requestKeyHash ||
+        prior.stripePaymentIntentId ||
+        prior.stripeChargeId ||
+        !this.withinReplayWindow(prior) ||
+        prior.amountTotalCents !== input.requirement.amountTotalCents ||
+        prior.currency !== input.requirement.currency
+      )
+        throw new ConflictException(
+          "Reconcile the earlier checkout before creating another request.",
+        );
+    } else {
+      const refunded =
+        prior.status === PaymentStatus.REFUNDED &&
+        prior.refundStatus === RefundStatus.FULL &&
+        prior.refundAmountCents === prior.amountTotalCents &&
+        Boolean(prior.stripeChargeId && prior.stripePaymentIntentId);
+      if (prior.status === PaymentStatus.REFUNDED && !refunded)
+        throw new ConflictException(
+          "Reconcile the prior refund before retrying.",
+        );
+      if (
+        !refunded &&
+        !(await this.checkoutProvider.isClosedUnpaid({
+          connectedAccountId: input.connectedAccountId,
+          sessionId,
+          paymentIntentId: prior.stripePaymentIntentId,
+          tenantId: input.tenantId,
+          jobId: input.jobId,
+          paymentRequestId: input.paymentId,
+          amountTotalCents: prior.amountTotalCents,
+          currency: prior.currency,
+          failed: prior.status === PaymentStatus.FAILED,
+        }))
+      )
+        throw new ConflictException(
+          "The prior checkout has not been confirmed closed and unpaid.",
+        );
+    }
+  }
+
+  private async reserveRequest(input: CheckoutReservation): Promise<void> {
+    const prior = input.existingPayment;
+    if (prior) await this.assertCanReserve(input, prior);
+
+    // Never hold a database lock across the provider request. The guarded
+    // update loses to a concurrent webhook or a competing reservation.
+    try {
+      await this.prisma.$transaction(async (transaction) => {
+        const sessionId = prior?.stripeCheckoutSessionId;
+        const attempt = {
+          status: PaymentStatus.PENDING,
+          requestKeyHash: input.requestKeyHash,
+          requestedAt: prior && !sessionId ? prior.requestedAt : new Date(),
+          destinationAccountId: input.connectedAccountId,
+          amountTotalCents: input.requirement.amountTotalCents,
+          applicationFeeAmountCents: 0,
+          currency: input.requirement.currency,
+        };
+        if (!prior) {
+          await transaction.payment.create({
+            data: {
+              ...attempt,
+              id: input.paymentId,
+              tenantId: input.tenantId,
+              jobId: input.jobId,
+              jobTenantId: input.tenantId,
+            },
+          });
+        } else {
+          const updated = await transaction.payment.updateMany({
+            where: {
+              tenantId: input.tenantId,
+              id: input.paymentId,
+              jobId: input.jobId,
+              status: prior.status,
+              updatedAt: prior.updatedAt,
+              destinationAccountId: input.connectedAccountId,
+              requestKeyHash: prior.requestKeyHash,
+              stripeCheckoutSessionId: prior.stripeCheckoutSessionId,
+              stripePaymentIntentId: prior.stripePaymentIntentId,
+              stripeChargeId: prior.stripeChargeId,
+              refundStatus: prior.refundStatus,
+              refundAmountCents: prior.refundAmountCents,
+            },
+            data: {
+              ...attempt,
+              checkoutExpiresAt: null,
+              stripeCheckoutSessionId: null,
+              stripePaymentIntentId: null,
+              stripeChargeId: null,
+              refundStatus: RefundStatus.NONE,
+              refundAmountCents: null,
+              stripeRefundId: null,
+              refundReason: null,
+            },
+          });
+          if (updated.count !== 1) {
+            throw new ConflictException(
+              "Payment state changed while the request was being created.",
+            );
+          }
+        }
+
+        // Check after claiming the tenant-unique key. A concurrent retirement
+        // on another job must become visible before this reservation commits.
+        const retired = await transaction.auditLog.findFirst({
+          where: {
+            tenantId: input.tenantId,
+            action: RETIRED_CHECKOUT,
+            entityType: "Payment",
+            metadata: {
+              path: ["requestKeyHash"],
+              equals: input.requestKeyHash,
             },
           },
-        ],
-      },
-      data: {
-        status: PaymentStatus.PENDING,
-        requestKeyHash: input.requestKeyHash,
-        requestedAt: new Date(),
-        checkoutExpiresAt: null,
-        stripeCheckoutSessionId: null,
-        stripePaymentIntentId: null,
-        destinationAccountId: input.connectedAccountId,
-        amountTotalCents: input.requirement.amountTotalCents,
-        applicationFeeAmountCents: 0,
-        currency: input.requirement.currency,
-        refundStatus: RefundStatus.NONE,
-        refundAmountCents: null,
-        stripeRefundId: null,
-        refundReason: null,
-      },
-    });
-    if (updated.count !== 1) {
-      throw new ConflictException(
-        "Payment state changed while the request was being created.",
-      );
+          select: { id: true },
+        });
+        if (retired)
+          throw new ConflictException(
+            "This request key has already been retired.",
+          );
+        if (prior && sessionId) {
+          const reference = (id: string | null) =>
+            id ? checkoutReference(input.connectedAccountId, id) : null;
+          await transaction.auditLog.create({
+            data: {
+              tenantId: input.tenantId,
+              action: RETIRED_CHECKOUT,
+              actorType: AuditActorType.USER,
+              actorUserId: input.actorId,
+              actorUserTenantId: input.tenantId,
+              actorId: input.actorId,
+              entityType: "Payment",
+              entityId: input.paymentId,
+              traceId: input.traceId,
+              metadata: {
+                jobId: input.jobId,
+                requestKeyHash: prior.requestKeyHash,
+                sessionRef: reference(sessionId),
+                intentRef: reference(prior.stripePaymentIntentId),
+                chargeRef: reference(prior.stripeChargeId),
+                status: prior.status,
+                amountTotalCents: prior.amountTotalCents,
+                currency: prior.currency,
+              },
+            },
+          });
+        }
+      });
+    } catch (error) {
+      if (this.prismaCode(error) === "P2002") {
+        throw new ConflictException(
+          "A payment request is already being created for this job or key.",
+        );
+      }
+      throw error;
     }
   }
 
@@ -626,6 +737,7 @@ export class PaymentRequestsService {
           tenantId: input.tenantId,
           id: input.paymentId,
           requestKeyHash: input.requestKeyHash,
+          status: PaymentStatus.PENDING,
           stripeCheckoutSessionId: null,
         },
         data: {
@@ -658,10 +770,18 @@ export class PaymentRequestsService {
         });
       }
       const payment = await transaction.payment.findFirst({
-        where: { tenantId: input.tenantId, id: input.paymentId },
+        where: {
+          tenantId: input.tenantId,
+          id: input.paymentId,
+          requestKeyHash: input.requestKeyHash,
+          stripeCheckoutSessionId: input.checkout.sessionId,
+          status: PaymentStatus.PENDING,
+        },
       });
       if (!payment)
-        throw new NotFoundException("Payment request was not found.");
+        throw new ConflictException(
+          "Checkout changed before it could be returned. Refresh payment status.",
+        );
       return payment;
     });
   }
@@ -681,6 +801,7 @@ export class PaymentRequestsService {
           tenantId: input.tenantId,
           id: input.paymentId,
           requestKeyHash: input.requestKeyHash,
+          status: PaymentStatus.PENDING,
           stripeCheckoutSessionId: null,
         },
         data: { status: PaymentStatus.FAILED },
@@ -824,6 +945,12 @@ export class PaymentRequestsService {
     return value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : null;
+  }
+
+  private withinReplayWindow(payment: Payment) {
+    if (!payment.requestedAt) return false;
+    const age = Date.now() - payment.requestedAt.getTime();
+    return age >= 0 && age < REQUEST_REPLAY_LIMIT_MS;
   }
 
   private expiredOrAbandoned(payment: {

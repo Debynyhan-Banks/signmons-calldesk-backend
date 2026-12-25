@@ -35,6 +35,10 @@ import styles from "./dispatch.module.css";
 
 type AuthMode = "firebase" | "dev";
 
+function paymentOperationKey(tenantId: string, jobId: string) {
+  return `signmons:payment-request:${tenantId}:${jobId}`;
+}
+
 export default function DispatchPage() {
   const hasDevAuth = Boolean(process.env.NEXT_PUBLIC_DEV_AUTH_SECRET);
   const [authMode, setAuthMode] = useState<AuthMode>(
@@ -155,7 +159,7 @@ export default function DispatchPage() {
     setNotice(null);
     setPaymentCheckoutUrl(null);
     try {
-      const operationKey = `signmons:payment-request:${tenantId}:${detail.jobId}`;
+      const operationKey = paymentOperationKey(tenantId, detail.jobId);
       const idempotencyKey =
         window.sessionStorage.getItem(operationKey) ?? crypto.randomUUID();
       window.sessionStorage.setItem(operationKey, idempotencyKey);
@@ -186,11 +190,18 @@ export default function DispatchPage() {
     setNotice(null);
     setPaymentCheckoutUrl(null);
     try {
+      const operationKey = paymentOperationKey(tenantId, detail.jobId);
+      const pendingKey = window.sessionStorage.getItem(operationKey);
       const result = await recoverPaymentRequest(
         detail.jobId,
         auth,
         tenantId,
       );
+      // Recovery resolves a lost create response. A later replacement needs
+      // a fresh key. Keep the key on errors or if a newer request started.
+      if (pendingKey && window.sessionStorage.getItem(operationKey) === pendingKey) {
+        window.sessionStorage.removeItem(operationKey);
+      }
       setPaymentCheckoutUrl(result.checkoutUrl);
       setNotice("Recovered the existing active payment request.");
     } catch (actionError) {
