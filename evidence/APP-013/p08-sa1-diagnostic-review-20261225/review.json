@@ -1,0 +1,75 @@
+{
+  "applicationChanges": [
+    "src/ai/__tests__/ai.e2e.spec.ts",
+    "src/ai/prompts/calldeskSystemPrompt.txt",
+    "src/payments/checkout-attempt.ts",
+    "src/payments/interfaces/payment-checkout-provider.interface.ts",
+    "src/payments/payment-requests.service.spec.ts",
+    "src/payments/payment-requests.service.ts",
+    "src/payments/stripe-checkout.provider.spec.ts",
+    "src/payments/stripe-checkout.provider.ts",
+    "src/payments/stripe-webhooks.service.spec.ts",
+    "src/payments/stripe-webhooks.service.ts"
+  ],
+  "approvedSpendUsd": 0,
+  "archive": {
+    "archiveBytes": 616203,
+    "archiveSha256": "8bd131b753c55bb6d10b202ffa08a6d906ca987c9f4f468c60bd96bdab0b5518",
+    "fileCount": 417
+  },
+  "authentication": "AUTH_OUTCOME_UNKNOWN",
+  "automaticRetryAllowed": false,
+  "candidateSha256": {
+    "evidence/APP-013/p08-connected-packet-20261110/account-containment-read-source-manifest.json": "2cacf0b2491d4432e6436585cc61f0759e22226537136d659021b55b55f9f012",
+    "evidence/APP-013/p08-connected-packet-20261110/account-containment-source-manifest.json": "8e31e12f8301a0960e342c7fbaa74288048372dfee92a9c98e59b21a5bf41fd0",
+    "evidence/APP-013/p08-connected-packet-20261110/iq1-source-manifest.json": "fe30dde6d9ab8a4c2d8a11e9b2fdb26f760e810e5589117a80c3e0dd5bc42a86",
+    "evidence/APP-013/p08-connected-packet-20261110/sq1-source-manifest.json": "c9f6c5148c405e11e82b508f49679ded93023fa8116b7f2d61d9bf556074b0ae",
+    "evidence/APP-013/p08-connected-packet-20261110/vm2-source-manifest.json": "d818465e1fe96ab68017fd0b903b634d8aea1340f64bf41e393288fd2545565d",
+    "evidence/APP-013/p08-https-output-category-local-20261029/source/source-manifest.json": "ad46ebcd8608c82ce7833cedbad716e33ef0c4f248b86c9f6022d5da43c18fdc",
+    "evidence/APP-013/p08-key-correction-20261110/source-manifest.json": "8da89db9ae1e50e2c4f820b51e323e9a9e3dfd8684f59c873941b61820bc441b",
+    "evidence/APP-013/p08-native-entry-local-20261101/source/source-manifest.json": "25e77ece199ae0f5029682b7c9a620c6397142309ba2e451725879f3cdd873ad",
+    "evidence/APP-013/p08-native-entry-local-20261101/source/test-manifest.json": "888c14e745d63a15d007c3ee20a47dbcb68b90e2884f0be628ac8fc2077cb80e",
+    "evidence/APP-013/p08-sa1-release-local-20261129/artifact.py": "8b3202d81d8a4523b22aa569fbf297397a91bd5f649ef2ab151b562ef2d7f8a4",
+    "evidence/APP-013/p08-sa1-release-local-20261129/build-inputs.json": "b19fe2a6edcacacf226f39a10ed71e8d48366eb1c8dbc1bff53cb04145f39a84",
+    "evidence/APP-013/p08-sa1-release-local-20261129/contract.py": "0a0a5f30ab89ae67dfa459e0a30df68885641b4b405ec9ccf1fc6274b1ce4e61",
+    "evidence/APP-013/p08-sa1-release-local-20261129/source-manifest.json": "8790a9443fc0447523c45ebde91432f5c47c54a84b4764b3bcb5dbf0effa587b"
+  },
+  "credentialAccess": false,
+  "decision": null,
+  "externalActionAuthorized": false,
+  "image": null,
+  "inputHashesSha256": "f6fdc2cf100cfb574619103495f96a8eaec2f4ac36153fb9ca8e3c229512bc84",
+  "lineReplacementsSha256": "b7933126c10cd2891d2039da48cfb9eae99727db28d1c1b6c773929be36f1541",
+  "originalSha256": {
+    "evidence/APP-013/p08-connected-packet-20261110/account-containment-read-source-manifest.json": "d9bab3c0498e1d23a882f316773f74a8724140842898f6a07f7538ef27467482",
+    "evidence/APP-013/p08-connected-packet-20261110/account-containment-source-manifest.json": "7bab08f5f85ffd2afcaa4bba20236a6ef171f2fc44979069bfae37d44165e6aa",
+    "evidence/APP-013/p08-connected-packet-20261110/iq1-source-manifest.json": "d176692d781d778207411855d94e1c1cc5d1916e55a6d674186f806efbb9cffc",
+    "evidence/APP-013/p08-connected-packet-20261110/sq1-source-manifest.json": "fe66d65f2e99f2bb9b586fa9b7c405eff135ebd77e0643a4d39d1805d2bfdeda",
+    "evidence/APP-013/p08-connected-packet-20261110/vm2-source-manifest.json": "f394e74779d70d13e1765f24545587324ef6b4fd6153d4584eaa25ccbd649c0b",
+    "evidence/APP-013/p08-https-output-category-local-20261029/source/source-manifest.json": "01bc189ad0c60ba3b7488567b20b2578f36ffb034f8ea4cadaf2bae1583c6c12",
+    "evidence/APP-013/p08-key-correction-20261110/source-manifest.json": "9752f93ed8ef526758f4792c9e2ebfd1b288d99a1208305ff014dba8dfa662f7",
+    "evidence/APP-013/p08-native-entry-local-20261101/source/source-manifest.json": "ec5d8f02031ec0603adfcdb1d9a97c78d8e5b6316d1d7b2c419d781a56b7768d",
+    "evidence/APP-013/p08-native-entry-local-20261101/source/test-manifest.json": "f2a70f99bb3428b8899e6278c9b772b0ea7f489b93f01ed98eb0b55eec6c73ae",
+    "evidence/APP-013/p08-sa1-release-local-20261129/artifact.py": "7a0871128d927540179f480f2c3a759ff6ecfaa695332bc0b8efd95598e65933",
+    "evidence/APP-013/p08-sa1-release-local-20261129/build-inputs.json": "5de9123e78453d5215872aad84c48e5401127b67d5e513765b7650bab2442953",
+    "evidence/APP-013/p08-sa1-release-local-20261129/contract.py": "fb92a755bc1ac80e43fe2718a9c436a06004ee9c66871745054d04b533597075",
+    "evidence/APP-013/p08-sa1-release-local-20261129/source-manifest.json": "16335cf4c964facb6e6e3144134d55ed15ae5723e75d69046f4f16de364b8d7b"
+  },
+  "purpose": "APP-013/3A/P08/SA1_DIAGNOSTIC_REVIEW_ONLY",
+  "releaseBinding": {
+    "status": "DISABLED",
+    "version": 1
+  },
+  "releaseBindingSha256": "e3fa0375ffb129e329526044ef05271c01dae4482a53671c348b696ec92ed155",
+  "runtimeLockCount": 20,
+  "sdkFilesVerifiedOnMac": false,
+  "session": null,
+  "sourceCommit": "572bb3bc1f813c4428f68cda0534e260ca8eb3ef",
+  "sourceTree": "0d58aa64bd9387bd5ac577a80bae190cc9e32c05",
+  "transport": {
+    "candidateSha256": "0c310ec4c47427faf7a2709fa1748e49955aaae83ae1d3e89bbe2b35ad73dfcd",
+    "path": "evidence/APP-013/p08-native-entry-local-20261101/source/transports.mjs",
+    "previousSha256": "ef113fa8349568a5f0aefdaa53a2b13c53b3af881f90572092e206a1440b2780"
+  },
+  "upload": null
+}
