@@ -9,25 +9,65 @@ const exec = promisify(execFile);
 // Disposal after a primary failure has only its own one-second local allowance.
 // Neither this helper nor disposal reserves another provider request.
 export function responseDeadline(until, guard, code) {
+  return responseBudget(until, guard, code, 5000, until);
+}
+
+function responseBudget(until, guard, code, duration, workEnd, signal) {
   const wall=Date.now(), mono=performance.now();let last=wall;
-  const phaseEnd=mono+(until-wall), responseEnd=Math.min(phaseEnd,mono+5000), timeouts=new WeakSet();
+  const phaseEnd=mono+(until-wall), responseEnd=Math.min(phaseEnd,mono+duration,mono+(workEnd-wall));
+  const timeouts=new WeakSet();
   const expired=()=>{const error=Object.assign(Error(code),{code});timeouts.add(error);return error;};
-  const remaining=end=>{
+  const remaining=(end,cleanup)=>{
     const now=Date.now();need(now>=last,'CLOCK_ROLLBACK');last=now;guard();
-    const left=Math.min(end-performance.now(),until-now);
+    if (!cleanup) signal?.throwIfAborted();
+    const left=Math.min(end-performance.now(),(cleanup ? until : workEnd)-now);
     if(left<=0)throw expired();return left;
   };
-  async function wait(fn,end=responseEnd) {
-    let timer;
+  async function wait(fn,end=responseEnd,cleanup=false) {
+    let timer, abort;
     try {
-      const left=remaining(end);
-      const value=await Promise.race([Promise.resolve().then(()=>{remaining(end);return fn();}),
-        new Promise((_,reject)=>{timer=setTimeout(()=>reject(expired()),Math.max(1,Math.ceil(left)));})]);
-      remaining(end);return value;
-    } finally {clearTimeout(timer);}
+      const left=remaining(end,cleanup);
+      const value=await Promise.race([Promise.resolve().then(()=>{remaining(end,cleanup);return fn();}),
+        new Promise((_,reject)=>{
+          if (signal && !cleanup) {
+            abort=()=>reject(signal.reason);
+            signal.addEventListener('abort',abort,{once:true});
+          }
+          timer=setTimeout(()=>reject(expired()),Math.max(1,Math.ceil(left)));
+        })]);
+      remaining(end,cleanup);return value;
+    } finally {
+      clearTimeout(timer);
+      if (abort) signal.removeEventListener('abort',abort);
+    }
   }
-  return {wait,dispose:(fn,failed)=>wait(fn,Math.min(failed?phaseEnd:responseEnd,performance.now()+1000)),
+  return {wait:fn=>wait(fn),dispose:(fn,failed)=>wait(fn,Math.min(failed?phaseEnd:responseEnd,performance.now()+1000),failed),
     isTimeout:error=>error && (typeof error==='object'||typeof error==='function') && timeouts.has(error)};
+}
+
+// The protected reader supplies one eight-second signal for the entire job read.
+// The native deadline still applies if a transport ignores cancellation.
+export function authRequestDeadline(cap, url, options, guard) {
+  const {runtimeOrigin,plan}=cap.e;
+  const u=new URL(url);
+  const jobRead=url===runtimeOrigin+'/jobs/dispatch-board/'+plan.jobId;
+  need(u.protocol==='https:' && !u.username && !u.password && !u.hash &&
+    (jobRead || ['identitytoolkit.googleapis.com','iamcredentials.googleapis.com','apikeys.googleapis.com'].includes(u.hostname)),
+    'AUTH_HOST_SCOPE');
+  const until=Date.parse(plan.window.cleanupEnd);
+  if (!jobRead) {
+    return {...responseDeadline(until,guard,'NATIVE_IO_TIMEOUT'),
+      signal:AbortSignal.timeout(Math.max(1,Math.min(5000,until-Date.now())))};
+  }
+  need(cap.mode==='--run' && options.method==='GET' && options.headers?.['x-request-id']===plan.operationId,
+    'AUTH_HOST_SCOPE');
+  const workEnd=Math.min(until,Date.parse(plan.window.workEnd),
+    cap.e.payment ? Date.parse(cap.e.payment.workEnd) : until);
+  const left=workEnd-Date.now();
+  need(left>0,'OUTER_DEADLINE');
+  const clock=AbortSignal.timeout(Math.min(8000,left));
+  const signal=options.signal ? AbortSignal.any([options.signal,clock]) : clock;
+  return {...responseBudget(until,guard,'NATIVE_IO_TIMEOUT',8000,workEnd,signal),signal};
 }
 
 // Canonical User versions are UTC TIMESTAMP(3), not local wall-clock instants.
@@ -108,15 +148,11 @@ export function createPorts(cap, credentials, injected = {}) {
     let phase='GUARD',category='GUARD',validation=null,signal;
     let responseBound;
     try {
-      const u=new URL(url);
-      need(u.protocol==='https:' && !u.username && !u.password && !u.hash &&
-        (['identitytoolkit.googleapis.com','iamcredentials.googleapis.com','apikeys.googleapis.com'].includes(u.hostname) ||
-         url===cap.e.runtimeOrigin+'/jobs/dispatch-board/'+cap.e.plan.jobId), 'AUTH_HOST_SCOPE');
+      responseBound=authRequestDeadline(cap,url,options,()=>gate(cap,true));
+      signal=responseBound.signal;
       phase='REQUEST';category='TRANSPORT';
-      responseBound=responseDeadline(deadline(true),()=>gate(cap,true),'NATIVE_IO_TIMEOUT');
       const wait=fn=>{spend();return responseBound.wait(fn);};
-      const response=await wait(()=>{signal=AbortSignal.timeout(timeout(true));
-        return realFetch(url,{...options,redirect:'error',signal});});
+      const response=await wait(()=>realFetch(url,{...options,redirect:'error',signal}));
       let text;
       phase='RESPONSE_READ';
       if (response.body?.getReader) {
