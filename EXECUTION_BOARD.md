@@ -2,6 +2,10 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 26, 2026 · Parallel local work and diagnostic proposal ready for review.** The lead integrates one approved card. The designated Mac verified 20 runtime and 1,330 SDK files against the December 25 review. The `$SIGNMONS_GOVERNANCE_REPO/APP013_P08_SA1_COORDINATED_20261219/OPERATIONAL_PROPOSAL.md` review binds the revised 417-file archive, four renewal replacements and two dependency replacements for source `572bb3b` in backend review `9fb796f`. No execution authority. HOLD for owner review. Engineering must establish new operational bindings and measured timing through cleanup before proposing a session. No historical approval transfers. A correlated protected read still precedes separate signed Sandbox evidence on the same job. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 25, 2026.** Read `$SIGNMONS_GOVERNANCE_REPO/GLOBAL_EXECUTION_POINTER.md` for the paired worktrees, authority and next observable result. Continue the December 25 section of `$SIGNMONS_GOVERNANCE_REPO/APP013_3A_PAYMENT_SECTION_CARD_20261020.md` within the existing ticket. Earlier status entries are historical. The approved Now and Next lists below retain their order.
 
 ## October 20 — 3A/P07 read-only qualification completed with blockers
