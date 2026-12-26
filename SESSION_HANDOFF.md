@@ -2,6 +2,10 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 26, 2026 · Executable local diagnostic ready for review.** See `$SIGNMONS_GOVERNANCE_REPO/APP013_P08_SA1_COORDINATED_20261219/AUTH_DIAGNOSTIC.md` on `codex/app013-stripe-recovery-20261225`. The synthetic guard distinguishes acceptance, refusal and a later server failure. Timeout or missing evidence remains inconclusive. The projected native read and independent cleanup passed offline. The revised timing model lacks measured durations. Engineering still needs those measurements, new operational bindings and a separate future authentication window. Debynyhan retains each connected decision and acceptance. No prior approval transfers. No session started. AUTH_OUTCOME_UNKNOWN. Next connected evidence remains one correlated protected read of the admitted job, then separate signed Sandbox proof on that job. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 26, 2026 · Parallel local work and diagnostic proposal ready for review.** The lead integrates one approved card. The designated Mac verified 20 runtime and 1,330 SDK files against the December 25 review. The `$SIGNMONS_GOVERNANCE_REPO/APP013_P08_SA1_COORDINATED_20261219/OPERATIONAL_PROPOSAL.md` review binds the revised 417-file archive, four renewal replacements and two dependency replacements for source `572bb3b` in backend review `9fb796f`. No execution authority. HOLD for owner review. Engineering must establish new operational bindings and measured timing through cleanup before proposing a session. No historical approval transfers. A correlated protected read still precedes separate signed Sandbox evidence on the same job. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
 
 **Earlier checkpoint follows.**
