@@ -1,0 +1,19 @@
+{
+  "files": {
+    "connected_payment_browser.mjs": "dc00cf2e740335e86c702d8e5bf09318d21293ecd1ea5175a768edbd08ce387a",
+    "fixture_child.mjs": "4a139e2e3b2500b885ed9c3ebfa5602f98422e77cf66b4c6e6838832ccefb34f",
+    "fixture_connected.mjs": "5dfcface93c5029f6f3c42fdb1a715ce27e8817fa16edaacc3554602c3a3affd",
+    "fixture_envelope.py": "3495b9fa9a5822029c26ad10854c044477232067b75f0b51fb12066c0e541742",
+    "fixture_ports.mjs": "1a0f46a688c4090bcd7ab2a704a5ae59f7ec71bba89b04b4bbc9b950c9119c4d",
+    "postgres_driver.mjs": "3ff902f711a7ccfc97a84df798fddf2bfe0c3fc46dc3ecc7b3acb9240061b034",
+    "test_child_cleanup.py": "f32b2ed985472140cc5fb9c2f6b448fe8df344452ccaa069377d4245267ee8e1",
+    "test_connected_payment.mjs": "0f36d55a91dd6ab00eede098f1a884288c3e1062d09b539643da1472a02e86c7",
+    "test_entry.py": "30d8896ffc7d1b8e6540f29c3ce5565c26558edd948c8e60e86c4ef80482591c",
+    "test_key_lifecycle.py": "875fe1b8b1a34374118ac904255e3c116e9524308c3348d77d1b67b36b9ccfd6",
+    "test_native_postgres.py": "4abdd64770526ecd81d99d700c5ab1d36e1f67f18265eb38cf79274abb3a7896",
+    "test_private_inventory_cc1.py": "ff50193e6f48428a77a3a0068e71c9afec698b75b05e03a10584bd554cf7cd3f",
+    "test_transports.mjs": "44cab11f2f6d082b0a858ac152e92ab25d8745bb45252c74b71ca80a583fdef9"
+  },
+  "runtimeManifestSha256": "26301220fc6b4b2fc7bf52bc4a69c193196897241b89a6f99d486f70e7075637",
+  "status": "LOCAL_TEST_PROVENANCE_ONLY"
+}
