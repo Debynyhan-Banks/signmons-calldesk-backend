@@ -2,6 +2,10 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 26, 2026 · Offline polling correction.** On `codex/app013-stripe-recovery-20261225`, see `evidence/APP-013/p08-polling-review-20261226` and `$SIGNMONS_GOVERNANCE_REPO/APP013_P08_SA1_COORDINATED_20261219/POLLING_REVIEW.md`. In the disposable mirror, ten-second observations used 135 checks. Fast observations retained all 164. A missing terminal result remained unconfirmed. Source pins are for review only. No release installed, session started or authority transferred. HOLD pending timing evidence, new bindings and separate connected decisions by Debynyhan. AUTH_OUTCOME_UNKNOWN. The same admitted job still needs a protected read followed by separate signed Sandbox proof. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 26, 2026 · Executable local diagnostic ready for review.** See `$SIGNMONS_GOVERNANCE_REPO/APP013_P08_SA1_COORDINATED_20261219/AUTH_DIAGNOSTIC.md` on `codex/app013-stripe-recovery-20261225`. The synthetic guard distinguishes acceptance, refusal and a later server failure. Timeout or missing evidence remains inconclusive. The projected native read and independent cleanup passed offline. The revised timing model lacks measured durations. Engineering still needs those measurements, new operational bindings and a separate future authentication window. Debynyhan retains each connected decision and acceptance. No prior approval transfers. No session started. AUTH_OUTCOME_UNKNOWN. Next connected evidence remains one correlated protected read of the admitted job, then separate signed Sandbox proof on that job. Walkthrough 4/8 accepted, 3A open. No scope deviation.
 
 **Earlier checkpoint follows.**

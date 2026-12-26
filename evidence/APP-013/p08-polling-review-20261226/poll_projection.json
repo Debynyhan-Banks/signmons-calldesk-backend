@@ -1,0 +1,36 @@
+{
+  "candidateSha256": {
+    "evidence/APP-013/p08-connected-packet-20261110/account-containment-read-source-manifest.json": "cfe962027fb63bf3c3cef9af03fa3c6554b4be1b6d146cb1ad8db69a185a728c",
+    "evidence/APP-013/p08-connected-packet-20261110/account-containment-source-manifest.json": "5b9bd7c72cb4c4a65c1bda890c4a64658cc08727b9bd4572ed8b0c6744c626c1",
+    "evidence/APP-013/p08-connected-packet-20261110/iq1-source-manifest.json": "f90c80150a6e77b303c8d0a67cd78193748a0bb5c549a2074112e484694c1188",
+    "evidence/APP-013/p08-connected-packet-20261110/sq1-source-manifest.json": "edfb508e8f2721a04f0613585f83c1c8235059b39cecff5e324c2527d29ef8b3",
+    "evidence/APP-013/p08-connected-packet-20261110/vm2-source-manifest.json": "1201cf57f99fd6f4df9677acca089c5a9fc6822a25a4893063fda7c5e3abd030",
+    "evidence/APP-013/p08-https-output-category-local-20261029/source/source-manifest.json": "5e9f5b71f5fea324a6df58ac62e97f9b084912db5194f4b9bf362bac4d8cff3d",
+    "evidence/APP-013/p08-key-correction-20261110/source-manifest.json": "f2134d7fcc962228b24da7a807b666baad2f02162ba25137fbc8d6659c2007ed",
+    "evidence/APP-013/p08-native-entry-local-20261101/source/source-manifest.json": "26301220fc6b4b2fc7bf52bc4a69c193196897241b89a6f99d486f70e7075637",
+    "evidence/APP-013/p08-native-entry-local-20261101/source/test-manifest.json": "1885c2c04fd251cd84c271f15fa39749c10caaa4ba1a12b6252bb2c0bf20806e",
+    "evidence/APP-013/p08-sa1-release-local-20261129/artifact.py": "8b3202d81d8a4523b22aa569fbf297397a91bd5f649ef2ab151b562ef2d7f8a4",
+    "evidence/APP-013/p08-sa1-release-local-20261129/build-inputs.json": "b19fe2a6edcacacf226f39a10ed71e8d48366eb1c8dbc1bff53cb04145f39a84",
+    "evidence/APP-013/p08-sa1-release-local-20261129/build.py": "5043e3a1b40135f4bd5eb126a063a706813b136a457093d05e84eba72ef5efe6",
+    "evidence/APP-013/p08-sa1-release-local-20261129/contract.py": "0a0a5f30ab89ae67dfa459e0a30df68885641b4b405ec9ccf1fc6274b1ce4e61",
+    "evidence/APP-013/p08-sa1-release-local-20261129/source-manifest.json": "2aedfef71856f52716837ba5b131f73135a1ff657312500c8d2ec7745f9e4852"
+  },
+  "changedLinks": {
+    "evidence/APP-013/p08-connected-packet-20261110/account-containment-read-source-manifest.json": 7,
+    "evidence/APP-013/p08-connected-packet-20261110/account-containment-source-manifest.json": 5,
+    "evidence/APP-013/p08-connected-packet-20261110/iq1-source-manifest.json": 4,
+    "evidence/APP-013/p08-connected-packet-20261110/sq1-source-manifest.json": 5,
+    "evidence/APP-013/p08-connected-packet-20261110/vm2-source-manifest.json": 2,
+    "evidence/APP-013/p08-https-output-category-local-20261029/source/source-manifest.json": 1,
+    "evidence/APP-013/p08-key-correction-20261110/source-manifest.json": 5,
+    "evidence/APP-013/p08-native-entry-local-20261101/source/source-manifest.json": 2,
+    "evidence/APP-013/p08-native-entry-local-20261101/source/test-manifest.json": 1,
+    "evidence/APP-013/p08-sa1-release-local-20261129/source-manifest.json": 1
+  },
+  "externalActionAuthorized": false,
+  "originalBuild": "9ac3c37351b521c8f7599397bfcdd23e619343f56a58437b9a39cd3b5228c497",
+  "priorProjection": "f6fdc2cf100cfb574619103495f96a8eaec2f4ac36153fb9ca8e3c229512bc84",
+  "projectionSha256": "c9f9d375550d0b3d47bf1d86f697115735c179a3041fb542ac9cc3a18d317f08",
+  "release": "DISABLED",
+  "source": "572bb3bc1f813c4428f68cda0534e260ca8eb3ef"
+}
