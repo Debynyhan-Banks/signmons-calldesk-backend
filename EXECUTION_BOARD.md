@@ -2,6 +2,10 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 28, 2026 · Agent instructions simplified. APP-013 still blocked before Build.** Debynyhan Banks authorized the workflow change. The last two engineering checkpoints (470bf9c, a9eb2dd) added no connected evidence. This change does not reset that count. See the focused governance file APP013_P08_SA1_COORDINATED_20261219/ATTENDED_ACTIVATION_REVIEW.md. No repeat review or attendance request. The owner decision on a local operator entry remains pending. The next connected result is a diagnostic Build with matching registry digest and confirmed cleanup. Separate staging, protected GET and signed same-job Sandbox evidence remain open. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 28, 2026 · Attended activation review complete. HOLD before attendance.** Read the focused governance file APP013_P08_SA1_COORDINATED_20261219/ATTENDED_ACTIVATION_REVIEW.md. Debynyhan Banks accepted the supervised implementation and approved review only. Governance 470bf9c and a9eb2dd added zero connected observations. This review adds none. Escalate to Debynyhan. The pinned entry refuses dispatch. No operator binds the human policy verdict to the decision within a bounded wait or checks the final published group. At the measured median, 17 source reads would use 20.27 seconds of the shared policy minute. Full timing and key custody remain unverified. Debynyhan can authorize one local operator entry with integrated publication and timing checks or pause. Preserve five separate decisions. No new session, attendance request, standalone rehearsal or live authority. External HOLD, release DISABLED, AUTH_OUTCOME_UNKNOWN. Diagnostic Build digest and cleanup, separate staging, protected GET and signed same-job Sandbox proof remain open. Walkthrough 4/8 accepted, 3A open. No scope deviation.
 
 **Earlier checkpoint follows.**
