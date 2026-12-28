@@ -2,6 +2,10 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 28, 2026 · Attended operator connected in source. Local verification complete. HOLD.** See the focused governance file APP013_P08_SA1_COORDINATED_20261219/CONNECTED_OPERATOR_REVIEW.md. Debynyhan Banks authorized this one connection change. Five decisions and all 27 records passed in disposable Git with synthetic worker results. The policy test took 32.265 seconds including a 29-second wait. No live timing or outcome is established. The pinned dispatch gate still refuses before session creation. This and 8fd482d added no connected evidence. Escalated to Debynyhan for the activation decision. No new rehearsal or attendance request. No live authority, spend, retry or promotion. The first connected result remains a diagnostic Build with matching registry digest and verified cleanup. Staging, protected GET and signed same-job Sandbox evidence remain open. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 28, 2026 · Local operator and diagnostic timing tested. Stop for owner review.** See the focused governance file APP013_P08_SA1_COORDINATED_20261219/LOCAL_OPERATOR_REVIEW.md. Debynyhan Banks approved this consolidated local change only. The synthetic run read back all 27 records, including independent Build closeout and purge. The 60-second policy step took 30.833 seconds with a 29-second simulated answer. No provider calls or spend. No connected progress in a9eb2dd or this change. Escalated to Debynyhan. No repeat preparation, attendance request or automatic continuation. Connected execution still lacks an authorized operator path. The first proof needed is one diagnostic Build with a matching registry digest and verified cleanup. Staging, the protected GET and a signed same-job Sandbox event remain open. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
 
 **Earlier checkpoint follows.**
