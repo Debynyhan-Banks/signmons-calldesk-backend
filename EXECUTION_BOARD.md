@@ -2,6 +2,12 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 29, 2026 · Deny details corrected and tested offline. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The checker now handles an omitted or empty resource list only alongside an explicit no-denial result for a deniable permission and all remaining checks. Uncertain evidence still stops the check. The offline report distinguishes the closed attempt from the 9:02:43 a.m. Eastern compatibility read.
+
+The last connected finding remains `1483e36`. Google reported no allow grant. The exact deny list format was not saved, so acceptance of that response is unproven. No new external observation, credential use, access change, session, Build, payment, allowance or release. Do not repeat the compatibility read or use it as authorization. The next decision is whether to integrate the corrected reader into the operator locally. A fresh in-session verification remains necessary before a Build decision. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 29, 2026 · One read-only compatibility check completed. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. Google returned HTTP 200 in 0.828 seconds for the exact Build account and quota permission. It reported no allow grant, no denial and no enforced principal boundary. The offline checker rejected the deny detail format. The read and its sign-in refresh are consumed. Do not repeat, request another timed answer or use this result as a policy receipt.
 
 Engineering can use the recorded findings to assess the deny detail requirement locally. Preserve the stop on incomplete visibility. The next live requirement remains a separately verified observation in the applicable session before any Build decision. No new session, permission change, Build, deployment, payment or spending. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
