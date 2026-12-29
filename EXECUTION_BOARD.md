@@ -2,6 +2,12 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 29, 2026 · Renewal now uses the last verified grant. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. Debynyhan Banks accepted `00130a5` for readiness assessment, then approved one consolidated local correction. The assessment reproduced a refusal because the frozen template still named the December 21 grant. The operator now checks the December 29 replacement from `2e56090` before attendance, shows the exact binding at renewal, and requires a match before any replacement. The earlier approval, session and expired access cannot be reused.
+
+This resolves the stale comparison offline. The last connected observation remains `e0e47c0`. Current IAM contents, combined sign-in and read time, and the diagnostic Build remain unproven. Stop for owner review of this revision. No new standalone check or session. Keep attendance and each live decision separate. No grant, spending, deployment, release or payment. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 29, 2026 · Automatic policy check integrated locally. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. Debynyhan Banks approved the local source verification and integration. The operator now checks a fresh masked reply, the same session’s 21 cleanup permissions and purge after a separate policy decision. The five manual findings are gone. No retry or automatic Build. The 13-file manifest, separately pinned test correction and closed history were checked offline.
 
 This is the second local delivery after the 9:30 a.m. Eastern compatibility observation at `e0e47c0`. The first, `6dd6eb5`, checked the response against the plan. Stop engineering on this blocker for owner review. Debynyhan Banks can accept the focused revision for an operator-led readiness assessment or keep it paused. No standalone recheck, reused approval, session, grant, spending, release or payment. A fresh in-session result is still required before any separate Build decision. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
