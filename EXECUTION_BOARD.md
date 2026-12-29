@@ -2,6 +2,12 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 29, 2026 · One read-only compatibility check completed. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. Google returned HTTP 200 in 0.828 seconds for the exact Build account and quota permission. It reported no allow grant, no denial and no enforced principal boundary. The offline checker rejected the deny detail format. The read and its sign-in refresh are consumed. Do not repeat, request another timed answer or use this result as a policy receipt.
+
+Engineering can use the recorded findings to assess the deny detail requirement locally. Preserve the stop on incomplete visibility. The next live requirement remains a separately verified observation in the applicable session before any Build decision. No new session, permission change, Build, deployment, payment or spending. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 29, 2026 · Automatic policy interpretation tested offline. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The status command verifies 21 owner permissions and local cleanup from the closed attempt. The new reader tested all five findings without transcription in disposable Git. The live operator still requires a human observation. No approved machine connection, new live evidence, spending or release. Do not restart, reuse `87036ba`, change launch trust or schedule attendance.
 
 This section and `726e072` added no connected result after the stopped check. Escalated to Debynyhan Banks for a decision on one separately scoped read-only compatibility check before any further work on this blocker. The first missing evidence remains a fresh verified policy observation. One diagnostic Build with matching source and registry digest, verified grant removal and local cleanup must precede staging, a correlated protected GET and a signed same-job Sandbox event. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
