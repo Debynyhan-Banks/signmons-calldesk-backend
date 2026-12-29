@@ -2,6 +2,12 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 29, 2026 · Local operator integration complete for later owner review. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. Standing delegation covers one bounded section of the approved Now objective through integration, independent tests, fixes, evidence and verified feature push. No owner input between these steps. The disposable operator now interprets synthetic policy evidence without a questionnaire. Its separate simulated Build decision and final readback do not authorize live work.
+
+The last connected finding at `1483e36` was a missing allow grant. The reader correction at `72d8cda` and this integration are two local checkpoints since that finding. Stop engineering on this blocker. No replay, new session or repeated prompt. Debynyhan Banks can decide after review whether to authorize one fresh read-only compatibility check against the corrected reader or leave the live path paused. Keep the existing live launcher off. No new provider activity, access, spend, Build or release. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 29, 2026 · Deny details corrected and tested offline. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The checker now handles an omitted or empty resource list only alongside an explicit no-denial result for a deniable permission and all remaining checks. Uncertain evidence still stops the check. The offline report distinguishes the closed attempt from the 9:02:43 a.m. Eastern compatibility read.
 
 The last connected finding remains `1483e36`. Google reported no allow grant. The exact deny list format was not saved, so acceptance of that response is unproven. No new external observation, credential use, access change, session, Build, payment, allowance or release. Do not repeat the compatibility read or use it as authorization. The next decision is whether to integrate the corrected reader into the operator locally. A fresh in-session verification remains necessary before a Build decision. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
