@@ -2,6 +2,12 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 29, 2026 · Automatic policy check integrated locally. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. Debynyhan Banks approved the local source verification and integration. The operator now checks a fresh masked reply, the same session’s 21 cleanup permissions and purge after a separate policy decision. The five manual findings are gone. No retry or automatic Build. The 13-file manifest, separately pinned test correction and closed history were checked offline.
+
+This is the second local delivery after the 9:30 a.m. Eastern compatibility observation at `e0e47c0`. The first, `6dd6eb5`, checked the response against the plan. Stop engineering on this blocker for owner review. Debynyhan Banks can accept the focused revision for an operator-led readiness assessment or keep it paused. No standalone recheck, reused approval, session, grant, spending, release or payment. A fresh in-session result is still required before any separate Build decision. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 29, 2026 · Google response confirmed and checked against the Build plan. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. Debynyhan Banks reviewed the prior section, authorized one fresh read and requested today's local work immediately afterward. Keep 5 a.m. Eastern on future weekdays. One read completed at 9:30:33 a.m. Eastern. Evidence `e0e47c0` supersedes the format uncertainty after `72d8cda` and `e016cc3`. The reader accepted Google's omitted list and conclusive no-denial result. The missing quota grant matches the expected state before a temporary assignment. No role recreation, permanent assignment or standalone recheck.
 
 The offline status command now verifies the observation against the coordinated plan. This is the first local delivery since the new connected finding. The live launcher still requires manual observations and its historical source approval cannot be reused. The next useful change is to connect the verified reader to the operator under a newly reviewed source revision before scheduling attendance. Preserve separate live decisions and require a fresh same-session check. No live session, IAM change, Build, allowance, release or payment. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
