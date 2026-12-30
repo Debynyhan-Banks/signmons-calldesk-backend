@@ -2,6 +2,12 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 29, 2026 · Early registry cleanup reproduced offline. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The authorized single log read returned one entry. The local filter kept no classifiable push error or timestamp. The exact cause of the failed push remains unknown. The read is consumed.
+
+In isolated tests the worker removed repository write access while a simulated Build was running when it could not validate the returned metadata. Recognized responses kept access through the terminal observation. Preserve the original records and cleanup limits. Resolve this behavior locally before another Build. No live retry, new allowance, IAM change, deployment or release. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 29, 2026 · Cloud Build ran and the Docker push failed. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. Session records `fd6163f` through `8d3c8d6` on review `7146366` end at the Build decision. A separate owner-approved read found one matching Build and no matching registry tag. Docker built the image. The push exited 1. The three policies checked showed no remaining direct Build grants. A separate token access condition was set to expire at 9:33:18 p.m. Eastern.
 
 The local worker recorded removal checks while the remote Build was still running. The observed history also fails the local response checks. An early loss of write access could explain the push failure. The push error is still unknown. Preserve all claims and the 24 records. The read is consumed. No restart, retry, spending reset, deployment or release. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
