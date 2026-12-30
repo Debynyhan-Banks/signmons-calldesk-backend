@@ -2,6 +2,12 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 29, 2026 · Cloud Build ran and the Docker push failed. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. Session records `fd6163f` through `8d3c8d6` on review `7146366` end at the Build decision. A separate owner-approved read found one matching Build and no matching registry tag. Docker built the image. The push exited 1. The three policies checked showed no remaining direct Build grants. A separate token access condition was set to expire at 9:33:18 p.m. Eastern.
+
+The local worker recorded removal checks while the remote Build was still running. The observed history also fails the local response checks. An early loss of write access could explain the push failure. The push error is still unknown. Preserve all claims and the 24 records. The read is consumed. No restart, retry, spending reset, deployment or release. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 29, 2026 · Build policy check corrected locally. HOLD for owner review.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The session on `917a6a0` recorded five decisions, successful renewal `0531f2a`, qualification `0f700ea` and policy verification `cd9a7a6`. There is no published Build result after `1ce02a2`. Local evidence stops at the second policy check before edits or upload. The original response is unknown. Attendance ended at 1:24:23 p.m. Eastern. Preserve the ten record commits. No retry, spending reset or continued session.
 
 Debynyhan Banks approved local correction, the 11-file source verification change, integration, testing and focused publication. The Build now requests a fresh explanation using the same format and checks as the successful policy step. Offline tests cover preflight through simulated cleanup, the latest renewal and the exact history. The next live evidence would be a fresh Build policy result followed by all 21 owner permission checks. No session or live action authorized. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
