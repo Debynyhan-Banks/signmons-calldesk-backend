@@ -2,6 +2,12 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 29, 2026 · Build observation and cleanup verified offline. HOLD for review.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The supervised worker now recognizes an empty pool and an exact copy of the requested image list. In the 251-second simulation, registry access stayed in place until the worker saw completion. A lost reply never establishes success. If status remains unknown, cleanup can still begin early. A changed journal stops local purge and preserves evidence.
+
+Debynyhan Banks delegated completion of this local repair, including the eight-file source check and focused publication. The two prior reads and the session ending at `8d3c8d6` remain consumed. No new cloud result. Next proof requires a separately authorized Build, matching source and registry digest, verified cleanup and purge. No session, retry, additional allowance, IAM change, deployment or release authorized. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 29, 2026 · Early registry cleanup reproduced offline. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The authorized single log read returned one entry. The local filter kept no classifiable push error or timestamp. The exact cause of the failed push remains unknown. The read is consumed.
 
 In isolated tests the worker removed repository write access while a simulated Build was running when it could not validate the returned metadata. Recognized responses kept access through the terminal observation. Preserve the original records and cleanup limits. Resolve this behavior locally before another Build. No live retry, new allowance, IAM change, deployment or release. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
