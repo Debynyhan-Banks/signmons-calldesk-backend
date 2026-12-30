@@ -2,6 +2,12 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**December 30, 2026 · One conditional session verified offline. HOLD for review.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. One simulated choice passed all five checks. An unresolved policy stopped the second simulation before Build. The six-file verifier preserved the earlier history and now checks 34 modules. The live operator still requires 122 minutes of attendance and five separate decisions.
+
+Debynyhan Banks replied “proceed” to the exact verifier extension and focused publication. Two local checkpoints have added no connected evidence. Pause engineering here for owner review of the diagnostic Build path. No session, retry, IAM change, new allowance or release authorized. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 29, 2026 · Build observation and cleanup verified offline. HOLD for review.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The supervised worker now recognizes an empty pool and an exact copy of the requested image list. In the 251-second simulation, registry access stayed in place until the worker saw completion. A lost reply never establishes success. If status remains unknown, cleanup can still begin early. A changed journal stops local purge and preserves evidence.
 
 Debynyhan Banks delegated completion of this local repair, including the eight-file source check and focused publication. The two prior reads and the session ending at `8d3c8d6` remain consumed. No new cloud result. Next proof requires a separately authorized Build, matching source and registry digest, verified cleanup and purge. No session, retry, additional allowance, IAM change, deployment or release authorized. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
