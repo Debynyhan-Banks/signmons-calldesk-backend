@@ -2,6 +2,16 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 5 · Verify contact choice
+
+Run `node booknow/setup-preview.mjs` with Node 24. From [setup](http://127.0.0.1:4189/setup/cedar-air) choose **Try a Cedar & Air phone check**. This isolated test uses a fictional number and one diagnostic on Tuesday, March 9, 2027 from 9:30 to 10:30 a.m. Eastern. Use only the example values shown here.
+
+**Review.** Open the [Cedar & Air phone check](http://127.0.0.1:4189/contact-demo/cedar-air). Choose **Get sample code**. Try the fictional value `000000` three times, each time selecting **Verify code**. Reload, then choose **Get office help**. The office guide reserves no time and contacts nobody. Choose **Start over**, then **Get sample code**. Enter the displayed sample `246810` and select **Verify code**. Check that no visit is booked yet. Agree to the sample $99 fee, leave **Text me a reminder** unchecked and select **Confirm test visit**. Reload the same tab. Expect the same reference and reminders off.
+
+- **Before confirmation.** A phone check, three unsuccessful entries and office help cannot book or hold the time. An incomplete entry does not use a try. The help path offers a sample conversation. It never sends an office request.
+- **After confirmation.** **Check status** reads the saved result without booking again. The same tab can recover its receipt. A new independent tab sees the time is taken. Closing the original tab can lose access to the receipt. There is no reset for a booked visit.
+- **Scope.** The browser keeps only the test intent in session storage. The ignored `tmp/booknow-s05/contact.sqlite` stores the attempt state and, on confirmation, the booking, job, calendar entry and reminder choice. No phone number or code is saved. No live verification, payment, text or reminder enrollment. Earlier demos use separate fixtures. Run `node booknow/contact-browser-qa.mjs` with the [browser settings](#local-checks) to exercise both reminder choices on disposable visits.
+
 ## Sprint 4 · Cancel and restore time
 
 With Node 24 run `node booknow/setup-preview.mjs`. Open the [Cedar & Air cancellation demo](http://127.0.0.1:4189/cancel-demo/cedar-air) or choose **Cancel a Cedar & Air test visit** in [setup](http://127.0.0.1:4189/setup/cedar-air). Each case starts with a separate fictional 9:30–10:30 a.m. Eastern diagnostic plus 30 minutes of travel. The homeowner decision and the office view share this review page.
@@ -159,6 +169,7 @@ node booknow/capacity-browser-qa.mjs
 node booknow/visit-browser-qa.mjs
 node booknow/recovery-browser-qa.mjs
 node booknow/cancel-browser-qa.mjs
+node booknow/contact-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

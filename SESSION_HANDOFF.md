@@ -1,6 +1,18 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S04-T12` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S05-T13` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T13 ready for review.** Debynyhan Banks said “I reviewed sprint 4 and approve what next” and then “I agree proceed” after the recommendation to begin Sprint 5. Sprint 4 accepted. T13 verified the simulated Cedar & Air phone check. Failed attempts and office help reserved no time. The test visit confirmed with reminders off or on in separate runs. Sprint 5 is 1/3 locally verified. The original plan is at 13/30 and the separate multi-trade extension is 3/3. APP-035 remains the sole Now ticket. CallDesk is parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
+
+**Review.** Open the [Cedar & Air phone check](http://127.0.0.1:4189/contact-demo/cedar-air). Choose **Get sample code**. Try the fictional value `000000` three times, each time selecting **Verify code**. Reload, then choose **Get office help**. The office guide reserves no time and contacts nobody. Choose **Start over**, then **Get sample code**. Enter the displayed sample `246810` and select **Verify code**. Check that no visit is booked yet. Agree to the sample $99 fee, leave **Text me a reminder** unchecked and select **Confirm test visit**. Reload the same tab. Expect the same reference and reminders off.
+
+**Evidence.** [Phone check evidence](evidence/APP-035/t13.md) · [Steps](booknow/README.md#sprint-5--verify-contact-choice). The backend specialist built the simulated check and eight storage tests. The frontend specialist built the responsive verification, guidance and receipt. Independent QA tested the browser flow with both reminder choices. The lead reused T10 booking storage, added the sample day, routes and concurrent process tests, verified saved records and updated research, governance and the Gantt views. Starting points were backend `c10b65a` and governance `73831dd`.
+
+**Checks.** 121 BookNow tests, 13 Chrome suites, 33 governance tests and 2,746 backend tests in 134 suites passed. Three optional database tests were skipped. Build, schema validation, lint, formatting, architecture, baselines, documentation, links and whitespace passed. The compiled comparison covered 5,940 eligibility cases and 16 overlap checks. All six earlier setup and Sprint 4 files retained their SHA-256 digests.
+
+**Handoff.** Stop for T13 review. No local blocker. T14 remains planned. The next result to verify is a request with a named office contact and response deadline. Approval alone must take no slot. A new booking must recheck time and customer agreement. T13 uses a public sample code, three attempts per example and a help script. It cannot prove access to a number or intent to attend. No real verification, office routing, messages, charges, appointments or deployment. Google G12 stays 0/5. Keep the provisional 4–6 week assisted pilot and 8–10 week repeatable setup estimates. For rollback, stop the preview, preserve the ignored local data including the contact file, revert only the paired T13 commits and restart T12 with copies of the earlier fixtures.
+
+**Earlier T12 checkpoint**
 
 **January 1, 2027 · T12 ready for review.** Debynyhan Banks said “i reviewed and accept proceed” after T11. T11 accepted. T12 verified cancellation and restored availability locally. Repeating the original cancellation preserved a new visit. A missing reply held the time until verification. Work during travel prevented reopening. All three Sprint 4 sections now have local evidence. The original plan is at 12/30 and the separate multi-trade extension is 3/3. APP-035 remains the sole Now ticket. CallDesk stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
 

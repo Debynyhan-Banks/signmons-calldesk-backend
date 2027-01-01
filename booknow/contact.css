@@ -1,0 +1,155 @@
+#status {
+  color: var(--pine);
+}
+[data-state="LOCKED"] #status,
+[data-state="OCCUPIED"] #status {
+  color: #864009;
+}
+#message {
+  margin: 10px 0 20px;
+  color: var(--ink);
+  font-size: 16px;
+}
+.primary,
+#help,
+#restart {
+  width: 100%;
+  min-height: 48px;
+  font-size: 16px;
+}
+.primary,
+[data-state="LOCKED"] #help {
+  color: white;
+  background: var(--pine);
+  border-color: transparent;
+}
+.primary:hover:enabled,
+[data-state="LOCKED"] #help:hover {
+  background: var(--ink);
+}
+#help,
+#restart {
+  margin-top: 12px;
+}
+[data-state="LOCKED"] #help {
+  margin-top: 0;
+}
+#mock,
+blockquote {
+  background: var(--tint);
+  padding: 12px 15px;
+  margin: 0 0 15px;
+  border-radius: 12px 12px 12px 2px;
+  border: 1px solid var(--line);
+}
+#mock {
+  display: flex;
+  align-items: center;
+  gap: 5px 10px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+#mock strong {
+  margin-left: auto;
+  font-size: 23px;
+  letter-spacing: 0.12em;
+  user-select: all;
+  color: var(--pine);
+}
+label[for="code"] {
+  font-weight: 650;
+  min-height: auto;
+  padding: 0 0 6px;
+}
+#code {
+  width: 100%;
+  height: 48px;
+  border-radius: 8px;
+  border: 1px solid var(--pine);
+  cursor: text;
+  font: inherit;
+  font-size: 22px;
+  color: var(--ink);
+  letter-spacing: 0.17em;
+  padding: 0 12px;
+}
+#code[aria-invalid="true"] {
+  border: 2px solid #a03422;
+}
+#invalid {
+  margin-top: 8px;
+  color: #992e1e;
+  font-weight: 600;
+}
+#attempts {
+  margin: 7px 0 15px;
+  font-size: 14px;
+}
+.optional,
+small {
+  color: var(--muted);
+}
+small {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+}
+#review label {
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+}
+.fee {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.note h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+.note dl {
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+dt {
+  font-weight: normal;
+  color: var(--muted);
+}
+dd {
+  font-weight: 600;
+  text-align: right;
+}
+#actions {
+  justify-content: flex-end;
+}
+@media (max-width: 610px) {
+  .banner p {
+    max-width: 50%;
+  }
+  .banner svg {
+    width: min(49%, 207px);
+  }
+  #message {
+    margin: 8px 0 14px;
+    font-size: 15px;
+  }
+  #mock {
+    gap: 5px;
+    padding: 8px;
+  }
+  #mock svg {
+    width: 20px;
+  }
+  #mock strong {
+    font-size: 20px;
+    letter-spacing: 0.06em;
+  }
+  .note {
+    margin-top: 12px;
+  }
+  .fee {
+    padding-top: 10px;
+    margin-top: 12px;
+  }
+}

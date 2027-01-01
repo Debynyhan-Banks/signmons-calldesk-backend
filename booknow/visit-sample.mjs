@@ -15,7 +15,7 @@ function after(iso, minutes) {
   return new Date(Date.parse(iso) + minutes * 60_000).toISOString();
 }
 
-// These eight fictional Tuesdays share an approved diagnostic, availability
+// These nine fictional Tuesdays share an approved diagnostic, availability
 // policy and Eastern standard time. Each week is an independent exercise.
 function crewDay(records, weeks, extraBusy) {
   const day = sampleSchedule();
@@ -41,7 +41,7 @@ function crewDay(records, weeks, extraBusy) {
 }
 
 export function visitSample(weeks) {
-  if (!Number.isInteger(weeks) || weeks < 1 || weeks > 8)
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > 9)
     throw new Error("Unknown sample day");
   const approval = sampleApprovals(company).find(
     (row) => row.company === company && row.serviceId === "primary",

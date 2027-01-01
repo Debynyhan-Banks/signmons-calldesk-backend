@@ -23,6 +23,9 @@ if (company === "cedar-air") {
   by("cancelDemo").textContent = "Cancel a Cedar & Air test visit ↗";
   by("cancelDemo").href = "/cancel-demo/cedar-air";
   by("cancelDemo").hidden = false;
+  by("contactDemo").textContent = "Try a Cedar & Air phone check ↗";
+  by("contactDemo").href = "/contact-demo/cedar-air";
+  by("contactDemo").hidden = false;
 }
 const serviceList = by("serviceList");
 const primary = "primary";

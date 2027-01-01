@@ -37,10 +37,10 @@ const fields = `
 const values = `$reference,$company,$businessName,$serviceName,$revision,
   $feeCents,$start,$end,$timeZone,$crew,$jobId`;
 
-export function openVisitStore(filename = ":memory:") {
-  const db = new DatabaseSync(filename);
-  try {
-    db.exec(`
+// The caller owns the transaction. This lets a verified contact choice and
+// the matching appointment, job and calendar entry commit or roll back together.
+export function createVisitLedger(db, weeks) {
+  db.exec(`
       PRAGMA busy_timeout = 3000;
       PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS bookings (
@@ -60,21 +60,13 @@ export function openVisitStore(filename = ":memory:") {
         FOREIGN KEY (jobId) REFERENCES jobs(jobId)
       ) STRICT;
     `);
-    return prepareStore(db);
-  } catch (error) {
-    db.close();
-    throw error;
-  }
-}
-
-function prepareStore(db) {
-  const { visit, crew: calendarOwner, available } = visitSample(1);
+  const { visit, crew: calendarOwner, available } = visitSample(weeks);
   const { revision } = visit;
 
   const bookings = db.prepare("SELECT * FROM bookings LIMIT 2");
   const jobs = db.prepare("SELECT * FROM jobs LIMIT 2");
   const events = db.prepare("SELECT * FROM calendar_events LIMIT 2");
-  const book = db.prepare(
+  const bookRow = db.prepare(
     `INSERT INTO bookings VALUES (${values},$intent,$eventId)`,
   );
   const dispatch = db.prepare(`INSERT INTO jobs VALUES (${values})`);
@@ -118,12 +110,53 @@ function prepareStore(db) {
     };
   }
 
+  function book(intent, reviewedRevision) {
+    validateIntent(intent);
+    if (!Number.isSafeInteger(reviewedRevision) || reviewedRevision < 1)
+      reject(400, "INVALID_VISIT");
+    requireMatch(db.isTransaction);
+    const prior = read();
+    if (reviewedRevision !== revision) reject(409, "REVIEW_CHANGED");
+    if (prior?.intent === intent) return prior.booking;
+    if (!available(prior)) reject(409, "OCCUPIED");
+    const reference = "BN-" + randomBytes(4).toString("hex").toUpperCase();
+    const jobId = randomUUID(),
+      eventId = randomUUID();
+    const row = { ...visit, reference, crew: calendarOwner, jobId };
+    bookRow.run({ ...row, intent, eventId });
+    dispatch.run(row);
+    schedule.run({ ...row, eventId });
+    const saved = read();
+    requireMatch(
+      saved?.intent === intent &&
+        saved.booking.reference === reference &&
+        saved.job.jobId === jobId &&
+        saved.event.eventId === eventId,
+    );
+    return saved.booking;
+  }
+
+  return { visit, available, read, book };
+}
+
+export function openVisitStore(filename = ":memory:") {
+  const db = new DatabaseSync(filename);
+  try {
+    const ledger = createVisitLedger(db, 1);
+    return prepareStore(db, ledger);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function prepareStore(db, { visit, available, read, book }) {
   // The writer lock precedes the availability check. Readers also need a
   // single snapshot across the three independent queries.
   function transaction(begin, action) {
     db.exec(begin);
     try {
-      const result = action(read());
+      const result = action();
       db.exec("COMMIT");
       return result;
     } catch (error) {
@@ -132,47 +165,24 @@ function prepareStore(db) {
     }
   }
 
-  function confirm(intent, reviewedRevision) {
-    validateIntent(intent);
-    if (!Number.isSafeInteger(reviewedRevision) || reviewedRevision < 1)
-      reject(400, "INVALID_VISIT");
-    return transaction("BEGIN IMMEDIATE", (prior) => {
-      if (reviewedRevision !== revision) reject(409, "REVIEW_CHANGED");
-      if (prior?.intent === intent) return prior.booking;
-      if (!available(prior)) reject(409, "OCCUPIED");
-      const reference = "BN-" + randomBytes(4).toString("hex").toUpperCase();
-      const jobId = randomUUID(),
-        eventId = randomUUID();
-      const row = { ...visit, reference, crew: calendarOwner, jobId };
-      book.run({ ...row, intent, eventId });
-      dispatch.run(row);
-      schedule.run({ ...row, eventId });
-      const saved = read();
-      requireMatch(
-        saved?.intent === intent &&
-          saved.booking.reference === reference &&
-          saved.job.jobId === jobId &&
-          saved.event.eventId === eventId,
-      );
-      return saved.booking;
-    });
-  }
-
   return {
     review: () =>
-      transaction("BEGIN", (records) => ({
+      transaction("BEGIN", () => ({
         visit: { ...visit },
-        available: available(records),
+        available: available(read()),
       })),
-    confirm,
+    confirm: (intent, revision) =>
+      transaction("BEGIN IMMEDIATE", () => book(intent, revision)),
     status(intent) {
       validateIntent(intent);
-      return transaction("BEGIN", (records) =>
-        records?.intent === intent ? records.booking : null,
-      );
+      return transaction("BEGIN", () => {
+        const records = read();
+        return records?.intent === intent ? records.booking : null;
+      });
     },
     office: () =>
-      transaction("BEGIN", (records) => {
+      transaction("BEGIN", () => {
+        const records = read();
         if (!records) return null;
         const { booking, job, event } = records;
         return { booking, job, event };

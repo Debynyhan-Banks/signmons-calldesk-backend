@@ -30,6 +30,7 @@ const capacity = "/api/capacity-demo/cedar-air/";
 const visit = "/api/visit-demo/cedar-air";
 const recovery = "/api/recovery-demo/cedar-air/";
 const cancellation = "/api/cancel-demo/cedar-air/";
+const contact = "/api/contact-demo/cedar-air";
 const confirmVisit = (intent) => ({ intent, revision: 2, accepted: true });
 const startRecovery = () => ({
   action: "start",
@@ -175,6 +176,9 @@ test("Office identity is server-owned for the page, API, approvals and historica
       ["/visit-demo/cedar-air/office"],
       ["/recovery-demo/cedar-air"],
       ["/cancel-demo/cedar-air"],
+      ["/contact-demo/cedar-air"],
+      [contact, "POST", { action: "status", intent: randomUUID() }],
+      [contact, "POST", { action: "start", intent: randomUUID() }],
       [cancellation + "open"],
       [
         cancellation + "lost",
@@ -263,6 +267,8 @@ test("A direct link opens the office shell without exposing the API to another s
   assert.equal(await navigate("/recovery-demo/cedar-air"), 200);
   assert.equal(await navigate(recovery + "timeout"), 403);
   assert.equal(await navigate("/cancel-demo/cedar-air"), 200);
+  assert.equal(await navigate("/contact-demo/cedar-air"), 200);
+  assert.equal(await navigate(contact), 403);
   assert.equal(await navigate(cancellation + "open"), 403);
   assert.equal(await navigate(eligibility), 403);
   assert.equal(await navigate("/setup/maple-air"), 404);
@@ -676,7 +682,7 @@ async function visitHost(file) {
     const store=openSetupStore(":memory:");
     const server=createSetupServer({store,context:CEDAR,
       visitFile:process.argv[1],recoveryFile:process.argv[1]+".recovery",
-      cancelFile:process.argv[1]+".cancel"});
+      cancelFile:process.argv[1]+".cancel",contactFile:process.argv[1]+".contact"});
     process.once("disconnect",()=>server.close(()=>store.close()));
     server.listen(0,"127.0.0.1",()=>process.send(server.address().port));`;
   const child = spawn(
@@ -817,8 +823,8 @@ test("Independent HTTP processes compete, restart and replay one matching visit,
   }
 });
 
-test("Each visit, recovery and cancellation day checks eligibility and travel", () => {
-  for (const invalid of [0, 1.5, 9, "2"])
+test("Each sample visit day checks eligibility and travel", () => {
+  for (const invalid of [0, 1.5, 10, "2"])
     assert.throws(() => visitSample(invalid));
   for (const [index, date] of [
     "01-12",
@@ -829,6 +835,7 @@ test("Each visit, recovery and cancellation day checks eligibility and travel", 
     "02-16",
     "02-23",
     "03-02",
+    "03-09",
   ].entries()) {
     const { visit: offer, crew, available } = visitSample(index + 1);
     const base = "2027-" + date + "T";
@@ -1373,6 +1380,239 @@ test("A lost cancellation reply holds through restart. New travel work prevents 
   const final = await open();
   assert.deepEqual((await final.call(busy)).data, conflict.data);
   assert.deepEqual((await final.call(path)).data, restored);
+});
+
+function contactActions(intent = randomUUID()) {
+  return {
+    status: { action: "status", intent },
+    start: { action: "start", intent },
+    help: { action: "help", intent },
+    verify: { action: "verify", intent, code: "246810" },
+    confirm: { action: "confirm", ...confirmVisit(intent), reminders: false },
+  };
+}
+
+function contactRows(file) {
+  const db = new DatabaseSync(file + ".contact", { readOnly: true });
+  try {
+    return Object.fromEntries(
+      ["contacts", "bookings", "jobs", "calendar_events"].map((name) => [
+        name,
+        db.prepare("SELECT * FROM " + name + " ORDER BY rowid").all(),
+      ]),
+    );
+  } finally {
+    db.close();
+  }
+}
+
+test("The phone check only accepts the fictional offer and cannot use another demo's confirmation", async (t) => {
+  const setup = fixture(t);
+  const call = await office(t, setup, CEDAR);
+  const { status, start, verify, confirm } = contactActions();
+  const saved = setup.list(CEDAR, "cedar-air");
+  const submit = (body) => call(contact, "POST", body);
+  const prior = await call(
+    visit + "/confirm",
+    "POST",
+    confirmVisit(start.intent),
+  );
+  assert.equal(prior.status, 200);
+  assert.equal((await call(contact)).status, 405);
+  for (const path of [
+    "/contact-demo/maple-air",
+    "/api/contact-demo/oak-valley",
+    contact + "/confirm",
+    contact + "?code=246810",
+    "/contact-store.mjs",
+    "/tmp/booknow-s05/contact.sqlite",
+  ])
+    assert.equal((await call(path)).status, 404);
+  assert.equal(
+    (await call(contact, "POST", start, { origin: "https://example.invalid" }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await call(contact, "POST", start, { "content-type": "text/plain" }))
+      .status,
+    400,
+  );
+  const before = await submit(status);
+  assert.deepEqual(before.data, {
+    visit: visitSample(9).visit,
+    state: "READY",
+    remaining: 3,
+    reference: null,
+    reminders: null,
+  });
+  for (const body of [
+    "{",
+    null,
+    {},
+    [start],
+    { ...status, intent: "" },
+    { ...start, phone: "sample" },
+    { ...start, verified: true },
+    { ...start, reminders: true },
+    { ...verify, code: 246810 },
+    { ...verify, code: " 246810" },
+    { ...verify, code: "12345" },
+    { ...verify, code: "1234567" },
+    { ...verify, reminders: true },
+    { ...confirm, accepted: false },
+    { ...confirm, reminders: "false" },
+    { ...confirm, feeCents: 1 },
+    { ...confirm, company: "maple-air" },
+    { ...confirm, verified: true },
+    { ...confirm, code: "246810" },
+    { action: "confirm", ...confirmVisit(start.intent) },
+  ]) {
+    const response = await submit(body);
+    assert.equal(response.status, 400);
+    assert.deepEqual(response.data, { code: "INVALID_CONTACT" });
+  }
+  assert.deepEqual(await submit(status), before);
+  assert.equal((await submit(confirm)).data.code, "NOT_VERIFIED");
+  await submit(start);
+  const verified = await submit(verify);
+  assert.equal(verified.data.state, "VERIFIED");
+  assert.equal(verified.data.reminders, null);
+  assert.equal(
+    (await submit({ ...confirm, revision: 1 })).data.code,
+    "REVIEW_CHANGED",
+  );
+  assert.deepEqual(await submit(status), verified);
+  assert.deepEqual(
+    (await call(visit + "/office")).data.records.booking,
+    prior.data.receipt,
+  );
+  assert.deepEqual(setup.list(CEDAR, "cedar-air"), saved);
+});
+
+test("Failed code checks and office assistance cannot take a time, including after restart", async (t) => {
+  const { file, open, stop } = visitProcesses(t);
+  const { call } = await open();
+  const a = contactActions();
+  const post = (body) => call(contact, "POST", body);
+  assert.equal((await post(a.status)).data.state, "READY");
+  assert.deepEqual(contactRows(file), {
+    contacts: [],
+    bookings: [],
+    jobs: [],
+    calendar_events: [],
+  });
+  await post(a.start);
+  for (const remaining of [2, 1, 0]) {
+    const { data } = await post({ ...a.verify, code: "000000" });
+    assert.deepEqual(data, {
+      visit: visitSample(9).visit,
+      state: remaining ? "CODE" : "LOCKED",
+      remaining,
+      reference: null,
+      reminders: null,
+    });
+    assert.deepEqual((await post(a.start)).data, data);
+    assert.equal((await post({ ...a.confirm, reminders: true })).status, 409);
+  }
+  await stop();
+  const office = await open();
+  const after = (body) => office.call(contact, "POST", body);
+  assert.equal((await after(a.status)).data.state, "LOCKED");
+  assert.equal((await after(a.verify)).status, 409);
+  for (const user of [a, contactActions()]) {
+    assert.equal((await after(user.help)).data.state, "ASSISTED");
+    assert.equal((await after(user.confirm)).data.code, "NOT_VERIFIED");
+    assert.equal((await after(user.verify)).status, 409);
+  }
+  const rows = contactRows(file);
+  assert.deepEqual(
+    rows.contacts.map((row) => [row.state, row.reference, row.reminders]),
+    [
+      ["ASSISTED", null, null],
+      ["ASSISTED", null, null],
+    ],
+  );
+  for (const table of ["bookings", "jobs", "calendar_events"])
+    assert.equal(rows[table].length, 0);
+  assert.equal((await after(contactActions().status)).data.state, "READY");
+});
+
+test("Two verified contacts compete. A reminder choice and one matching visit survive replay and restart", async (t) => {
+  const { open, stop, file } = visitProcesses(t);
+  const hosts = [await open(), await open()];
+  const attempts = [contactActions(), contactActions()];
+  attempts[1].confirm.reminders = true;
+  for (const [i, host] of hosts.entries()) {
+    const a = attempts[i];
+    assert.equal(
+      (await host.call(contact, "POST", a.start)).data.state,
+      "CODE",
+    );
+    const checked = await host.call(contact, "POST", a.verify);
+    assert.equal(checked.data.state, "VERIFIED");
+    assert.equal(checked.data.reminders, null);
+  }
+  const before = contactRows(file);
+  assert.equal(before.contacts.length, 2);
+  assert(
+    before.contacts.every(
+      (row) => row.reminders === null && row.reference === null,
+    ),
+  );
+  assert.equal(
+    before.bookings.length + before.calendar_events.length + before.jobs.length,
+    0,
+  );
+  const results = await Promise.all(
+    hosts.map((h, i) => h.call(contact, "POST", attempts[i].confirm)),
+  );
+  const winner = results.findIndex((r) => r.status === 200);
+  assert.notEqual(winner, -1);
+  const other = 1 - winner;
+  assert.equal(results[other].status, 409);
+  assert.deepEqual(results[other].data, { code: "OCCUPIED" });
+  const saved = results[winner].data;
+  const a = attempts[winner],
+    choice = a.confirm.reminders;
+  assert.match(saved.reference, /^BN-[0-9A-F]{8}$/);
+  assert.deepEqual(saved, {
+    visit: visitSample(9).visit,
+    state: "CONFIRMED",
+    reference: saved.reference,
+    remaining: 0,
+    reminders: choice,
+  });
+  await stop();
+  const { call } = await open();
+  for (const body of [a.status, a.confirm])
+    assert.deepEqual((await call(contact, "POST", body)).data, saved);
+  assert.equal(
+    (await call(contact, "POST", { ...a.confirm, reminders: !choice })).status,
+    409,
+  );
+  assert.deepEqual((await call(contact, "POST", attempts[other].status)).data, {
+    visit: saved.visit,
+    state: "OCCUPIED",
+    reference: null,
+    reminders: null,
+    remaining: 0,
+  });
+  const rows = contactRows(file);
+  assert.deepEqual(
+    rows.contacts.map((r) => r.reminders),
+    choice ? [null, 1] : [0, null],
+  );
+  assert.equal(rows.contacts[winner].reference, saved.reference);
+  for (const table of ["bookings", "jobs", "calendar_events"]) {
+    assert.equal(rows[table].length, 1);
+    const [row] = rows[table];
+    assert.equal(row.reference, saved.reference);
+    assert.equal(row.jobId, rows.bookings[0].jobId);
+    for (const [k, v] of Object.entries(saved.visit)) assert.equal(row[k], v);
+  }
+  assert.equal(rows.calendar_events[0].eventId, rows.bookings[0].eventId);
+  assert.equal(rows.bookings[0].intent, a.confirm.intent);
 });
 
 test("The Cedar office and homeowner demo share the same crew day without changing private services", async (t) => {
