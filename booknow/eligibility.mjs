@@ -38,6 +38,20 @@ const addresses = [
     label: "505 Sample Lane · Residential",
     propertyType: "RESIDENTIAL",
   },
+  {
+    company: "oak-valley",
+    zip: "44113",
+    id: "oak-home",
+    label: "606 Sample Oak · Residential",
+    propertyType: "RESIDENTIAL",
+  },
+  {
+    company: "clover-pest",
+    zip: "44113",
+    id: "clover-home",
+    label: "707 Sample Elm · Residential",
+    propertyType: "RESIDENTIAL",
+  },
 ];
 
 // The sample crew has a narrower capability than SchedulingService allows.

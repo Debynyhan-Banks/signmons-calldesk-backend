@@ -184,6 +184,32 @@ function storedTerms(json, approved, serviceId) {
 }
 
 export function openSetupStore(filename) {
+  return initializeStore(filename, [
+    [CEDAR, "cedar-air", sample],
+    [
+      MAPLE,
+      "maple-air",
+      {
+        ...sample,
+        businessName: "Maple Air",
+        color: "#92420e",
+        zip: "60601",
+        timeZone: "America/Chicago",
+        feeCents: 12500,
+        durationMinutes: 90,
+        exclusions: "Parts and repairs are extra.",
+      },
+    ],
+  ]);
+}
+
+// A demo gets a disposable database with only its own fixture identity.
+// This entry point cannot add a company to a saved office.
+export function openDemoStore(owner, company) {
+  return initializeStore(":memory:", [[owner, company, sample]]);
+}
+
+function initializeStore(filename, fixtures) {
   const db = new DatabaseSync(filename);
   try {
     db.exec(`
@@ -219,22 +245,10 @@ export function openSetupStore(filename) {
     const initial =
       db.prepare(`INSERT INTO setup_revisions VALUES (?, 0, ?, 0, 'sample')
       ON CONFLICT (tenant_id, revision) DO NOTHING`);
-    company.run(CEDAR.tenantId, "cedar-air");
-    company.run(MAPLE.tenantId, "maple-air");
-    initial.run(CEDAR.tenantId, JSON.stringify(sample));
-    initial.run(
-      MAPLE.tenantId,
-      JSON.stringify({
-        ...sample,
-        businessName: "Maple Air",
-        color: "#92420e",
-        zip: "60601",
-        timeZone: "America/Chicago",
-        feeCents: 12500,
-        durationMinutes: 90,
-        exclusions: "Parts and repairs are extra.",
-      }),
-    );
+    for (const [owner, slug, draft] of fixtures) {
+      company.run(owner.tenantId, slug);
+      initial.run(owner.tenantId, JSON.stringify(draft));
+    }
     return prepareStore(db);
   } catch (error) {
     db.close();

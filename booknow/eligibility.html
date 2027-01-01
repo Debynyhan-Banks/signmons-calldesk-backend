@@ -14,24 +14,42 @@
     <header>
       <div class="brand">
         <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+          <defs>
+            <path id="home" d="M8 20 21 9l13 11m-22-3v14h18V17m-13 5 3 3 6-6" />
+            <path
+              id="mark-hvac"
+              d="M9 16h10a4 4 0 1 0-4-4M7 21h22a4 4 0 1 0-4-4M12 26h10a4 4 0 1 1-4 4"
+            />
+            <path
+              id="mark-tree-service"
+              d="M21 25C9 30 4 18 13 15a8 8 0 0 1 16 0c9 3 4 15-8 10Zm0 8V15m-5 3 5 5 5-5m-10 15h10"
+            />
+            <path
+              id="mark-pest-control"
+              d="m21 7 12 5v7c0 7-6 13-12 16C15 32 9 26 9 19v-7Zm-5 13 4 4 7-8"
+            />
+          </defs>
           <rect width="42" height="42" rx="13" fill="var(--brand)" />
-          <path
+          <use
+            id="mark"
+            href="#home"
             fill="none"
             stroke="var(--on-brand)"
             stroke-width="2.2"
             stroke-linejoin="round"
             stroke-linecap="round"
-            d="M8 20 21 9l13 11m-22-3v14h18V17m-13 5 3 3 6-6"
           />
         </svg>
         <span id="brand">BookNow</span>
       </div>
-      <span class="badge">Local preview</span>
+      <span class="badge" id="badge">Local preview</span>
     </header>
     <main>
       <aside>
         <h1>Can we visit<br />your home<span>?</span></h1>
-        <p>Check your area and service before you look for a time.</p>
+        <p id="intro">
+          Check your area and service before you look for a time.
+        </p>
         <svg
           class="scene"
           aria-hidden="true"

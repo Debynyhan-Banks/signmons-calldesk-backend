@@ -22,6 +22,37 @@ if (output) {
 const company = "cedar-air";
 const demo = "/eligibility-demo/" + company;
 const privatePage = "/eligibility/" + company;
+const hvac = {
+  path: demo,
+  name: "Cedar & Air",
+  color: "#176650",
+  trade: "hvac",
+  services: [
+    ["primary", "Heating & cooling diagnostic"],
+    ["00000000-0000-4000-8000-000000000002", "Seasonal tune-up"],
+  ],
+  addresses: ["cedar-home", "cedar-shop", "cedar-managed", "cedar-unknown"],
+  price: "$99",
+};
+const tree = {
+  path: "/eligibility-demo/oak-valley",
+  name: "Oak Valley Tree Care",
+  color: "#774425",
+  trade: "tree-service",
+  services: [["00000000-0000-4000-8000-000000000003", "Tree assessment"]],
+  addresses: ["oak-home"],
+  price: "$65",
+};
+const pest = {
+  path: "/eligibility-demo/clover-pest",
+  name: "Clover Pest Care",
+  color: "#254889",
+  trade: "pest-control",
+  services: [["00000000-0000-4000-8000-000000000004", "Pest inspection"]],
+  addresses: ["clover-home"],
+  price: "$85",
+};
+const pages = [demo, tree.path, pest.path, privatePage];
 const sampleZip = "44113";
 const sampleHome = {
   addressId: "cedar-home",
@@ -51,27 +82,24 @@ async function exercise(browser, width, height) {
   const posts = [];
   const failures = [];
   const page = await context.newPage();
-  const getPaths = new Set([
-    demo,
-    privatePage,
-    "/api" + demo,
-    "/api" + privatePage,
-    "/eligibility.css",
-    "/eligibility.js",
-  ]);
   await context.route("**/*", (route) => {
     const request = route.request();
     const { origin: host, pathname, search } = new URL(request.url());
     const method = request.method();
     if (host === origin && !search) {
-      if (method === "GET" && getPaths.has(pathname)) return route.continue();
+      const active = new URL(page.url()).pathname;
+      const api = "/api" + active;
+      if (
+        method === "GET" &&
+        ((request.isNavigationRequest() && pages.includes(pathname)) ||
+          ["/eligibility.css", "/eligibility.js"].includes(pathname) ||
+          (pages.includes(active) && pathname === api))
+      )
+        return route.continue();
       if (
         method === "POST" &&
-        [demo, privatePage].some((path) =>
-          ["/zip", "/check"].some(
-            (action) => pathname === "/api" + path + action,
-          ),
-        )
+        pages.includes(active) &&
+        [api + "/zip", api + "/check"].includes(pathname)
       ) {
         posts.push({ pathname, body: request.postDataJSON() });
         return route.continue();
@@ -118,15 +146,69 @@ async function exercise(browser, width, height) {
     );
     assert.deepEqual(await context.cookies(), []);
   };
-  const capture = async () => {
+  const capture = async (name = "eligibility") => {
     await fits();
     if (!output) return;
     await page.mouse.move(1, 1);
     await page.screenshot({
       fullPage: true,
       animations: "disabled",
-      path: join(output, "eligibility-" + width + ".png"),
+      path: join(output, name + "-" + width + ".png"),
     });
+  };
+  const openDemo = async (merchant, reload = false) => {
+    const { path, name, color, trade, services, price } = merchant;
+    if (reload) await noSavedAnswers();
+    const [response] = await Promise.all([
+      page.waitForResponse(origin + "/api" + path),
+      reload ? page.reload() : page.goto(origin + path),
+    ]);
+    const { offers } = await response.json();
+    assert.deepEqual(
+      offers.map((offer) => [
+        offer.serviceId,
+        offer.serviceName,
+        offer.businessName,
+        offer.color,
+        offer.tradeId,
+      ]),
+      services.map(([id, label]) => [id, label, name, color, trade]),
+    );
+    await field("zip:enabled").waitFor();
+    assert.equal(page.url(), origin + path);
+    assert((await page.title()).includes(name));
+    assert(await field("brand").isVisible());
+    assert.equal(await field("brand").innerText(), name);
+    assert.equal(await field("mark").getAttribute("href"), "#mark-" + trade);
+    assert(await field("setup").isHidden());
+    assert.equal(
+      await page.locator('a[href*="/eligibility-demo/"]:visible').count(),
+      0,
+    );
+    assert.equal(
+      await field("brand").evaluate((el) =>
+        globalThis.getComputedStyle(el).getPropertyValue("--brand").trim(),
+      ),
+      color,
+    );
+    assert.deepEqual(
+      await field("service option").evaluateAll((options) =>
+        options.map((option) => [option.value, option.text]),
+      ),
+      services,
+    );
+    assert.equal(await field("service").isVisible(), services.length > 1);
+    if (services.length === 1) {
+      assert(await field("serviceName").isVisible());
+      assert.equal(await field("serviceName").innerText(), services[0][1]);
+    }
+    assert.equal(await field("price").innerText(), price);
+    assert(await field("sampleZip").isVisible());
+    assert.equal(await field("zip").inputValue(), "");
+    assert(await field("result").isHidden());
+    assert(await field("addressId").isHidden());
+    assert(await field("availability").isHidden());
+    await fits();
   };
   const choose = async (id, value) => {
     assert(await field(id).isVisible(), id + " hidden");
@@ -149,13 +231,23 @@ async function exercise(browser, width, height) {
     );
     await fits();
   };
-  const inside = async (serviceId = "primary", revision = 2) => {
+  const inside = async (
+    serviceId = "primary",
+    revision = 2,
+    addresses = hvac.addresses,
+  ) => {
     assert(await field("addressId").isHidden());
     assert(await field("availability").isHidden());
     const before = posts.length;
     await field("zip").fill(sampleZip);
     await press("checkZip");
     await field("addressId").waitFor();
+    assert.deepEqual(
+      await field("addressId option").evaluateAll((options) =>
+        options.map((option) => option.value),
+      ),
+      ["", ...addresses],
+    );
     assert.equal(posts.length, before + 1);
     assert.deepEqual(posts.at(-1), {
       pathname: "/api" + new URL(page.url()).pathname + "/zip",
@@ -183,6 +275,10 @@ async function exercise(browser, width, height) {
       .allTextContents();
     await press("check");
     await result(decision);
+    if (decision === "OFFICE_REVIEW") {
+      assert.match(await field("result").innerText(), /office review/i);
+      assert.match(await field("result").innerText(), /no time is reserved/i);
+    }
     const recap = await field("recap").innerText();
     for (const label of labels) assert(recap.includes(label.split(" · ")[0]));
     if (
@@ -198,13 +294,9 @@ async function exercise(browser, width, height) {
   };
 
   try {
-    await page.goto(origin + demo);
-    await field("service:enabled").waitFor();
-    await field("price").filter({ hasText: "$99" }).waitFor();
-    assert.equal(await field("service option").count(), 4);
+    await openDemo(hvac);
+    if (width === 1440) await capture("hvac");
     assert.match(await field("terms").innerText(), /pay/i);
-    assert(await field("addressId").isHidden());
-    assert(await field("availability").isHidden());
     await field("zip").fill("4411");
     await press("checkZip");
     await field("error").waitFor();
@@ -257,38 +349,51 @@ async function exercise(browser, width, height) {
       await press("edit");
     }
     await check("ELIGIBLE", await details({ system: "COOLING" }));
-    for (const [index, fee, decision] of [
-      [1, "$129", "OFFICE_REVIEW"],
-      [2, "$65", "OFFICE_REVIEW"],
-      [3, "$85", "SERVICE_UNSUPPORTED"],
+    await press("change");
+    const tuneup = hvac.services[1][0];
+    await choose("service", tuneup);
+    assert.equal(await field("price").innerText(), "$129");
+    await inside(tuneup);
+    await check("OFFICE_REVIEW", await details());
+    await openDemo(hvac, true);
+    for (const [merchant, decision] of [
+      [tree, "OFFICE_REVIEW"],
+      [pest, "SERVICE_UNSUPPORTED"],
     ]) {
-      await press("change");
-      await choose("service", { index });
-      const id = await field("service").inputValue();
-      assert.equal(await field("price").innerText(), fee);
-      await inside(id);
-      if (index > 1) assert(await field("system").isHidden());
+      await openDemo(merchant);
+      if (merchant === tree && width === 390) await capture("tree");
+      if (merchant === pest && width === 320) await capture("pest");
+      await press("sampleZip");
+      assert.equal(await field("zip").inputValue(), sampleZip);
+      await inside(merchant.services[0][0], 2, merchant.addresses);
+      assert(await field("system").isHidden());
       await check(
         decision,
-        await details({ system: index === 1 ? "HEATING" : "OTHER" }),
+        await details({ addressId: merchant.addresses[0], system: "OTHER" }),
       );
-      if (index === 2) {
+      if (merchant === tree) {
         assert.match(
           await field("rule").innerText(),
           /estimate visit.*work is quoted separately/i,
         );
         if (width === 320) await capture();
       }
-      if (decision === "OFFICE_REVIEW") {
-        assert.match(await field("result").innerText(), /office review/i);
-        assert.match(await field("result").innerText(), /no time is reserved/i);
-      }
+      await press("edit");
+      await press("change");
+      assert(await field("service").isHidden());
+      assert(await field("serviceName").isVisible());
+      assert.equal(
+        await field("serviceName").innerText(),
+        merchant.services[0][1],
+      );
+      assert.equal(await field("price").innerText(), merchant.price);
+      await openDemo(merchant, true);
     }
     assert.deepEqual(failures, []);
     await noSavedAnswers();
     console.log(
       width +
-        "px: ZIP correction, address and property, urgency, systems, estimate, tune-up and unsupported service passed.",
+        "px: three distinct brands, services, addresses and reloads, ZIP correction, property, urgency, systems, estimate, tune-up and unsupported service passed.",
     );
     if (width !== 1440) return;
 
@@ -297,8 +402,7 @@ async function exercise(browser, width, height) {
       [0, "OFFICE_REVIEW"],
       [1, "ELIGIBLE"],
     ]) {
-      await page.reload();
-      await field("service:enabled").waitFor();
+      await openDemo(hvac);
       await choose("service", { index });
       await inside(await field("service").inputValue());
       await details();
@@ -348,6 +452,8 @@ async function exercise(browser, width, height) {
     save(2, 14500);
     await page.reload();
     await field("price").filter({ hasText: "$112" }).waitFor();
+    assert.equal(await field("mark").getAttribute("href"), "#home");
+    assert(await field("sampleZip").isHidden());
     await inside();
     await details();
     approve(3);
@@ -360,6 +466,9 @@ async function exercise(browser, width, height) {
     await field("price").filter({ hasText: "$145" }).waitFor();
     await inside("primary", 4);
     await check("ELIGIBLE", await details());
+    const saved = store.list(CEDAR, company);
+    for (const merchant of [hvac, tree, pest]) await openDemo(merchant);
+    assert.deepEqual(store.list(CEDAR, company), saved);
     assert.equal(store.read(CEDAR, company).revision, 4);
     await noSavedAnswers();
     console.log(

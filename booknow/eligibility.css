@@ -11,6 +11,7 @@
   --ink: #153930;
   --muted: #4a655c;
   --border: #d7e2d9;
+  --tint: #f3f7f1;
   --paper: #faf9f4;
   color: var(--ink);
   background: var(--paper);
@@ -20,6 +21,23 @@
     "Helvetica Neue",
     Arial,
     sans-serif;
+}
+/* These demo palettes are fixed. Private custom colors stay on the mark. */
+:root[data-demo] {
+  --pine: var(--brand);
+}
+:root[data-demo="tree-service"] {
+  --ink: #402b1b;
+  --muted: #68563f;
+  --border: #e7ddce;
+  --tint: #faf5ec;
+}
+:root[data-demo="pest-control"] {
+  --ink: #162e51;
+  --muted: #495e77;
+  --border: #d6e0eb;
+  --tint: #f2f6fb;
+  --paper: #f7f9fc;
 }
 body,
 h1,
@@ -71,6 +89,7 @@ footer {
   gap: 10px;
   min-width: 0;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 svg,
 .badge {
@@ -116,7 +135,7 @@ h1 span {
 }
 aside p {
   max-width: 260px;
-  color: #e8f3ea;
+  color: #f8f7f2;
   font-size: 18px;
   line-height: 1.45;
 }
@@ -232,7 +251,7 @@ a {
 }
 button:hover,
 a:hover {
-  color: #082e25;
+  color: var(--ink);
 }
 button:disabled {
   opacity: 0.65;
@@ -262,17 +281,20 @@ select[aria-invalid] {
   text-decoration: none;
 }
 .primary:hover:enabled {
-  background: #0b4434;
+  background: var(--ink);
   color: white;
 }
 #terms {
   border: 1px solid var(--border);
   padding: 17px 19px;
-  background: #f3f7f1;
+  background: var(--tint);
   border-radius: 13px;
   color: var(--muted);
   font-size: 15px;
   margin: 16px 0 10px;
+}
+#choice[hidden] + #terms {
+  margin-top: 0;
 }
 #serviceName,
 #price,
@@ -282,6 +304,7 @@ select[aria-invalid] {
 #serviceName {
   font-size: 18px;
   display: block;
+  margin-bottom: 5px;
 }
 #rule {
   font-size: 14px;

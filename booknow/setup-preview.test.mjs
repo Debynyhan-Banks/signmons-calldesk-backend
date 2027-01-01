@@ -15,6 +15,8 @@ const services = route + "/services";
 const detail = services + "/" + second;
 const eligibility = "/api/eligibility/cedar-air";
 const demo = "/api/eligibility-demo/cedar-air";
+const treeDemo = "/api/eligibility-demo/oak-valley";
+const pestDemo = "/api/eligibility-demo/clover-pest";
 const house = {
   serviceId: primary,
   revision: 2,
@@ -145,8 +147,18 @@ test("Office identity is server-owned for the page, API, approvals and historica
       ["/setup/cedar-air"],
       ["/eligibility/cedar-air"],
       ["/eligibility-demo/cedar-air"],
+      ["/eligibility-demo/oak-valley"],
+      ["/eligibility-demo/clover-pest"],
       [eligibility],
       [demo],
+      [treeDemo],
+      [pestDemo],
+      [
+        treeDemo + "/zip",
+        "POST",
+        { serviceId: primary, revision: 2, zip: "44113" },
+      ],
+      [pestDemo + "/check", "POST", house],
       [
         eligibility + "/zip",
         "POST",
@@ -321,32 +333,199 @@ test("Eligibility checks only latest approved terms and rechecks the revision an
   assert.deepEqual(store.list(CEDAR, "cedar-air"), snapshot);
 });
 
+test("Each demo has its own approved menu, addresses and decisions, even when the office approves a different service", async (t) => {
+  const store = fixture(t);
+  const call = await office(t, store, CEDAR);
+  const examples = [
+    {
+      path: demo,
+      businessName: "Cedar & Air",
+      trade: "hvac",
+      color: "#176650",
+      addresses: ["cedar-home", "cedar-shop", "cedar-managed", "cedar-unknown"],
+      menu: [
+        ["diagnostic-v1", 9900, "ELIGIBLE"],
+        ["hvac-tuneup-v1", 12900, "OFFICE_REVIEW"],
+      ],
+    },
+    {
+      path: treeDemo,
+      businessName: "Oak Valley Tree Care",
+      trade: "tree-service",
+      color: "#774425",
+      addresses: ["oak-home"],
+      menu: [["tree-assessment-v1", 6500, "OFFICE_REVIEW"]],
+    },
+    {
+      path: pestDemo,
+      businessName: "Clover Pest Care",
+      trade: "pest-control",
+      color: "#254889",
+      addresses: ["clover-home"],
+      menu: [["pest-inspection-v1", 8500, "SERVICE_UNSUPPORTED"]],
+    },
+  ];
+  const original = new Map();
+  for (const {
+    path,
+    businessName,
+    trade,
+    color,
+    addresses,
+    menu,
+  } of examples) {
+    assert.equal((await call(path.slice(4))).status, 200);
+    const { data } = await call(path);
+    original.set(path, data);
+    assert.equal(data.offers.length, menu.length);
+    for (const [index, offer] of data.offers.entries()) {
+      const [templateId, feeCents, decision] = menu[index];
+      assert.equal(offer.businessName, businessName);
+      assert.equal(offer.tradeId, trade);
+      assert.equal(offer.color, color);
+      assert.equal(offer.templateId, templateId);
+      assert.equal(offer.feeCents, feeCents);
+      const zip = { serviceId: offer.serviceId, revision: 2, zip: house.zip };
+      const lookup = await call(path + "/zip", "POST", zip);
+      assert.deepEqual(
+        lookup.data.addresses.map(({ id }) => id),
+        addresses,
+      );
+      const check = {
+        ...house,
+        ...zip,
+        addressId: addresses[0],
+        system: trade === "hvac" ? "HEATING" : "OTHER",
+      };
+      assert.deepEqual((await call(path + "/check", "POST", check)).data, {
+        decision,
+      });
+      for (const other of examples) {
+        if (other.path === path) continue;
+        for (const [step, body] of [
+          ["zip", zip],
+          ["check", check],
+        ]) {
+          const foreign = await call(other.path + "/" + step, "POST", body);
+          assert.equal(foreign.status, 409);
+          assert.deepEqual(foreign.data, { code: "REVIEW_CHANGED" });
+        }
+        assert.deepEqual(
+          (
+            await call(path + "/check", "POST", {
+              ...check,
+              addressId: other.addresses[0],
+            })
+          ).data,
+          { decision: "ADDRESS_UNVERIFIED" },
+        );
+      }
+    }
+  }
+  assert.deepEqual((await call(eligibility)).data, { offers: [] });
+  const draft = {
+    ...(await call(route)).data.draft,
+    businessName: "Private Office",
+    serviceName: "Private visit",
+    feeCents: 5000,
+    rule: "C",
+    requestContact: "office",
+  };
+  assert.equal(
+    (
+      await call(route, "PUT", {
+        serviceId: primary,
+        expectedRevision: 0,
+        draft,
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await call(route + "/approve", "POST", {
+        serviceId: primary,
+        expectedRevision: 1,
+        acknowledged: true,
+        ...hvac,
+      })
+    ).status,
+    200,
+  );
+  const privateOffers = (await call(eligibility)).data.offers;
+  assert.deepEqual(
+    privateOffers.map((o) => o.businessName),
+    ["Private Office"],
+  );
+  assert.deepEqual((await call(eligibility + "/check", "POST", house)).data, {
+    decision: "OFFICE_REVIEW",
+  });
+  for (const [path, expected] of original)
+    assert.deepEqual((await call(path)).data, expected);
+  assert.deepEqual((await call(demo + "/check", "POST", house)).data, {
+    decision: "ELIGIBLE",
+  });
+});
+
+test("A cached demo still requires the local host office on every request", async (t) => {
+  const context = { ...CEDAR };
+  const call = await office(t, fixture(t), context);
+  const {
+    data: {
+      offers: [tree],
+    },
+  } = await call(treeDemo);
+  const zip = {
+    serviceId: tree.serviceId,
+    revision: tree.revision,
+    zip: house.zip,
+  };
+  context.role = "dispatcher";
+  for (const result of [
+    await call("/eligibility-demo/oak-valley"),
+    await call(treeDemo),
+    await call(treeDemo + "/zip", "POST", zip),
+    await call(treeDemo + "/check", "POST", {
+      ...house,
+      ...zip,
+      addressId: "oak-home",
+      system: "OTHER",
+    }),
+  ]) {
+    assert.equal(result.status, 403);
+    assert.deepEqual(result.data, { code: "FORBIDDEN" });
+  }
+});
+
+test("A demonstration never creates a new office or falls back to Cedar for unknown names", async (t) => {
+  const call = await office(t, fixture(t), CEDAR);
+  for (const company of ["clover-pest", "oak-valley"]) {
+    assert.equal((await call("/api/eligibility-demo/" + company)).status, 200);
+    for (const base of [
+      "/api/setup/",
+      "/setup/",
+      "/eligibility/",
+      "/api/eligibility/",
+    ]) {
+      assert.equal((await call(base + company)).status, 404);
+    }
+  }
+  for (const company of ["maple-air", "unknown", "constructor"]) {
+    const path = "/eligibility-demo/" + company;
+    assert.equal((await call(path)).status, 404);
+    assert.equal((await call("/api" + path)).status, 404);
+    assert.equal(
+      (await call("/api" + path + "/check", "POST", house)).status,
+      404,
+    );
+  }
+});
+
 test("Sample eligibility is isolated, read-only and accepts no private details or caller-selected terms", async (t) => {
   const store = fixture(t);
   const call = await office(t, store, CEDAR);
   const empty = store.list(CEDAR, "cedar-air");
-  const {
-    data: { offers },
-  } = await call(demo);
-  assert.deepEqual(
-    offers.map((o) => o.feeCents),
-    [9900, 12900, 6500, 8500],
-  );
-  const expected = [
-    "ELIGIBLE",
-    "OFFICE_REVIEW",
-    "OFFICE_REVIEW",
-    "SERVICE_UNSUPPORTED",
-  ];
-  for (const [i, { serviceId, revision, tradeId }] of offers.entries()) {
-    const result = await call(demo + "/check", "POST", {
-      ...house,
-      serviceId,
-      revision,
-      system: tradeId === "hvac" ? "HEATING" : "OTHER",
-    });
-    assert.deepEqual(result.data, { decision: expected[i] });
-  }
+  await call(demo);
   for (const extra of [
     { serviceId: null },
     { revision: true },

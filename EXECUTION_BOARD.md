@@ -4,6 +4,10 @@
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
 
+**January 1, 2027 · T07 demo revision ready for review.** Cedar & Air now lists only HVAC services. Oak Valley Tree Care and Clover Pest Care have separate fictional identities, offers and sample addresses. The saved office is unchanged. APP-035 stays at 1/3 in Sprint 3 and 7/30 in the original plan. No new acceptance or connected result. T08 remains pending. CallDesk stays parked at 4/8 accepted walkthrough milestones. No scope deviation. [Review the three demos](evidence/APP-035/t07-demos.md).
+
+**Earlier T07 checkpoint**
+
 **January 1, 2027 · Sprint 3 T07 ready for review.** Debynyhan Banks reviewed the previous handoff and opened Sprint 3. The private BookNow preview checks service eligibility against the current approved version and sample crew. Verified locally 1/3 in Sprint 3 and 7/30 in the original plan. Sprint 2.1 remains separate at 3/3. T08 openings and T09 capacity are pending. APP-035 is the sole Now ticket. CallDesk stays parked at 4/8 with no new connected result. No scope deviation.
 
 **Earlier T06.3 checkpoint**

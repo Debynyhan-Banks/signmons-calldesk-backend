@@ -6,7 +6,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { CEDAR, isServiceId, openSetupStore } from "./setup-store.mjs";
 import { trades } from "./setup-catalog.mjs";
 import { getQuestions } from "./setup-questions.mjs";
-import { evaluatePreview, sampleApprovals } from "./eligibility-preview.mjs";
+import {
+  evaluatePreview,
+  isDemoCompany,
+  sampleApprovals,
+} from "./eligibility-preview.mjs";
 
 const questions = Object.fromEntries(
   trades.flatMap(({ templates }) =>
@@ -64,7 +68,15 @@ async function input(req) {
 }
 
 export function createSetupServer({ store, context }) {
-  let samples;
+  const samples = new Map();
+  function demoOffers(company) {
+    // Cedar's local owner hosts the review. A demo slug never grants access
+    // to another office, and cached examples still require the owner check.
+    store.read(context, "cedar-air");
+    if (!isDemoCompany(company)) return null;
+    if (!samples.has(company)) samples.set(company, sampleApprovals(company));
+    return samples.get(company);
+  }
   return createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader(
@@ -98,12 +110,14 @@ export function createSetupServer({ store, context }) {
       if (get && assets.has(req.url))
         return await asset(res, ...assets.get(req.url));
       if (page) {
-        store.read(context, page[2]);
-        if (page[1] === "eligibility-demo" && page[2] !== "cedar-air")
-          return json(res, 404, { code: "NOT_FOUND" });
+        const [, mode, company] = page;
+        if (mode === "eligibility-demo") {
+          if (!demoOffers(company))
+            return json(res, 404, { code: "NOT_FOUND" });
+        } else store.read(context, company);
         return await asset(
           res,
-          page[1] === "setup" ? "setup.html" : "eligibility.html",
+          mode === "setup" ? "setup.html" : "eligibility.html",
           "text/html",
         );
       }
@@ -113,17 +127,12 @@ export function createSetupServer({ store, context }) {
         if (req.method !== (step ? "POST" : "GET"))
           return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
         const body = step ? await input(req) : null;
-        const states = store.list(context, company);
-        const demo = mode === "eligibility-demo";
-        if (demo && company !== "cedar-air")
-          return json(res, 404, { code: "NOT_FOUND" });
-        if (demo) samples ??= sampleApprovals();
-        const result = evaluatePreview(
-          demo ? samples : states,
-          company,
-          step,
-          body,
-        );
+        const states =
+          mode === "eligibility-demo"
+            ? demoOffers(company)
+            : store.list(context, company);
+        if (!states) return json(res, 404, { code: "NOT_FOUND" });
+        const result = evaluatePreview(states, company, step, body);
         if (result.code) return json(res, result.status, { code: result.code });
         return json(res, 200, result);
       }

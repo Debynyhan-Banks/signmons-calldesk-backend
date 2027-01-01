@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { addressesFor, checkEligibility, zipDecision } from "./eligibility.mjs";
+import { isDemoCompany, sampleApprovals } from "./eligibility-preview.mjs";
 import { trades } from "./setup-catalog.mjs";
 
 const diagnostic = {
@@ -33,6 +34,66 @@ function check(overrides, terms = {}) {
     terms: { ...diagnostic, ...terms },
   });
 }
+
+test("demo slugs are exact and never default to Cedar or another private office", () => {
+  for (const company of [
+    "maple-air",
+    "cedar-air ",
+    "Oak-Valley",
+    "constructor",
+    "",
+    null,
+    undefined,
+    ["clover-pest"],
+  ]) {
+    assert.equal(isDemoCompany(company), false);
+    assert.deepEqual(sampleApprovals(company), []);
+  }
+  const [first] = sampleApprovals("cedar-air");
+  first.approved.terms.businessName = "Temporary edit";
+  assert.equal(
+    sampleApprovals("cedar-air")[0].approved.terms.businessName,
+    "Cedar & Air",
+  );
+});
+
+test("each demo retains its outcomes and distinct address scope in the shared ZIP", () => {
+  const homes = ["cedar-home", "oak-home", "clover-home"];
+  const ids = new Set();
+  for (const [company, home, expected] of [
+    ["cedar-air", "cedar-home", ["ELIGIBLE", "OFFICE_REVIEW"]],
+    ["oak-valley", "oak-home", ["OFFICE_REVIEW"]],
+    ["clover-pest", "clover-home", ["SERVICE_UNSUPPORTED"]],
+  ]) {
+    assert.equal(isDemoCompany(company), true);
+    const offers = sampleApprovals(company);
+    assert.equal(offers.length, expected.length);
+    const choices = addressesFor(company, visit.zip);
+    assert.deepEqual(
+      choices.filter(({ id }) => homes.includes(id)).map(({ id }) => id),
+      [home],
+    );
+    for (const [index, offer] of offers.entries()) {
+      assert.equal(offer.company, company);
+      assert.equal(offer.approved.revision, 2);
+      assert.ok(!ids.has(offer.serviceId));
+      ids.add(offer.serviceId);
+      for (const addressId of homes) {
+        const input = {
+          ...visit,
+          company,
+          addressId,
+          terms: offer.approved.terms,
+          system: company === "cedar-air" ? "HEATING" : "OTHER",
+        };
+        assert.equal(
+          checkEligibility(input),
+          addressId === home ? expected[index] : "ADDRESS_UNVERIFIED",
+        );
+      }
+    }
+  }
+});
 
 test("coverage requires a five-digit ZIP in the approved area, then a separate address", () => {
   assert.equal(

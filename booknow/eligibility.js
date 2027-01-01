@@ -1,6 +1,12 @@
 // Local read-only preview. All eligibility and offer checks run on the server.
 const by = (id) => document.getElementById(id);
 const api = "/api" + location.pathname;
+const demo = location.pathname.startsWith("/eligibility-demo/");
+const introductions = {
+  hvac: "Check your ZIP for a heating or cooling visit.",
+  "tree-service": "Check your ZIP for an on-site tree assessment.",
+  "pest-control": "Check your ZIP for a home pest inspection.",
+};
 const form = by("flow");
 const zip = by("zip");
 const service = by("service");
@@ -90,13 +96,19 @@ function clearFeedback() {
   }
 }
 
+function showServiceChoice() {
+  by("choice").hidden = stage !== 0 || (demo && offers.length === 1);
+  // Repeat long custom names that may be clipped by a native select on a phone.
+  by("serviceName").hidden =
+    !by("choice").hidden && (demo || active().serviceName.length <= 25);
+}
+
 function renderOffer() {
   const current = active();
   const estimate = current.visitType === "estimate";
   by("brand").textContent = current.businessName;
   by("serviceName").textContent = current.serviceName;
-  // Long custom names can truncate in a native select on small screens.
-  by("serviceName").hidden = stage === 0 && current.serviceName.length <= 25;
+  showServiceChoice();
   by("price").textContent = currency
     .format(current.feeCents / 100)
     .replace(/\.00$/, "");
@@ -110,8 +122,7 @@ function renderOffer() {
       : "Pay at visit";
   by("equipment").hidden = current.tradeId !== "hvac";
   by("system").disabled = by("equipment").hidden;
-  // Only the identity mark uses the business color. All actions maintain
-  // a consistent contrast regardless of the approved palette.
+  // Only the fixed demo palettes extend to the page and its actions.
   const [r, g, b] = current.color
     .slice(1)
     .match(/../g)
@@ -138,10 +149,9 @@ function show(step) {
     if (index === step) item.setAttribute("aria-current", "step");
     else item.removeAttribute("aria-current");
   });
-  for (const id of ["choice", "location", "checkZip"])
-    by(id).hidden = step !== 0;
+  for (const id of ["location", "checkZip"]) by(id).hidden = step !== 0;
   by("chosen").hidden = step === 0;
-  by("serviceName").hidden = step === 0 && active().serviceName.length <= 25;
+  showServiceChoice();
   by("recap").hidden = step !== 2;
   if (step === 2) {
     by("recap").textContent = detailFields
@@ -295,6 +305,7 @@ async function load() {
     offers = data.offers;
     if (!Array.isArray(offers)) throw new Error("unavailable");
     if (!offers.length) {
+      if (demo) throw new Error("unavailable");
       by("setup").href = "/setup/" + location.pathname.split("/").at(-1);
       by("empty").hidden = false;
       return;
@@ -330,8 +341,16 @@ async function load() {
     service.replaceChildren(
       ...offers.map((offer) => new Option(offer.serviceName, offer.serviceId)),
     );
-    by("sampleZip").hidden =
-      location.pathname !== "/eligibility-demo/cedar-air";
+    if (demo) {
+      const { businessName, tradeId } = offers[0];
+      document.title = businessName + " | Check service eligibility";
+      document.documentElement.dataset.demo = tradeId;
+      by("mark").setAttribute("href", "#mark-" + tradeId);
+      by("badge").textContent = "Demo company";
+      by("intro").textContent = introductions[tradeId];
+      by("sampleZip").hidden = false;
+      if (offers.length === 1) by("change").textContent = "Change ZIP";
+    }
     renderOffer();
     form.hidden = false;
   } catch (error) {

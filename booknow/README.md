@@ -4,14 +4,16 @@ Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`
 
 ## Sprint 3 · Check service eligibility
 
-Start `node booknow/setup-preview.mjs` with Node 24. The [guided demo](http://127.0.0.1:4189/eligibility-demo/cedar-air) opens immediately with four fictional, approved examples. These are isolated from [your saved services](http://127.0.0.1:4189/setup/cedar-air). This is a private loopback preview with a sample identity. Never enter real details or expose it publicly.
+Start `node booknow/setup-preview.mjs` with Node 24. Refresh open tabs. Each link below opens one fictional company and its own approved examples. [Your saved services](http://127.0.0.1:4189/setup/cedar-air) stay separate. Use only sample data in this loopback preview. Never expose it publicly.
 
-1. Choose **Heating & cooling diagnostic**. Check the $99 fee and 60-minute duration. Enter **00000** and choose **Check ZIP code**. Correct the ZIP to **44113** and check again.
+1. Open [Cedar & Air](http://127.0.0.1:4189/eligibility-demo/cedar-air). Choose **Heating & cooling diagnostic**. Check the $99 fee and 60-minute duration. Enter **00000** and choose **Check ZIP code**. Correct the ZIP to **44113** and check again.
 2. Choose **101 Sample Lane**, **Residential**, **Heating** and **Standard visit**. Choose **Check eligibility**. The visit qualifies for the next availability check. No appointment time is available in T07.
-3. Select **Edit visit details**. Try **202 Sample Plaza** and **Commercial**. The online path stops. Change the service or ZIP to compare **Seasonal tune-up** and **Tree assessment** at the sample home. Both need office review. A **Pest inspection** has no qualified instant path.
-4. To try your own approved examples, open **Check eligibility for approved services** in setup. The [private check](http://127.0.0.1:4189/eligibility/cedar-air) reads the latest approved versions. Only Cedar’s fictional Crew 1 covers the diagnostic template, ZIP 44113 and Eastern time in this exercise. New drafts stay private. Reapproval invalidates checks for older versions.
+3. Select **Edit visit details**. Try **202 Sample Plaza** and **Commercial**. The online path stops. Switch to **Seasonal tune-up** at the sample home for office review. Both services are HVAC.
+4. Open [Oak Valley Tree Care](http://127.0.0.1:4189/eligibility-demo/oak-valley). The only offer is a $65 tree assessment. Use ZIP **44113**, **606 Sample Oak**, **Residential** and **Standard visit**. The office must review the estimate visit. Tree work would be quoted separately.
+5. Open [Clover Pest Care](http://127.0.0.1:4189/eligibility-demo/clover-pest). Try the $85 pest inspection with ZIP **44113**, **707 Sample Elm**, **Residential** and **Standard visit**. Online scheduling is unavailable for this example. No request is sent.
+6. To try your own approved examples, open **Check eligibility for approved services** in setup. The [private check](http://127.0.0.1:4189/eligibility/cedar-air) reads the latest approved versions. Only Cedar’s fictional Crew 1 covers the diagnostic template, ZIP 44113 and Eastern time in this exercise. New drafts stay private. Reapproval invalidates checks for older versions.
 
-[Read the results and limits](../evidence/APP-035/t07.md). The earlier booking, request and office demos remain separate. Their times cannot demonstrate this eligibility check or actual availability.
+[Review the three demos](../evidence/APP-035/t07-demos.md) and the [earlier eligibility checks](../evidence/APP-035/t07.md). The earlier booking, request and office demos remain separate. Their times cannot demonstrate this eligibility check or actual availability.
 
 ## Sprint 2.1 · Intake and estimate visits
 
