@@ -1,5 +1,7 @@
 # Backend Scope + DoD Alignment (High-Ticket)
 
+**January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical.
+
 Purpose: ensure backend execution stays aligned with the high-ticket frontend/governance plan.
 
 ## Approved CallDesk pilot (2026-09-09)

@@ -1,6 +1,12 @@
 # Signmons Backend Execution Board
 
-**Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
+
+**1A · Ready for owner review.** A local homeowner can choose an offer and arrival time, verify the fee and confirm one demo visit. The office can match the reference and simulated referral. Cancellation releases the slot. No real appointment, Google application, customer research session or release. Keep APP-035 Now. No scope deviation.
+
+**Previous CallDesk checkpoint, paused**
 
 **January 1, 2027 · Build history search corrected offline. External actions on hold.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The December 30 inspection is consumed. History returned HTTP 400 and the exact image tag returned 404. The temporary direct Build grants checked were absent. The expired owner condition remains on the service account. No provider acceptance of the corrected filter yet. Debynyhan Banks has the separate decision for one corrected search and a log read only on a confirmed push failure. No setup, Build, allowance or release authorized. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
 
@@ -971,11 +977,13 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 
 ## Now
 
-- [ ] APP-013 Twilio-backed notification center and transactional customer messaging (`SCR-APP-021`, `SCR-APP-022`, `SCR-TECH-005`)
-  - 2B and closeout accepted October 19. Preserve the enabled52 admitted job and closure evidence. Continue 3A under the active checkpoint above. Walkthrough acceptance remains 4/8. BE-001 residual proof remains inside full APP-013 acceptance.
+- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`)
+  - 1A is a local booking and office demonstration with Google readiness research.
 
 ## Next
 
+- [ ] APP-013 Twilio-backed notification center and transactional customer messaging (`SCR-APP-021`, `SCR-APP-022`, `SCR-TECH-005`)
+  - 2B and closeout accepted October 19. Preserve the enabled52 admitted job and closure evidence. Paused at 3A / P08 / SA1 pending approved resumption. Walkthrough acceptance remains 4/8. BE-001 residual proof remains inside full APP-013 acceptance.
 - [ ] APP-017 Business rules and automation center (`SCR-APP-026`)
 - [ ] APP-018 Brand voice and AI behavior (`SCR-APP-027`)
 - [ ] APP-019 Customer profiles and service history (`SCR-APP-028`)

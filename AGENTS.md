@@ -1,4 +1,6 @@
-# Signmons CallDesk
+# Signmons
+
+Follow the product named in the global pointer and the sole Now ticket. For BookNow use the current ticket, user research and Google eligibility notes. Test the customer and office outcomes with synthetic data. Keep CallDesk evidence and paused marketing separate. A link on an eligible profile cannot be presented as Google partnership.
 
 ## Start from the approved checkpoint
 
@@ -6,7 +8,7 @@ Fetch both origins. Verify repository identity, ancestry and local changes. Set 
 
 Follow governance `SYSTEM_OF_RECORD.md`. Check `GLOBAL_EXECUTION_POINTER.md`, both agent files, boards and handoffs, the sole Now ticket, current card, relevant `DATA_CONTRACTS.md`, execution contract and latest receipts. Resolve any discrepancy in ticket, section, stage, substage, authority or evidence before work. Historical entries authorize nothing.
 
-## Deliver one usable CallDesk change
+## Deliver one usable change for the current product
 
 Choose one change a dispatcher, technician or customer can use, or fix the first proven obstacle to that change. Match it to the approved Now criterion. Capture the gap, action and finish test on the existing card. When the cause is unclear, run the smallest authorized check that distinguishes likely causes.
 

@@ -1,6 +1,16 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
+
+**1A · Ready for owner review.** A local homeowner can choose an offer and arrival time, verify the fee and confirm one demo visit. The office can match the reference and simulated referral. Cancellation releases the slot. No real appointment, Google application, customer research session or release. Keep APP-035 Now. No scope deviation.
+
+**Verification.** The lead integrated the homeowner and office screens. Separate specialists built the local service and research plan. Independent QA verified desktop, touch, keyboard-only operation, competing tabs, lost replies and restart recovery. Reproduction and synthetic captures are in the focused backend `booknow/README.md` and `evidence/APP-035/`. Use `node booknow/server.mjs` and `http://127.0.0.1:4187/book/cedar-air?source=google`. Check the same $129 tune-up reference and source in the office after a refresh. Cancel and check that no amount remains due. No credentials required.
+
+**Next evidence.** Debynyhan Banks reviews the local result. The next engineering proof proposed for this ticket is one durable booking isolated to its merchant after a restart. Tenant access, actual scheduling, customer demand and Google acceptance remain unproven. Keep the preview private. This is the first implementation checkpoint on this objective. No connected proof. The prior CallDesk diagnosis (`c4f838f`) and rejected history search with offline fix (`83e7a21`, backend `f4b898a`) did not verify a Build or payment. The earlier hold and escalation count stand. Do not repeat that setup or progress to a different ticket.
+
+**Previous CallDesk checkpoint, paused**
 
 **January 1, 2027 · Build history search corrected offline. External actions on hold.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The December 30 inspection is consumed. History returned HTTP 400 and the exact image tag returned 404. The temporary direct Build grants checked were absent. The expired owner condition remains on the service account. No provider acceptance of the corrected filter yet. Debynyhan Banks has the separate decision for one corrected search and a log read only on a confirmed push failure. No setup, Build, allowance or release authorized. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
 
@@ -1222,6 +1232,11 @@ Evidence and exact review commands: evidence/APP-013/readiness-report.md and ema
 - Temporary build access was fully revoked and `signmons-build` was disabled after the build.
 
 ## Next Actions
+
+1. Check the paired feature branch, current APP-035 card and verified evidence. Review the local BookNow journey before any wider pilot work.
+2. Keep all provider actions and the pending APP-013 inspection on hold. No production action, queue promotion or acceptance by inference.
+
+## Paused CallDesk instructions
 
 1. Review the latest APP-013 soft-deleted customer-management safeguard on `codex/app-013-transactional-messaging` (PR #21): filtered/defensive loader, uniform missing-record 400, stale action/payment UI cleanup, twelve unit cases and 63 database refusals. Audits clean. Already-deleted-at-load access is closed; in-flight races and remaining legacy consumer guards/repair stay open. No activation or ticket transition.
 2. Keep Stripe sandbox and live credentials separated; APP-012 live-mode activation remains separately approval-gated.

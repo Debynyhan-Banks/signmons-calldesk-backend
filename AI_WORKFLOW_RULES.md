@@ -1,5 +1,7 @@
 # Backend AI Workflow Rules
 
+The current pointer and sole Now ticket determine the product. For BookNow, verify the research, booking terms, customer flow and office evidence. Keep provider review and commercial launch separate.
+
 ## Start with the behavior to verify
 
 Use `DOCS_INDEX.md`, both `AGENTS.md` files and governance `SYSTEM_OF_RECORD.md` and `AI_WORKFLOW_RULES.md`. Reconcile `GLOBAL_EXECUTION_POINTER.md`, both boards and handoffs, the Now ticket, section card, execution contract, relevant `DATA_CONTRACTS.md` and latest receipts. Verify branches, starting revisions, HEADs and local changes. Preserve exact paths, source pins and user edits.
