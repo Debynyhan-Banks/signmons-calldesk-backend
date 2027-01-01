@@ -2,6 +2,12 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**January 1, 2027 · Build diagnosis and Signmons BookNow plan ready for review.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The lead and specialist team verified four stages and the missing final group on the December 30 attempt at `b17d73e`. The offline diagnostic separates response rejection from reported status. No saved Google result, registry digest, verified cleanup or final cost. No repeat setup. The prior read-only decision remains with Debynyhan Banks. The next evidence is the exact provider record for that attempt. Live work and release remain blocked.
+
+BookNow is the approved customer acquisition direction after staging, same-job Sandbox payment and calendar proof. No new ticket or billing change. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. Overall completion and ETA unknown. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **December 30, 2026 · Attended Build stopped after the fifth decision. HOLD.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. On governance `d1a0351` and backend `b025e0a`, the owner completed all five decisions. Four stages verified. The ten groups from `147edb3` through `b17d73e` contain no final Build result. The available local inventories again show two searches and no status poll. The temporary work folder is absent. Cloud status, registry digest, access removal and cost remain unverified.
 
 The reservation ended at 9:21:58 a.m. Eastern. Preserve the records and local evidence. No retry, reused decision, new allowance, deployment or release. A separate read-only inspection of this attempt awaits Debynyhan Banks’s decision. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
