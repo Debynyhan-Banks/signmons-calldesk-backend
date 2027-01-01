@@ -15,6 +15,7 @@ import { openContactStore } from "./contact-store.mjs";
 import { openInboxStore } from "./inbox-store.mjs";
 import { openReminderStore } from "./reminder-store.mjs";
 import { openDayStore } from "./day-store.mjs";
+import { journeySessions } from "./journey.mjs";
 import {
   evaluatePreview,
   isDemoCompany,
@@ -28,6 +29,8 @@ const questions = Object.fromEntries(
 );
 
 const assets = new Map([
+  ["/journey.css", ["journey.css", "text/css"]],
+  ["/journey.js", ["journey.js", "text/javascript"]],
   ["/day.css", ["day.css", "text/css"]],
   ["/day.js", ["day.js", "text/javascript"]],
   ["/reminder.css", ["reminder.css", "text/css"]],
@@ -65,6 +68,8 @@ const cedarPages = new Map([
   ["/day-demo/cedar-air/homeowner", "day.html"],
 ]);
 const dayRoute = /^\/api\/day-demo\/cedar-air\/(office|homeowner)$/;
+const journeyRoute =
+  /^(\/api)?\/journey-demo\/cedar-air\/(a|c)\/(office|homeowner)$/;
 const reminderRoute = /^\/api\/reminder-demo\/cedar-air\/(basic|plus)$/;
 const recoveryRoute =
   /^\/api\/recovery-demo\/cedar-air\/(timeout|changed|save|unknown)$/;
@@ -135,8 +140,10 @@ export function createSetupServer({
   inboxFile,
   reminderFile,
   dayFile,
+  journeyFile,
   readDayCapacity,
 }) {
+  const journeys = journeyFile && journeySessions(store, context, journeyFile);
   const samples = new Map();
   // Only Cedar's fictional office and the matching homeowner demo share
   // these days. Private offers and all saved setup data stay independent.
@@ -189,7 +196,10 @@ export function createSetupServer({
       /^\/(setup|eligibility|eligibility-demo|capacity-demo)\/([a-z-]+)$/.exec(
         req.url,
       );
-    const cedarPage = get && cedarPages.get(req.url);
+    const journey = journeys && journeyRoute.exec(req.url);
+    const cedarPage =
+      get &&
+      (journey && !journey[1] ? "journey.html" : cedarPages.get(req.url));
     const navigation =
       (page || cedarPage) &&
       req.headers["sec-fetch-mode"] === "navigate" &&
@@ -209,6 +219,13 @@ export function createSetupServer({
       if (cedarPage) {
         store.read(context, "cedar-air");
         return await asset(res, cedarPage, "text/html");
+      }
+      if (journey?.[1]) {
+        if (!get && req.method !== "POST")
+          return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
+        const body = get ? undefined : await input(req);
+        const result = journeys.handle(journey[2], journey[3], body);
+        return json(res, 200, result);
       }
       if (req.url === "/api/inbox-demo/cedar-air") {
         if (!get && req.method !== "POST")
@@ -319,7 +336,11 @@ export function createSetupServer({
         if (index[2] === "services")
           return json(res, 200, { services: store.list(context, index[1]) });
         store.read(context, index[1]);
-        return json(res, 200, { trades, questions });
+        return json(res, 200, {
+          trades,
+          questions,
+          ...(journeys && index[1] === "cedar-air" ? { journey: true } : {}),
+        });
       }
       const match = offer.exec(req.url);
       if (!match) return json(res, 404, { code: "NOT_FOUND" });
@@ -345,14 +366,20 @@ export function createSetupServer({
       return json(res, 503, { code: "SETUP_UNAVAILABLE" });
     }
   });
-  server.once("close", () => capacity?.close());
-  server.once("close", () => visits?.close());
-  server.once("close", () => recovery?.close());
-  server.once("close", () => cancellations?.close());
-  server.once("close", () => contacts?.close());
-  server.once("close", () => inbox?.close());
-  server.once("close", () => reminders?.close());
-  server.once("close", () => day?.close());
+  server.once("close", () => {
+    for (const demo of [
+      capacity,
+      visits,
+      recovery,
+      cancellations,
+      contacts,
+      inbox,
+      reminders,
+      day,
+      journeys,
+    ])
+      demo?.close();
+  });
   return server;
 }
 

@@ -181,7 +181,13 @@ async function loadCatalog(signal) {
   const response = await fetch(api + "/catalog", { signal });
   if ([403, 404].includes(response.status)) throw new Error("access");
   if (!response.ok) throw new Error("catalog");
-  const { trades: items, questions: prompts } = await response.json();
+  const { trades: items, questions: prompts, journey } = await response.json();
+  if (journey === true && company === "cedar-air") {
+    by("journeyDemo").textContent =
+      "Follow a test visit from start to finish ↗";
+    by("journeyDemo").href = "/journey-demo/cedar-air/a/homeowner";
+    by("journeyDemo").hidden = false;
+  }
   const text = (s) => typeof s === "string" && s.trim();
   const unique = (list) =>
     Array.isArray(list) &&

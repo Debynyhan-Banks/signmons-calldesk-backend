@@ -1,0 +1,80 @@
+// Bind the approved editor revision to one local journey. The setup writer
+// lock spans the cross-file check and the visit commit, in that order.
+import { isDeepStrictEqual } from "node:util";
+import { journeyApproval, openJourneyStore } from "./journey-store.mjs";
+import { journeyVisit } from "./visit-sample.mjs";
+
+const company = "cedar-air";
+
+function matches(approved, rule) {
+  const t = approved?.terms;
+  return (
+    t?.rule === rule &&
+    t.tradeId === "hvac" &&
+    t.templateId === (rule === "A" ? "diagnostic-v1" : "hvac-tuneup-v1") &&
+    t.durationMinutes === (rule === "A" ? 60 : 75) &&
+    t.timeZone === "America/New_York" &&
+    t.zip === "44113" &&
+    t.visitType === "service" &&
+    t.questionIds.length === 0
+  );
+}
+
+function select(rows, rule) {
+  const options = rows.filter(({ approved }) => matches(approved, rule));
+  return options.length === 1 ? options[0] : null;
+}
+
+export function journeySessions(store, context, base) {
+  const sessions = new Map();
+  const services = () => store.list(context, company);
+
+  function open(key, rows) {
+    const filename = base === ":memory:" ? base : base + "." + key;
+    const rule = key.toUpperCase();
+    const pin = journeyApproval(filename);
+    const chosen = pin ?? select(rows, rule);
+    if (!chosen)
+      throw Object.assign(new Error("Missing or ambiguous sample"), {
+        status: 409,
+        code: "SETUP_REQUIRED",
+      });
+    const { serviceId } = chosen;
+    const approval = pin
+      ? store.readApproval(context, company, pin.revision, serviceId)
+      : chosen.approved;
+    if (!matches(approval, rule)) throw new Error("Unverified saved approval");
+    const { color, exclusions } = approval.terms;
+    return openJourneyStore(filename, {
+      ...journeyVisit(approval),
+      rule,
+      serviceId,
+      color,
+      exclusions,
+      isCurrent() {
+        const now = select(services(), rule);
+        return (
+          now?.serviceId === serviceId &&
+          isDeepStrictEqual(now.approved, approval)
+        );
+      },
+    });
+  }
+
+  return {
+    handle(key, view, body) {
+      return store.withApprovalLock(() => {
+        // Recheck the trusted local office even when the store is cached.
+        const rows = services();
+        if (!sessions.has(key)) sessions.set(key, open(key, rows));
+        const session = sessions.get(key);
+        return body === undefined
+          ? session.read(view)
+          : session.act(view, body);
+      });
+    },
+    close() {
+      for (const session of sessions.values()) session.close();
+    },
+  };
+}

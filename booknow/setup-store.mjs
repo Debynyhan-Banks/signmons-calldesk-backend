@@ -418,6 +418,16 @@ function prepareStore(db) {
     list,
     read,
     readApproval,
+    // Keep the approved service stable until the local visit transaction
+    // finishes. This store is always locked before the journey database.
+    withApprovalLock(run) {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        return run();
+      } finally {
+        db.exec("ROLLBACK");
+      }
+    },
     save: (context, company, body, serviceId) =>
       write(context, company, body, false, serviceId),
     approve: (context, company, body, serviceId) =>

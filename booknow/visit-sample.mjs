@@ -96,7 +96,17 @@ export function visitSample(sample) {
   )
     throw new Error("Unknown sample day");
   const days = inbox ? 16 : sample === "day" ? officeDays : sample * 7;
-  const { revision, terms } = approvedService(inbox);
+  return approvedVisit(approvedService(inbox), days, inbox);
+}
+
+// Reuse the same address, crew, travel allowance and availability checks for
+// a service approved through the local editor. Each rule has one fixture day.
+export function journeyVisit(approval) {
+  const inbox = approval.terms.rule === "C";
+  return approvedVisit(approval, inbox ? 16 : 7, inbox);
+}
+
+function approvedVisit({ revision, terms }, days, inbox) {
   const { businessName, serviceName, feeCents, timeZone, durationMinutes } =
     terms;
   // The office offers its crew for this request only. Keep the approved

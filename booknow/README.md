@@ -2,6 +2,16 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 6 · Verify the complete path
+
+With Node 24 run `node booknow/journey-preview.mjs` from the backend root. This starts a separate loopback reviewer on 4190. Leave any earlier previews and their saved data in place. In [setup](http://127.0.0.1:4190/setup/cedar-air), check the two approved sample services. Select **Follow a test visit from start to finish**. Only this link uses the editor approvals for both full journeys. Older examples have independent records.
+
+**Review.** In [Diagnostic](http://127.0.0.1:4190/journey-demo/cedar-air/a/homeowner), enter the displayed sample code **246810** and choose **Verify code**. Review the $99 fee and time, check the agreement and select **Confirm test visit**. Compare the three references in **Office view**. In **Homeowner view**, choose **Cancel visit** and **Confirm cancellation**. Verify the same three rows now say Canceled. In [Tune-up](http://127.0.0.1:4190/journey-demo/cedar-air/c/homeowner), verify the sample code, choose **Request a visit**, then **Office view** and **Approve request**. No time is held. Return to **Homeowner view**, agree to the $129 visit and repeat the confirmation, comparison and cancellation.
+
+**Scope.** One simulated Cedar household in ZIP 44113. The diagnostic runs Tuesday, January 12, 2027, 9:30–10:30 a.m. Eastern. The office offers the tune-up for Thursday, January 21, 9:30–10:45 a.m. Eastern. A request or an approval alone never reserves that time. Only the original visit can be canceled. A canceled sample stays canceled even after a reload or late confirmation retry. If a response is lost, choose **Refresh** to check the saved outcome.
+
+**Storage.** Keep the isolated files in ignored `tmp/booknow-s06/journey/` together. The first read of each path pins its approved terms. A later approval stops new work on an outdated review and preserves existing receipts. Run `node booknow/journey-browser-qa.mjs` for fresh disposable cases, including setup through the editor. Use the [local checks](#local-checks) environment. The displayed code exercises the decision only. The calendar is a local table. There are no texts, emails, account connections or charges. [T17 results and open checks](../evidence/APP-035/t17.md).
+
 ## Sprint 6 · Rehearse the office day
 
 With Node 24 run `node booknow/setup-preview.mjs`. From [setup](http://127.0.0.1:4189/setup/cedar-air) select **Open the Cedar & Air office day**. The two views share one fictional Thursday, January 28, 2027 at 7 a.m. Eastern. The 8–9 a.m. phone visit leaves 30 minutes for travel. The tune-up request needs a reply by 5 p.m. and holds no time.
@@ -203,6 +213,7 @@ node booknow/contact-browser-qa.mjs
 node booknow/inbox-browser-qa.mjs
 node booknow/reminder-browser-qa.mjs
 node booknow/day-browser-qa.mjs
+node booknow/journey-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

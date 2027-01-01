@@ -1,0 +1,275 @@
+:root {
+  --brand: var(--pine);
+  --on-brand: white;
+}
+body {
+  overflow-wrap: anywhere;
+}
+.brand {
+  justify-content: start;
+}
+.brand svg,
+.badge {
+  flex: none;
+}
+.brand svg {
+  color: var(--brand);
+}
+.brand path {
+  stroke: var(--on-brand);
+}
+.banner {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.banner p {
+  color: inherit;
+}
+#choices,
+#choices > div,
+.entry,
+#decision,
+#verification label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#choices {
+  padding: 12px var(--gutter);
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+#choices > div {
+  background: var(--tint);
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  gap: 3px;
+}
+#choices a {
+  text-decoration: none;
+  justify-content: center;
+  padding: 0 17px;
+}
+#choices a[aria-current],
+.primary {
+  background: var(--pine);
+  color: white;
+  border-radius: 10px;
+}
+#choices a:hover {
+  text-decoration: underline;
+}
+#method {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+#warning {
+  color: inherit;
+}
+#status,
+#error,
+#keep {
+  scroll-margin-block: 20px;
+}
+#error:focus-visible {
+  outline-offset: -4px;
+}
+#duration {
+  margin-top: 4px;
+}
+.fee {
+  border-top: 1px solid var(--line);
+  margin: 18px 0 5px;
+  padding-top: 13px;
+}
+#exclusions,
+#requestLine {
+  font-size: 14px;
+}
+#status {
+  color: var(--pine);
+}
+[data-state="REQUESTED"] #status {
+  color: #754205;
+}
+[data-state="CANCELLED"] #status {
+  color: var(--ink);
+}
+#verification label {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 0 0 7px;
+  font-weight: 600;
+  gap: 4px;
+}
+#example {
+  letter-spacing: 0.1em;
+  color: var(--pine);
+  background: #e2f1e7;
+  padding: 5px 9px;
+  font-size: 18px;
+  border-radius: 8px;
+  user-select: all;
+}
+.entry input {
+  border: 1px solid #809d90;
+  border-radius: 10px;
+  padding: 8px 10px;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 48px;
+  font: inherit;
+  font-size: 18px;
+  letter-spacing: 0.1em;
+  color: inherit;
+  cursor: text;
+}
+#code[aria-invalid="true"] {
+  border-color: #992e19;
+}
+#invalid {
+  margin-top: 10px;
+  color: #992e19;
+}
+.primary {
+  min-height: 48px;
+  font-size: 16px;
+  width: 100%;
+  border-color: transparent;
+}
+#verify {
+  width: auto;
+  flex: none;
+}
+.primary:enabled:hover {
+  background: var(--ink);
+}
+#requestLine {
+  padding-block: 9px;
+  border-block: 1px solid var(--line);
+}
+#requestId {
+  color: var(--ink);
+  margin-left: 3px;
+}
+#reference {
+  font-size: clamp(19px, 5vw, 23px);
+  margin-bottom: 0;
+}
+[data-state="CANCELLED"] #receipt {
+  background: white;
+  border: 1px solid var(--line);
+}
+#cancel,
+#decision {
+  margin-top: 15px;
+}
+#decision {
+  flex-wrap: wrap;
+}
+#question {
+  margin: 0;
+  font-size: 18px;
+}
+#decision button {
+  flex-grow: 1;
+}
+#confirmCancel {
+  border-color: transparent;
+  background: #9c321c;
+  color: white;
+}
+#confirmCancel:hover {
+  background: #702110;
+}
+#records {
+  border-top: 1px solid var(--line);
+}
+#records li span {
+  justify-self: end;
+}
+#switch {
+  padding-right: 3px;
+}
+#switch::after {
+  content: "";
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+  margin-left: 7px;
+  width: 6px;
+  height: 6px;
+}
+@media (max-width: 840px) {
+  #records li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  #records li span {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  #records li strong {
+    grid-column: 1/-1;
+    text-align: left;
+  }
+}
+@media (max-width: 610px) {
+  .banner svg {
+    width: 47%;
+    right: 0;
+  }
+  .banner p {
+    width: 60%;
+    max-width: 60%;
+  }
+  #choices {
+    padding-block: 10px;
+    gap: 6px;
+  }
+  #choices > div,
+  #choices a {
+    flex: auto;
+  }
+  #choices a {
+    padding-inline: 7px;
+  }
+  #method {
+    font-size: 13px;
+  }
+  #duration {
+    font-size: 14px;
+  }
+  .fee {
+    margin-top: 13px;
+    padding-top: 9px;
+  }
+  #verification label {
+    font-size: 14px;
+  }
+  #example {
+    padding-inline: 6px;
+    font-size: 16px;
+  }
+  #verify {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 480px) {
+  #choices > div {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 360px) {
+  .entry,
+  #decision {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .entry input {
+    flex: none;
+  }
+}

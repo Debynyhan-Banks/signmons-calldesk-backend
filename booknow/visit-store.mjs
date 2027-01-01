@@ -36,6 +36,7 @@ const fields = `
   jobId TEXT NOT NULL UNIQUE`;
 const values = `$reference,$company,$businessName,$serviceName,$revision,
   $feeCents,$start,$end,$timeZone,$crew,$jobId`;
+const columns = values.replaceAll("$", "");
 
 // The caller owns the transaction. This lets a verified contact choice and
 // the matching appointment, job and calendar entry commit or roll back together.
@@ -60,18 +61,25 @@ export function createVisitLedger(db, sample) {
         FOREIGN KEY (jobId) REFERENCES jobs(jobId)
       ) STRICT;
     `);
-  const { visit, crew: calendarOwner, available } = visitSample(sample);
+  // The journey uses the saved service approval from its own setup editor.
+  const {
+    visit,
+    crew: calendarOwner,
+    available,
+  } = typeof sample === "object" ? sample : visitSample(sample);
   const { revision } = visit;
 
   const bookings = db.prepare("SELECT * FROM bookings LIMIT 2");
   const jobs = db.prepare("SELECT * FROM jobs LIMIT 2");
   const events = db.prepare("SELECT * FROM calendar_events LIMIT 2");
   const bookRow = db.prepare(
-    `INSERT INTO bookings VALUES (${values},$intent,$eventId)`,
+    `INSERT INTO bookings (${columns},intent,eventId) VALUES (${values},$intent,$eventId)`,
   );
-  const dispatch = db.prepare(`INSERT INTO jobs VALUES (${values})`);
+  const dispatch = db.prepare(
+    `INSERT INTO jobs (${columns}) VALUES (${values})`,
+  );
   const schedule = db.prepare(
-    `INSERT INTO calendar_events VALUES (${values},$eventId)`,
+    `INSERT INTO calendar_events (${columns},eventId) VALUES (${values},$eventId)`,
   );
 
   // Copy the values from their own verified rows. Keep internal identifiers

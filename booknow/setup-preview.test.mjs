@@ -708,12 +708,20 @@ test("Only consent to the reviewed visit can create a booking in the Cedar sampl
   assert.deepEqual((await call(lookup, "POST", { intent })).data, result.data);
 });
 
-// Launch the real setup HTTP handler in separate Node processes. Each process
-// has its own setup fixture and shares only disposable sample databases.
-async function visitHost(file) {
+// Independent processes share only disposable test databases. The journey
+// additionally shares its approved service history across both processes.
+async function visitHost(file, journey) {
   const preview = new URL("./setup-preview.mjs", import.meta.url);
   const setup = new URL("./setup-store.mjs", import.meta.url);
-  const program = `import { createSetupServer } from ${JSON.stringify(preview.href)};
+  const runner = new URL("./journey-preview.mjs", import.meta.url);
+  const program = journey
+    ? `
+    import { journeyPreview } from ${JSON.stringify(runner.href)};
+    import { dirname } from "node:path";
+    const server = journeyPreview(dirname(process.argv[1]));
+    process.once("disconnect",()=>server.close());
+    server.listen(0,"127.0.0.1",()=>process.send(server.address().port));`
+    : `import { createSetupServer } from ${JSON.stringify(preview.href)};
     import { CEDAR, openSetupStore } from ${JSON.stringify(setup.href)};
     const store=openSetupStore(":memory:");
     const server=createSetupServer({store,context:CEDAR,
@@ -747,7 +755,7 @@ async function visitHost(file) {
   };
 }
 
-function visitProcesses(t) {
+function visitProcesses(t, journey = false) {
   const dir = mkdtempSync(join(tmpdir(), "booknow-visit-host-"));
   const file = join(dir, "visit.sqlite");
   const running = [];
@@ -761,7 +769,7 @@ function visitProcesses(t) {
   return {
     file,
     async open() {
-      const host = await visitHost(file);
+      const host = await visitHost(file, journey);
       running.push(host);
       return host;
     },
@@ -1442,6 +1450,248 @@ function addedToday(file) {
     db.close();
   }
 }
+
+const startPath = "/api/journey-demo/cedar-air/";
+const pathA = startPath + "a/homeowner";
+const pathC = startPath + "c/homeowner";
+const officeC = startPath + "c/office";
+const verifyPath = ({ version }) => ({
+  action: "verify",
+  version,
+  code: "246810",
+});
+const confirmPath = ({ version, visit }) => ({
+  action: "confirm",
+  version,
+  revision: visit.revision,
+  accepted: true,
+});
+const cancelPath = ({ version, reference }) => ({
+  action: "cancel",
+  version,
+  reference,
+});
+
+async function approvePrice(call, feeCents) {
+  const {
+    data: { draft, revision },
+  } = await call(route);
+  const saved = await call(route, "PUT", {
+    expectedRevision: revision,
+    serviceId: primary,
+    draft: { ...draft, feeCents },
+  });
+  assert.equal(saved.status, 200);
+  return {
+    serviceId: primary,
+    expectedRevision: saved.data.revision,
+    acknowledged: true,
+    ...hvac,
+  };
+}
+
+test("Journey requires an enabled Cedar office and a single eligible approval", async (t) => {
+  const store = fixture(t);
+  const context = { ...CEDAR };
+  const server = createSetupServer({
+    store,
+    context,
+    journeyFile: ":memory:",
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const call = client(server.address().port);
+  const earlier = await office(t, store, CEDAR);
+  assert.equal((await earlier(pathA)).status, 404);
+  assert.equal((await earlier(pathA.slice(4))).status, 404);
+  assert.equal((await call(pathA)).data.code, "SETUP_REQUIRED");
+  const draft = {
+    ...store.read(CEDAR, "cedar-air").draft,
+    rule: "A",
+    calendarOwner: "crew-1",
+  };
+  function add(id, name) {
+    store.save(
+      CEDAR,
+      "cedar-air",
+      {
+        serviceId: id,
+        expectedRevision: 0,
+        draft: { ...draft, serviceName: name },
+      },
+      id,
+    );
+    store.approve(
+      CEDAR,
+      "cedar-air",
+      { serviceId: id, expectedRevision: 1, acknowledged: true, ...hvac },
+      id,
+    );
+  }
+  add(primary, "Heating review");
+  const before = (await call(pathA)).data;
+  assert.equal(before.visit.serviceName, "Heating review");
+  assert.equal(before.current, true);
+  assert.equal((await call(pathC)).data.code, "SETUP_REQUIRED");
+  assert.equal((await call(pathA, "DELETE")).status, 405);
+  assert.equal((await call(pathA + "?other")).status, 404);
+  assert.equal(
+    (await call(pathA.replace("cedar-air", "maple-air"))).status,
+    404,
+  );
+  assert.equal(
+    (
+      await call(pathA, "POST", verifyPath(before), {
+        origin: "https://example.invalid",
+      })
+    ).status,
+    403,
+  );
+  for (const body of [
+    "{",
+    null,
+    [],
+    { ...verifyPath(before), feeCents: 1 },
+    { ...verifyPath(before), phone: "sample" },
+  ])
+    assert.equal((await call(pathA, "POST", body)).status, 400);
+  Object.assign(context, MAPLE);
+  for (const path of [pathA, pathA.slice(4), officeC]) {
+    assert.equal((await call(path)).status, 404);
+  }
+  assert.equal((await call(pathA, "POST", verifyPath(before))).status, 404);
+  Object.assign(context, CEDAR, { role: "viewer" });
+  assert.equal((await call(pathA)).status, 403);
+  Object.assign(context, CEDAR);
+  assert.deepEqual((await call(pathA)).data, before);
+  add(second, "Other heating review");
+  assert.equal((await call(pathA)).data.current, false);
+  assert.equal(
+    (await call(pathA, "POST", verifyPath(before))).data.code,
+    "REVIEW_CHANGED",
+  );
+});
+
+test("Journey pins the approval, ignores drafts and refuses a superseded review after restart", async (t) => {
+  const { open, stop } = visitProcesses(t, true);
+  const { call } = await open();
+  const ready = (await call(pathA)).data;
+  assert.equal(ready.visit.feeCents, 9900);
+  const verified = (await call(pathA, "POST", verifyPath(ready))).data;
+  const change = await approvePrice(call, 10850);
+  assert.deepEqual((await call(pathA)).data, verified);
+  assert.equal((await call(route + "/approve", "POST", change)).status, 200);
+  const stale = await call(pathA, "POST", confirmPath(verified));
+  assert.equal(stale.data.code, "REVIEW_CHANGED");
+  await stop();
+  const second = await open();
+  const row = (await second.call(startPath + "a/office")).data;
+  assert.equal(row.current, false);
+  assert.equal(row.available, false);
+  assert.equal(row.records, null);
+  assert.deepEqual(row.visit, ready.visit);
+  assert.equal(
+    (await second.call(pathA, "POST", confirmPath(verified))).status,
+    409,
+  );
+  assert.equal((await second.call(pathC)).data.current, true);
+});
+
+test("Journey concurrent A submissions and cancellation retries preserve one original reference and price", async (t) => {
+  const { open, stop } = visitProcesses(t, true);
+  const left = await open(),
+    right = await open();
+  const ready = (await left.call(pathA)).data;
+  assert.deepEqual((await right.call(pathA)).data, ready);
+  const verified = (await left.call(pathA, "POST", verifyPath(ready))).data;
+  const confirm = confirmPath(verified);
+  const together = async (body) => {
+    const [a, b] = await Promise.all(
+      [left, right].map((h) => h.call(pathA, "POST", body)),
+    );
+    assert.equal(a.status, 200);
+    assert.equal(b.status, 200);
+    assert.deepEqual(a.data, b.data);
+    assert(!Object.hasOwn(a.data, "records"));
+    return a.data;
+  };
+  const booked = await together(confirm);
+  assert.equal(booked.state, "BOOKED");
+  const initial = (await right.call(startPath + "a/office")).data.records;
+  const change = await approvePrice(left.call, 12650);
+  assert.equal(
+    (await right.call(route + "/approve", "POST", change)).status,
+    200,
+  );
+  const cancelled = await together(cancelPath(booked));
+  assert.equal(cancelled.current, false);
+  assert.equal(cancelled.available, false);
+  assert.equal(cancelled.state, "CANCELLED");
+  assert.equal(cancelled.reference, booked.reference);
+  await stop();
+  const { call } = await open();
+  assert.deepEqual((await call(pathA, "POST", confirm)).data, cancelled);
+  const { records } = (await call(startPath + "a/office")).data;
+  for (const k of ["booking", "job", "event"]) {
+    assert.equal(initial[k].reference, booked.reference);
+    assert.equal(initial[k].feeCents, 9900);
+    assert.equal(initial[k].state, "BOOKED");
+    assert.deepEqual(records[k], { ...initial[k], state: "CANCELLED" });
+  }
+});
+
+test("Journey concurrent C retries cannot skip approval or hold time and resolve to one visit", async (t) => {
+  const { open, stop } = visitProcesses(t, true);
+  const left = await open(),
+    right = await open();
+  const both = async (path, body) => {
+    const [a, b] = await Promise.all(
+      [left, right].map((h) => h.call(path, "POST", body)),
+    );
+    assert.equal(a.status, 200);
+    assert.equal(b.status, 200);
+    assert.deepEqual(a.data, b.data);
+    return a.data;
+  };
+  const initial = (await left.call(pathC)).data;
+  const verified = (await right.call(pathC, "POST", verifyPath(initial))).data;
+  assert.equal(
+    (await left.call(pathC, "POST", confirmPath(verified))).status,
+    409,
+  );
+  const request = {
+    action: "request",
+    version: verified.version,
+    revision: verified.visit.revision,
+  };
+  const requested = await both(pathC, request);
+  const { requestId, version } = requested;
+  assert.equal(requested.state, "REQUESTED");
+  assert.equal(
+    (await right.call(pathC, "POST", confirmPath(requested))).status,
+    409,
+  );
+  const approve = { action: "approve", version, requestId };
+  assert.equal((await left.call(pathC, "POST", approve)).status, 400);
+  const approved = await both(officeC, approve);
+  assert.equal(approved.state, "APPROVED");
+  assert.equal(approved.records, null);
+  assert.equal(approved.available, true);
+  const confirm = confirmPath(approved);
+  const booked = await both(pathC, confirm);
+  assert.equal(booked.state, "BOOKED");
+  const saved = (await left.call(officeC)).data;
+  assert.equal(saved.requestId, requestId);
+  assert.equal(saved.records.job.jobId, saved.records.event.jobId);
+  assert.equal(saved.records.event.reference, booked.reference);
+  assert.equal(saved.records.booking.feeCents, 12900);
+  assert.equal((await right.call(pathA)).data.state, "READY");
+  await stop();
+  const { call } = await open();
+  assert.deepEqual((await call(pathC, "POST", request)).data, booked);
+  assert.deepEqual((await call(officeC, "POST", approve)).data, saved);
+  assert.deepEqual((await call(pathC, "POST", confirm)).data, booked);
+});
 
 test("Office day keeps the phone visit and website request private and rejects wrong actions or service revisions", async (t) => {
   const store = fixture(t);

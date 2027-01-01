@@ -225,6 +225,7 @@ h1 span {
   color: #912e15;
 }
 #checkEligibility,
+#journeyDemo,
 #inboxDemo,
 #reminderDemo,
 #dayDemo,
@@ -239,6 +240,7 @@ h1 span {
   text-underline-offset: 3px;
 }
 #checkEligibility:not([hidden]),
+#journeyDemo:not([hidden]),
 #inboxDemo:not([hidden]),
 #reminderDemo:not([hidden]),
 #dayDemo:not([hidden]),
