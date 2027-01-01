@@ -2,6 +2,17 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 4 · Confirm a test visit
+
+Run `node booknow/setup-preview.mjs` with Node 24 in the focused backend. Refresh old tabs. The [Cedar & Air test visit](http://127.0.0.1:4189/visit-demo/cedar-air) is a private loopback demo. It uses a fixed sample household and a different Tuesday from the capacity exercise. There is no real phone check, text, calendar connection, dispatch or payment.
+
+1. Open the visit directly or choose **Confirm a Cedar & Air test visit** in [setup](http://127.0.0.1:4189/setup/cedar-air). Check the heating diagnostic for Tuesday, January 12, 2027 from 9:30 to 10:30 a.m. Eastern. The $99 due at the visit excludes parts and repairs.
+2. Check the fee agreement and choose **Confirm test visit** once. Note the reference. **Check status** and a reload of that tab should return it without submitting again.
+3. Choose **View office records**. Compare the booking, job and sample calendar entry. Check the time, fee and reference on all three. **View record IDs** shows the same job ID on the job and event. Use **Homeowner view** to return.
+4. The original tab can check its receipt after server restart. A fresh tab sees the time as taken. If already used, open the [office records](http://127.0.0.1:4189/visit-demo/cedar-air/office) to review the saved result. Only the submitting tab keeps the test intent. The local office view is available to this demo’s reviewer.
+
+This single example persists in the ignored `tmp/booknow-s04/test-visit.sqlite` independently of the private setup. For a repeatable fresh run, use the disposable [browser test](visit-browser-qa.mjs) below. Resetting a Sprint 3 sample never releases this visit. See [T10 evidence and screenshots](../evidence/APP-035/t10.md).
+
 ## Sprint 3 · Shared capacity
 
 Run `node booknow/setup-preview.mjs` with Node 24. Open the [Cedar & Air crew schedule](http://127.0.0.1:4189/capacity-demo/cedar-air) or choose **Try the Cedar & Air capacity demo** from [Cedar’s setup](http://127.0.0.1:4189/setup/cedar-air). Only the two fictional days in this preview share changes between tabs. Reset each sample before repeating a check.
@@ -118,6 +129,7 @@ node booknow/intake-browser-qa.mjs
 node booknow/eligibility-browser-qa.mjs
 node booknow/openings-browser-qa.mjs
 node booknow/capacity-browser-qa.mjs
+node booknow/visit-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

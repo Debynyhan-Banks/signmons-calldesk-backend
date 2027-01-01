@@ -8,6 +8,7 @@ import { trades } from "./setup-catalog.mjs";
 import { getQuestions } from "./setup-questions.mjs";
 import { sampleSchedule } from "./openings.mjs";
 import { openCapacityStore } from "./capacity-store.mjs";
+import { openVisitStore } from "./visit-store.mjs";
 import {
   evaluatePreview,
   isDemoCompany,
@@ -21,6 +22,8 @@ const questions = Object.fromEntries(
 );
 
 const assets = new Map([
+  ["/visit.css", ["visit.css", "text/css"]],
+  ["/visit.js", ["visit.js", "text/javascript"]],
   ["/capacity.css", ["capacity.css", "text/css"]],
   ["/capacity.js", ["capacity.js", "text/javascript"]],
   ["/eligibility.css", ["eligibility.css", "text/css"]],
@@ -32,6 +35,9 @@ const assets = new Map([
 // one address each, including their approval actions and immutable history.
 const collection = /^\/api\/setup\/([a-z-]+)\/(catalog|services)$/;
 const capacityRoute = /^\/api\/capacity-demo\/cedar-air\/(overlap|limit)$/;
+const visitPage = /^\/visit-demo\/cedar-air(?:\/office)?$/;
+const visitRoute =
+  /^\/api\/visit-demo\/cedar-air(?:\/(office|confirm|status))?$/;
 const eligibility =
   /^\/api\/(eligibility|eligibility-demo)\/([a-z-]+)(?:\/(zip|check|openings))?$/;
 const offer =
@@ -72,13 +78,30 @@ async function input(req) {
   }
 }
 
-export function createSetupServer({ store, context, readSchedule }) {
+function validVisitRequest(body, action) {
+  // The visit store validates the intent format for both operations.
+  if (!body || typeof body.intent !== "string") return false;
+  const count = Object.keys(body).length;
+  if (action === "status") return count === 1;
+  return (
+    count === 3 &&
+    body.accepted === true &&
+    Number.isSafeInteger(body.revision) &&
+    body.revision > 0
+  );
+}
+
+export function createSetupServer({ store, context, readSchedule, visitFile }) {
   const samples = new Map();
   // Only Cedar's fictional office and the matching homeowner demo share
   // these days. Private offers and all saved setup data stay independent.
   let capacity;
   const officeDay = () => (capacity ??= openCapacityStore());
   const demoDay = () => officeDay().schedule();
+  // The test visit has its own day, database and lifecycle. A T09 sample
+  // reset must never reopen a confirmed time or remove a durable record.
+  let visits;
+  const testVisits = () => (visits ??= openVisitStore(visitFile));
   function demoOffers(company) {
     // Cedar's local owner hosts the review. A demo slug never grants access
     // to another office, and cached examples still require the owner check.
@@ -105,8 +128,9 @@ export function createSetupServer({ store, context, readSchedule }) {
       /^\/(setup|eligibility|eligibility-demo|capacity-demo)\/([a-z-]+)$/.exec(
         req.url,
       );
+    const visit = get && visitPage.test(req.url);
     const navigation =
-      page &&
+      (page || visit) &&
       req.headers["sec-fetch-mode"] === "navigate" &&
       req.headers["sec-fetch-dest"] === "document";
     if (
@@ -121,6 +145,29 @@ export function createSetupServer({ store, context, readSchedule }) {
     try {
       if (get && assets.has(req.url))
         return await asset(res, ...assets.get(req.url));
+      if (visit) {
+        store.read(context, "cedar-air");
+        return await asset(res, "visit.html", "text/html");
+      }
+      const visitMatch = visitRoute.exec(req.url);
+      if (visitMatch) {
+        const action = visitMatch[1];
+        const post = action === "confirm" || action === "status";
+        if (req.method !== (post ? "POST" : "GET"))
+          return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
+        const body = post ? await input(req) : null;
+        store.read(context, "cedar-air");
+        if (!action) return json(res, 200, testVisits().review());
+        if (action === "office")
+          return json(res, 200, { records: testVisits().office() });
+        if (!validVisitRequest(body, action))
+          return json(res, 400, { code: "INVALID_VISIT" });
+        const receipt =
+          action === "status"
+            ? testVisits().status(body.intent)
+            : testVisits().confirm(body.intent, body.revision);
+        return json(res, 200, { receipt });
+      }
       if (page) {
         const [, mode, company] = page;
         if (mode === "capacity-demo") {
@@ -209,6 +256,7 @@ export function createSetupServer({ store, context, readSchedule }) {
     }
   });
   server.once("close", () => capacity?.close());
+  server.once("close", () => visits?.close());
   return server;
 }
 
@@ -219,7 +267,13 @@ if (
   const dir = new URL("../tmp/booknow-s02/", import.meta.url);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const store = openSetupStore(fileURLToPath(new URL("setup.sqlite", dir)));
-  const server = createSetupServer({ store, context: CEDAR });
+  const visitDir = new URL("../tmp/booknow-s04/", import.meta.url);
+  mkdirSync(visitDir, { recursive: true, mode: 0o700 });
+  const server = createSetupServer({
+    store,
+    context: CEDAR,
+    visitFile: fileURLToPath(new URL("test-visit.sqlite", visitDir)),
+  });
   server.on("close", () => store.close());
   server.listen(4189, "127.0.0.1", () =>
     console.log("Local BookNow setup at http://127.0.0.1:4189/setup/cedar-air"),

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createSetupServer } from "./setup-preview.mjs";
 import { sampleSchedule } from "./openings.mjs";
@@ -20,6 +26,8 @@ const demo = "/api/eligibility-demo/cedar-air";
 const treeDemo = "/api/eligibility-demo/oak-valley";
 const pestDemo = "/api/eligibility-demo/clover-pest";
 const capacity = "/api/capacity-demo/cedar-air/";
+const visit = "/api/visit-demo/cedar-air";
+const confirmVisit = (intent) => ({ intent, revision: 2, accepted: true });
 const house = {
   serviceId: primary,
   revision: 2,
@@ -37,7 +45,11 @@ async function office(t, store, context, readSchedule) {
   );
   await once(server, "listening");
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  const origin = "http://127.0.0.1:" + server.address().port;
+  return client(server.address().port);
+}
+
+function client(port) {
+  const origin = "http://127.0.0.1:" + port;
   return async (path, method = "GET", body, headers = {}) => {
     const result = await fetch(origin + path, {
       method,
@@ -152,6 +164,12 @@ test("Office identity is server-owned for the page, API, approvals and historica
     for (const [path, method, body] of [
       ["/setup/cedar-air"],
       ["/capacity-demo/cedar-air"],
+      ["/visit-demo/cedar-air"],
+      ["/visit-demo/cedar-air/office"],
+      [visit],
+      [visit + "/office"],
+      [visit + "/status", "POST", { intent: randomUUID() }],
+      [visit + "/confirm", "POST", confirmVisit(randomUUID())],
       [capacity + "overlap"],
       [capacity + "limit", "POST", { action: "pause" }],
       ["/eligibility/cedar-air"],
@@ -217,6 +235,9 @@ test("A direct link opens the office shell without exposing the API to another s
   assert.equal(await navigate("/setup/cedar-air"), 200);
   assert.equal(await navigate("/eligibility/cedar-air"), 200);
   assert.equal(await navigate("/eligibility-demo/cedar-air"), 200);
+  assert.equal(await navigate("/visit-demo/cedar-air"), 200);
+  assert.equal(await navigate("/visit-demo/cedar-air/office"), 200);
+  assert.equal(await navigate(visit + "/office"), 403);
   assert.equal(await navigate(eligibility), 403);
   assert.equal(await navigate("/setup/maple-air"), 404);
   assert.equal(await navigate(route), 403);
@@ -526,6 +547,235 @@ function control({ epoch, revision }, action) {
 function attempt({ epoch }, choice) {
   return { epoch, action: "claim", choice };
 }
+
+test("Only consent to the reviewed visit can create a booking in the Cedar sample", async (t) => {
+  const setup = fixture(t);
+  const call = await office(t, setup, CEDAR);
+  const saved = setup.list(CEDAR, "cedar-air");
+  const prior = (await call(capacity + "overlap")).data;
+  const { visit: terms, available } = (await call(visit)).data;
+  assert.equal(available, true);
+  assert.deepEqual(terms, {
+    company: "cedar-air",
+    businessName: "Cedar & Air",
+    serviceName: "Heating & cooling diagnostic",
+    revision: 2,
+    start: "2027-01-12T14:30:00.000Z",
+    end: "2027-01-12T15:30:00.000Z",
+    feeCents: 9900,
+    timeZone: "America/New_York",
+  });
+  for (const path of [
+    "/api/visit-demo/maple-air",
+    "/visit-demo/oak-valley/office",
+    visit + "/reset",
+    visit + "/confirm?company=maple-air",
+    "/visit-store.mjs",
+    "/tmp/booknow-s04/test-visit.sqlite",
+  ])
+    assert.equal((await call(path)).status, 404);
+  const submit = visit + "/confirm",
+    lookup = visit + "/status";
+  const intent = randomUUID(),
+    body = confirmVisit(intent);
+  assert.equal((await call(submit)).status, 405);
+  assert.equal((await call(lookup)).status, 405);
+  assert.equal((await call(visit + "/office", "POST", body)).status, 405);
+  assert.equal(
+    (await call(submit, "POST", body, { origin: "https://example.invalid" }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await call(submit, "POST", body, { "content-type": "text/plain" })).status,
+    400,
+  );
+  for (const data of [
+    "{",
+    null,
+    {},
+    [body],
+    { intent, revision: 2 },
+    { ...body, accepted: false },
+    { ...body, accepted: "true" },
+    { ...body, intent: "another" },
+    { ...body, revision: "2" },
+    { ...body, revision: 0 },
+    { ...body, company: "maple-air" },
+    { ...body, feeCents: 100 },
+    { ...body, start: terms.start },
+    { ...body, serviceId: "primary" },
+    { ...body, phone: "sample" },
+    { ...body, address: "sample" },
+    { ...body, calendarOwner: "crew-1" },
+  ]) {
+    const result = await call(submit, "POST", data);
+    assert.equal(result.status, 400);
+    assert.deepEqual(result.data, { code: "INVALID_VISIT" });
+  }
+  assert.equal((await call(lookup, "POST", body)).status, 400);
+  const changed = await call(submit, "POST", { ...body, revision: 1 });
+  assert.equal(changed.status, 409);
+  assert.deepEqual(changed.data, { code: "REVIEW_CHANGED" });
+  assert.deepEqual((await call(lookup, "POST", { intent })).data, {
+    receipt: null,
+  });
+  assert.deepEqual((await call(visit + "/office")).data, { records: null });
+  const result = await call(submit, "POST", body);
+  assert.equal(result.status, 200);
+  const { reference } = result.data.receipt;
+  assert.match(reference, /^BN-[0-9A-F]{8}$/);
+  assert.deepEqual(result.data, { receipt: { ...terms, reference } });
+  assert.deepEqual((await call(visit)).data, {
+    visit: terms,
+    available: false,
+  });
+  assert.deepEqual((await call(capacity + "overlap")).data, prior);
+  assert.deepEqual(
+    (await call(demo + "/openings", "POST", house)).data,
+    tuesday,
+  );
+  assert.deepEqual(setup.list(CEDAR, "cedar-air"), saved);
+  await call(capacity + "overlap", "POST", control(prior, "reset"));
+  assert.deepEqual((await call(lookup, "POST", { intent })).data, result.data);
+});
+
+// Launch the real setup HTTP handler in separate Node processes. Each process
+// has its own setup fixture and only shares the disposable visit database.
+async function visitHost(file) {
+  const preview = new URL("./setup-preview.mjs", import.meta.url);
+  const setup = new URL("./setup-store.mjs", import.meta.url);
+  const program = `import { createSetupServer } from ${JSON.stringify(preview.href)};
+    import { CEDAR, openSetupStore } from ${JSON.stringify(setup.href)};
+    const store=openSetupStore(":memory:");
+    const server=createSetupServer({store,context:CEDAR,visitFile:process.argv[1]});
+    process.once("disconnect",()=>server.close(()=>store.close()));
+    server.listen(0,"127.0.0.1",()=>process.send(server.address().port));`;
+  const child = spawn(
+    process.execPath,
+    ["--input-type=module", "-e", program, file],
+    {
+      stdio: ["ignore", "ignore", "inherit", "ipc"],
+      timeout: 15000,
+    },
+  );
+  const exit = once(child, "exit");
+  const [port] = await Promise.race([
+    once(child, "message"),
+    exit.then(() => {
+      throw new Error("Test visit host exited before startup");
+    }),
+  ]);
+  return {
+    call: client(port),
+    async close() {
+      if (child.connected) child.disconnect();
+      assert.deepEqual(await exit, [0, null]);
+    },
+  };
+}
+
+test("Independent HTTP processes compete, restart and replay one matching visit, job and event", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "booknow-visit-host-"));
+  const file = join(dir, "visit.sqlite");
+  const running = [];
+  t.after(async () => {
+    try {
+      await Promise.all(running.map((host) => host.close()));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  const left = await visitHost(file);
+  running.push(left);
+  const right = await visitHost(file);
+  running.push(right);
+  const hosts = [left, right],
+    intents = [randomUUID(), randomUUID()];
+  const terms = (await left.call(visit)).data;
+  assert(terms.available);
+  assert.deepEqual((await right.call(visit)).data, terms);
+  const results = await Promise.all(
+    hosts.map(({ call }, i) =>
+      call(visit + "/confirm", "POST", confirmVisit(intents[i])),
+    ),
+  );
+  const winner = results.findIndex((r) => r.status === 200);
+  assert.notEqual(winner, -1);
+  const other = 1 - winner;
+  assert.equal(results[other].status, 409);
+  assert.deepEqual(results[other].data, { code: "OCCUPIED" });
+  const { receipt } = results[winner].data;
+  const records = (await hosts[other].call(visit + "/office")).data.records;
+  const { jobId } = records.job;
+  const { eventId } = records.event;
+  assert(jobId && eventId && jobId !== eventId);
+  assert.deepEqual(records, {
+    booking: receipt,
+    job: { ...receipt, jobId },
+    event: { ...receipt, jobId, eventId },
+  });
+  assert.deepEqual(receipt, { ...terms.visit, reference: receipt.reference });
+  await Promise.all(hosts.map((host) => host.close()));
+  running.length = 0;
+  const restarted = await visitHost(file);
+  running.push(restarted);
+  const { call } = restarted;
+  assert.deepEqual(
+    (await call(visit + "/status", "POST", { intent: intents[winner] })).data,
+    { receipt },
+  );
+  assert.deepEqual(
+    (await call(visit + "/status", "POST", { intent: intents[other] })).data,
+    { receipt: null },
+  );
+  const replay = await call(
+    visit + "/confirm",
+    "POST",
+    confirmVisit(intents[winner]),
+  );
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.data, { receipt });
+  assert.equal(
+    (await call(visit + "/confirm", "POST", confirmVisit(intents[other])))
+      .status,
+    409,
+  );
+  assert.deepEqual((await call(visit + "/office")).data, { records });
+  assert.deepEqual((await call(visit)).data, { ...terms, available: false });
+  // Verify physical rows independently of the HTTP serializer. A drifted
+  // substitute must not yield a second opening or an unverified receipt.
+  const check = new DatabaseSync(file);
+  try {
+    for (const table of ["bookings", "jobs", "calendar_events"]) {
+      const rows = check
+        .prepare(
+          `SELECT company, reference, jobId, start, end, feeCents FROM ${table}`,
+        )
+        .all();
+      assert.equal(rows.length, 1);
+      const { company, reference, start, end, feeCents } = receipt;
+      assert.deepEqual(
+        { ...rows[0] },
+        { company, reference, jobId, start, end, feeCents },
+      );
+    }
+    check.exec("UPDATE calendar_events SET feeCents = 1");
+    for (const [path, method, body] of [
+      [visit],
+      [visit + "/office"],
+      [visit + "/status", "POST", { intent: intents[winner] }],
+      [visit + "/confirm", "POST", confirmVisit(intents[winner])],
+      [visit + "/confirm", "POST", confirmVisit(intents[other])],
+    ]) {
+      const response = await call(path, method, body);
+      assert.equal(response.status, 503);
+      assert.deepEqual(response.data, { code: "SETUP_UNAVAILABLE" });
+    }
+  } finally {
+    check.close();
+  }
+});
 
 test("The Cedar office and homeowner demo share the same crew day without changing private services", async (t) => {
   const store = fixture(t);

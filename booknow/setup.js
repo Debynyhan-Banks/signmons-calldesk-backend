@@ -14,6 +14,9 @@ if (company === "cedar-air") {
   by("capacityDemo").textContent = "Try the Cedar & Air capacity demo ↗";
   by("capacityDemo").href = "/capacity-demo/cedar-air";
   by("capacityDemo").hidden = false;
+  by("visitDemo").textContent = "Confirm a Cedar & Air test visit ↗";
+  by("visitDemo").href = "/visit-demo/cedar-air";
+  by("visitDemo").hidden = false;
 }
 const serviceList = by("serviceList");
 const primary = "primary";

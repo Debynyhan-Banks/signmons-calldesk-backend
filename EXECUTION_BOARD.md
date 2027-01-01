@@ -1,8 +1,14 @@
 # Signmons Backend Execution Board
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S03-T09` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S04-T10` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
+
+**January 1, 2027 · T10 ready for review.** Debynyhan Banks said “Great proceed” after the Sprint 3 handoff named Sprint 4 booking integrity. One Cedar & Air test booking produced one job and one local calendar entry. Competing tabs, a retry and a process restart preserved one reference, time and fee. Sprint 4 is 1/3. The original plan has 10/30 tasks verified locally and the separate multi-trade extension is 3/3. APP-035 remains the sole Now ticket. CallDesk stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
+
+[Booking evidence and screenshots](evidence/APP-035/t10.md) · [Steps](booknow/README.md#sprint-4--confirm-a-test-visit). Review pending. T11 has not started.
+
+**Earlier T09 checkpoint**
 
 **January 1, 2027 · T09 ready for review.** Debynyhan Banks said “i reviewed proceed” after T08. In Cedar’s local demo, one visit won the overlapping times and one won the last online opening on a different day. Pausing online work and blocking time preserved existing visits. Sprint 3 is 3/3 and the original plan has 9/30 tasks verified locally. The separate multi-trade extension is 3/3. APP-035 remains the sole Now ticket. CallDesk remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
 
@@ -1007,8 +1013,8 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 
 ## Now
 
-- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`)
-  - Sprint 3 service eligibility is ready for review with local examples. Calculating openings and checking capacity remain pending.
+- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`)
+  - Sprint 3 has 3/3 local checks. Sprint 4 T10 is ready for owner review with one verified test visit, job and calendar entry. T11 remains pending.
 
 ## Next
 

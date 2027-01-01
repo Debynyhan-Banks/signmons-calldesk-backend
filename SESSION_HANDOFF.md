@@ -1,6 +1,18 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S03-T09` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S04-T10` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T10 ready for review.** Debynyhan Banks said “Great proceed” after the Sprint 3 handoff named Sprint 4 booking integrity. One Cedar & Air test booking produced one job and one local calendar entry. Competing tabs, a retry and a process restart preserved one reference, time and fee. Sprint 4 is 1/3. The original plan has 10/30 tasks verified locally and the separate multi-trade extension is 3/3. APP-035 remains the sole Now ticket. CallDesk stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
+
+**Review.** Open the [Cedar & Air test visit](http://127.0.0.1:4189/visit-demo/cedar-air). Check the sample diagnostic on January 12, 2027, from 9:30 to 10:30 a.m. Eastern. Agree to the $99 diagnostic fee and select **Confirm test visit** once. Reload the same tab and compare the reference with **View office records**. All three entries should agree. **View record IDs** shows the matching job ID. A fresh tab sees the occupied time. If the example was already used, open the [office records](http://127.0.0.1:4189/visit-demo/cedar-air/office) directly.
+
+**Evidence.** [Booking evidence and screenshots](evidence/APP-035/t10.md) · [Steps](booknow/README.md#sprint-4--confirm-a-test-visit). The backend specialist implemented durable storage and two-process tests. The frontend specialist delivered the review, receipt and office comparison. Independent QA checked browser competition and restart. The lead integrated the routes, verified the physical rows through separate HTTP processes, reviewed the screens and updated the paired ticket and workbook. This follows backend `f37ef1e` and governance `15465b7`.
+
+**Checks.** 86 BookNow tests, ten Chrome suites, 33 governance tests and 2,746 backend tests across 134 suites passed. Three optional database tests stayed skipped. Build, lint, formatting, schema validation, architecture, paired baselines, documentation, links and whitespace passed. The offline comparison covered 5,940 eligibility combinations and 16 overlap checks. The saved setup checksum stayed unchanged.
+
+**Handoff.** T09 protected sample time. T10 verifies one durable local result. No local blocker. Stop for review. T11 is the first unproven step. Test what happens if the calendar creates an event but the reply is lost. Unknown outcomes should stay pending without another write or premature release. Cancellation remains T12. The SQLite substitute shares a transaction with the booking. There is no independent provider, real phone verification, customer, notice, collection or release. Google G12 remains 0/5. Keep the provisional 4–6 week assisted pilot and 8–10 week repeatable setup estimates. The shared local transaction cannot establish external recovery or shorten the provider timeline. For rollback, stop the setup server, preserve both ignored fixtures and revert just the paired T10 commits. Restart T09 on a setup copy.
+
+**Earlier T09 checkpoint**
 
 **January 1, 2027 · T09 ready for review.** Debynyhan Banks said “i reviewed proceed” after T08. In Cedar’s local demo, one visit won the overlapping times and one won the last online opening on a different day. Pausing online work and blocking time preserved existing visits. Sprint 3 is 3/3 and the original plan has 9/30 tasks verified locally. The separate multi-trade extension is 3/3. APP-035 remains the sole Now ticket. CallDesk remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
 
