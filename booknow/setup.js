@@ -10,6 +10,11 @@ const trade = by("tradeId");
 const template = by("templateId");
 const api = "/api/setup/" + company;
 by("checkEligibility").href = "/eligibility/" + company;
+if (company === "cedar-air") {
+  by("capacityDemo").textContent = "Try the Cedar & Air capacity demo ↗";
+  by("capacityDemo").href = "/capacity-demo/cedar-air";
+  by("capacityDemo").hidden = false;
+}
 const serviceList = by("serviceList");
 const primary = "primary";
 const uuid =

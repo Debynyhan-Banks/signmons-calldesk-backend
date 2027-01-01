@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Crew schedule | Cedar &amp; Air</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/capacity.css" />
+    <script src="/capacity.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+          <rect width="42" height="42" rx="13" fill="currentColor" />
+          <path
+            d="M9 16h10a4 4 0 1 0-4-4M7 21h22a4 4 0 1 0-4-4M12 26h10a4 4 0 1 1-4 4"
+            fill="none"
+            stroke="white"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          />
+        </svg>
+        Cedar &amp; Air
+      </div>
+      <span class="badge">Office demo</span>
+    </header>
+    <main>
+      <div class="banner">
+        <h1>Crew schedule</h1>
+        <p>One technician. Sample visits only.</p>
+        <svg viewBox="0 0 455 138" aria-hidden="true">
+          <defs>
+            <path
+              id="fir"
+              d="M0 0-13 30h6L-21 57h8L-30 88h27v16h6V88h27L13 57h8L7 30h6Z"
+            />
+          </defs>
+          <circle cx="326" cy="73" r="58" fill="#ffcb70" />
+          <path d="M0 138Q89 59 164 89T309 91T455 52V138" fill="#86b189" />
+          <path d="M51 138Q185 47 305 104Q388 75 455 77V138" fill="#427461" />
+          <path
+            d="M199 34q7-6 15 0q5-9 14-8m-58 24q7-5 15 1q5-7 13-7"
+            fill="none"
+            stroke="#fff2cb"
+            stroke-width="2"
+          />
+          <use
+            href="#fir"
+            fill="#215141"
+            transform="translate(383 28) scale(.85)"
+          />
+          <use
+            href="#fir"
+            fill="#215141"
+            transform="translate(97 60) scale(.7)"
+          />
+          <path d="M0 138Q80 98 225 101T455 96V138" fill="#0e4036" />
+          <use
+            href="#fir"
+            fill="#0e4036"
+            transform="translate(129 32) scale(.9)"
+          />
+          <use
+            href="#fir"
+            fill="#0e4036"
+            transform="translate(430 5) scale(1.3)"
+          />
+          <path
+            d="M156 116h211m-191 8h55m46 0h24"
+            stroke="#86b189"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+          <g transform="translate(202 54)">
+            <path
+              d="M0 51V7Q0 0 8 0H91Q96 0 103 8L120 26L138 31Q144 32 144 40V51Z"
+              fill="#fff2cb"
+            />
+            <path d="M85 7h10l16 19H85z" fill="#427461" />
+            <path d="M0 41H144" stroke="#e28045" stroke-width="5" />
+            <path
+              d="M35 16h13a4 4 0 1 0-4-4M30 21h30a4 4 0 1 0-4-4M39 26h13a4 4 0 1 1-4 4"
+              fill="none"
+              stroke="#176650"
+              stroke-width="2.5"
+              stroke-linecap="round"
+            />
+            <path
+              d="M26 0v-7h44v7"
+              fill="none"
+              stroke="#0e4036"
+              stroke-width="5"
+            />
+            <path
+              d="M10-7h74"
+              stroke="#ffcb70"
+              stroke-width="4"
+              stroke-linecap="round"
+            />
+            <g stroke="#122f28" stroke-width="6" fill="#c9dfcb">
+              <circle cx="23" cy="50" r="9" />
+              <circle cx="116" cy="50" r="9" />
+            </g>
+          </g>
+        </svg>
+      </div>
+      <div class="toolbar">
+        <div role="group" aria-label="Sample day" class="switch">
+          <button id="overlap" aria-pressed="true">Overlapping visits</button>
+          <button id="limit" aria-pressed="false">Daily limit</button>
+        </div>
+        <button id="refresh" class="link">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M17 9a7 7 0 1 0-.6 4M17 3v6h-6" />
+          </svg>
+          Refresh
+        </button>
+      </div>
+      <p id="error" role="alert" hidden></p>
+      <p id="loading" role="status">Loading the schedule…</p>
+      <div id="day" aria-busy="true" hidden>
+        <div class="content">
+          <section aria-labelledby="date">
+            <h2 id="date"></h2>
+            <p id="intro"></p>
+            <div class="offers">
+              <button id="first" class="visit">
+                <span id="source-first"></span>
+                <strong id="time-first"></strong>
+                <span id="travel-first"></span>
+                <span id="reason-first" class="reason"></span>
+              </button>
+              <button id="second" class="visit">
+                <span id="source-second"></span>
+                <strong id="time-second"></strong>
+                <span id="travel-second"></span>
+                <span id="reason-second" class="reason"></span>
+              </button>
+            </div>
+            <p id="status" role="status" tabindex="-1"></p>
+            <button id="runBoth">Run both</button>
+          </section>
+          <section class="crew" aria-labelledby="crew">
+            <h2 id="crew">Crew 1</h2>
+            <p>Eastern time · 30 min travel per visit</p>
+            <ol id="timeline"></ol>
+            <a
+              id="homeowner"
+              href="/eligibility-demo/cedar-air"
+              target="_blank"
+              rel="noopener"
+              >View homeowner demo ↗</a
+            >
+          </section>
+        </div>
+        <section class="controls" aria-label="Office controls">
+          <div>
+            <button id="pause" aria-describedby="pauseHint"></button>
+            <p id="pauseHint"></p>
+          </div>
+          <div>
+            <button id="block" aria-describedby="blockHint"></button>
+            <p id="blockHint"></p>
+          </div>
+          <div>
+            <button id="reset" aria-describedby="resetHint">
+              Reset sample
+            </button>
+            <p id="resetHint">
+              Restore this sample day and its original visits.
+            </p>
+          </div>
+        </section>
+      </div>
+    </main>
+    <footer>
+      <span>Signmons <b>BookNow</b></span
+      ><span>Private preview · No real bookings or payments</span>
+    </footer>
+  </body>
+</html>

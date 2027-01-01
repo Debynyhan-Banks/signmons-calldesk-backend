@@ -7,6 +7,7 @@ import { CEDAR, isServiceId, openSetupStore } from "./setup-store.mjs";
 import { trades } from "./setup-catalog.mjs";
 import { getQuestions } from "./setup-questions.mjs";
 import { sampleSchedule } from "./openings.mjs";
+import { openCapacityStore } from "./capacity-store.mjs";
 import {
   evaluatePreview,
   isDemoCompany,
@@ -20,6 +21,8 @@ const questions = Object.fromEntries(
 );
 
 const assets = new Map([
+  ["/capacity.css", ["capacity.css", "text/css"]],
+  ["/capacity.js", ["capacity.js", "text/javascript"]],
   ["/eligibility.css", ["eligibility.css", "text/css"]],
   ["/eligibility.js", ["eligibility.js", "text/javascript"]],
   ["/setup.css", ["setup.css", "text/css"]],
@@ -28,6 +31,7 @@ const assets = new Map([
 // The original offer keeps its existing address. Extra offers have exactly
 // one address each, including their approval actions and immutable history.
 const collection = /^\/api\/setup\/([a-z-]+)\/(catalog|services)$/;
+const capacityRoute = /^\/api\/capacity-demo\/cedar-air\/(overlap|limit)$/;
 const eligibility =
   /^\/api\/(eligibility|eligibility-demo)\/([a-z-]+)(?:\/(zip|check|openings))?$/;
 const offer =
@@ -68,12 +72,13 @@ async function input(req) {
   }
 }
 
-export function createSetupServer({
-  store,
-  context,
-  readSchedule = sampleSchedule,
-}) {
+export function createSetupServer({ store, context, readSchedule }) {
   const samples = new Map();
+  // Only Cedar's fictional office and the matching homeowner demo share
+  // these days. Private offers and all saved setup data stay independent.
+  let capacity;
+  const officeDay = () => (capacity ??= openCapacityStore());
+  const demoDay = () => officeDay().schedule();
   function demoOffers(company) {
     // Cedar's local owner hosts the review. A demo slug never grants access
     // to another office, and cached examples still require the owner check.
@@ -82,7 +87,7 @@ export function createSetupServer({
     if (!samples.has(company)) samples.set(company, sampleApprovals(company));
     return samples.get(company);
   }
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader(
       "Content-Security-Policy",
@@ -97,7 +102,9 @@ export function createSetupServer({
     // Allow the owner to open a direct review link. Data still requires the local origin.
     const page =
       get &&
-      /^\/(setup|eligibility|eligibility-demo)\/([a-z-]+)$/.exec(req.url);
+      /^\/(setup|eligibility|eligibility-demo|capacity-demo)\/([a-z-]+)$/.exec(
+        req.url,
+      );
     const navigation =
       page &&
       req.headers["sec-fetch-mode"] === "navigate" &&
@@ -116,6 +123,12 @@ export function createSetupServer({
         return await asset(res, ...assets.get(req.url));
       if (page) {
         const [, mode, company] = page;
+        if (mode === "capacity-demo") {
+          if (company !== "cedar-air")
+            return json(res, 404, { code: "NOT_FOUND" });
+          store.read(context, company);
+          return await asset(res, "capacity.html", "text/html");
+        }
         if (mode === "eligibility-demo") {
           if (!demoOffers(company))
             return json(res, 404, { code: "NOT_FOUND" });
@@ -125,6 +138,19 @@ export function createSetupServer({
           mode === "setup" ? "setup.html" : "eligibility.html",
           "text/html",
         );
+      }
+      const capacityMatch = capacityRoute.exec(req.url);
+      if (capacityMatch) {
+        if (!get && req.method !== "POST")
+          return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
+        const body = get ? null : await input(req);
+        store.read(context, "cedar-air");
+        const scenario = capacityMatch[1];
+        if (get) return json(res, 200, officeDay().read(scenario));
+        if (!body) return json(res, 400, { code: "INVALID_ACTION" });
+        const result = officeDay().act(scenario, body);
+        const success = ["CLAIMED", "UPDATED"].includes(result.code);
+        return json(res, success ? 200 : 409, result);
       }
       const preview = eligibility.exec(req.url);
       if (preview) {
@@ -142,7 +168,10 @@ export function createSetupServer({
           company,
           step,
           body,
-          readSchedule,
+          readSchedule ??
+            (mode === "eligibility-demo" && company === "cedar-air"
+              ? demoDay
+              : sampleSchedule),
         );
         if (result.code) return json(res, result.status, { code: result.code });
         return json(res, 200, result);
@@ -179,6 +208,8 @@ export function createSetupServer({
       return json(res, 503, { code: "SETUP_UNAVAILABLE" });
     }
   });
+  server.once("close", () => capacity?.close());
+  return server;
 }
 
 if (

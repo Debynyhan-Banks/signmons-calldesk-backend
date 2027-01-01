@@ -19,6 +19,7 @@ const eligibility = "/api/eligibility/cedar-air";
 const demo = "/api/eligibility-demo/cedar-air";
 const treeDemo = "/api/eligibility-demo/oak-valley";
 const pestDemo = "/api/eligibility-demo/clover-pest";
+const capacity = "/api/capacity-demo/cedar-air/";
 const house = {
   serviceId: primary,
   revision: 2,
@@ -150,6 +151,9 @@ test("Office identity is server-owned for the page, API, approvals and historica
     const call = await office(t, store, ctx);
     for (const [path, method, body] of [
       ["/setup/cedar-air"],
+      ["/capacity-demo/cedar-air"],
+      [capacity + "overlap"],
+      [capacity + "limit", "POST", { action: "pause" }],
       ["/eligibility/cedar-air"],
       ["/eligibility-demo/cedar-air"],
       ["/eligibility-demo/oak-valley"],
@@ -513,6 +517,178 @@ test("The private approved on-site duration controls the fit independently of th
       tuesday,
     );
   }
+});
+
+function control({ epoch, revision }, action) {
+  return { epoch, revision, action };
+}
+
+function attempt({ epoch }, choice) {
+  return { epoch, action: "claim", choice };
+}
+
+test("The Cedar office and homeowner demo share the same crew day without changing private services", async (t) => {
+  const store = fixture(t);
+  const call = await office(t, store, CEDAR);
+  const { draft } = (await call(route)).data;
+  assert.equal(
+    (
+      await call(route, "PUT", {
+        serviceId: primary,
+        expectedRevision: 0,
+        draft: {
+          ...draft,
+          rule: "A",
+          calendarOwner: "crew-1",
+          durationMinutes: 60,
+        },
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await call(route + "/approve", "POST", {
+        serviceId: primary,
+        expectedRevision: 1,
+        acknowledged: true,
+        ...hvac,
+      })
+    ).status,
+    200,
+  );
+  const saved = store.list(CEDAR, "cedar-air");
+  const day = capacity + "overlap";
+  const open = async (base = demo) =>
+    (await call(base + "/openings", "POST", house)).data;
+  const closed = { ...tuesday, openings: [] };
+  assert.equal((await call("/capacity-demo/cedar-air")).status, 200);
+  const start = (await call(day)).data;
+  assert.deepEqual(await open(), tuesday);
+  const paused = await call(day, "POST", control(start, "pause"));
+  assert.equal(paused.status, 200);
+  assert.equal(paused.data.state.paused, true);
+  assert.deepEqual(await open(), closed);
+  assert.deepEqual(await open(eligibility), tuesday);
+  const online = await call(day, "POST", attempt(start, "first"));
+  assert.equal(online.status, 409);
+  assert.equal(online.data.code, "PAUSED");
+  const phone = await call(day, "POST", attempt(start, "second"));
+  assert.equal(phone.status, 200);
+  assert.equal(phone.data.state.winner, "second");
+  const resumed = await call(day, "POST", control(phone.data.state, "resume"));
+  assert.deepEqual(await open(), closed);
+  assert.equal(resumed.data.state.winner, "second");
+  const failed = await call(day, "POST", control(resumed.data.state, "block"));
+  assert.equal(failed.status, 409);
+  assert.equal(failed.data.code, "CONFLICT");
+  assert.deepEqual(failed.data.state, resumed.data.state);
+  const reset = await call(day, "POST", control(resumed.data.state, "reset"));
+  assert.equal(reset.status, 200);
+  assert.notEqual(reset.data.state.epoch, start.epoch);
+  assert.deepEqual(await open(), tuesday);
+  const stale = await call(day, "POST", attempt(start, "first"));
+  assert.equal(stale.status, 409);
+  assert.equal(stale.data.code, "STALE");
+  const block = await call(day, "POST", control(reset.data.state, "block"));
+  assert.equal(block.data.state.blocked, true);
+  assert.deepEqual(await open(), closed);
+  const release = await call(day, "POST", control(block.data.state, "unblock"));
+  assert.equal(release.data.state.blocked, false);
+  assert.deepEqual(await open(), tuesday);
+  assert.deepEqual(store.list(CEDAR, "cedar-air"), saved);
+});
+
+test("Two HTTP contenders see a single winner and the days stay independent", async (t) => {
+  const call = await office(t, fixture(t), CEDAR);
+  for (const [scenario, reason] of [
+    ["overlap", "OCCUPIED"],
+    ["limit", "LIMIT"],
+  ]) {
+    const path = capacity + scenario;
+    const initial = (await call(path)).data;
+    assert.equal(initial.winner, null);
+    assert.deepEqual(
+      initial.choices.map((c) => c.reason),
+      [null, null],
+    );
+    const results = await Promise.all(
+      initial.choices.map(({ id }) => call(path, "POST", attempt(initial, id))),
+    );
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    const success = results.findIndex((r) => r.status === 200);
+    assert.equal(results[success].data.code, "CLAIMED");
+    assert.equal(results[1 - success].data.code, reason);
+    const state = (await call(path)).data;
+    assert.equal(state.winner, initial.choices[success].id);
+    assert.equal(state.revision, initial.revision + 1);
+    assert.deepEqual(results[1 - success].data.state, state);
+    const oldReset = await call(path, "POST", control(initial, "reset"));
+    assert.equal(oldReset.status, 409);
+    assert.equal(oldReset.data.code, "STALE");
+    assert.deepEqual((await call(path)).data, state);
+    assert.deepEqual((await call(demo + "/openings", "POST", house)).data, {
+      ...tuesday,
+      openings: [],
+    });
+  }
+  const wed = capacity + "limit";
+  const tues = capacity + "overlap";
+  const winner = (await call(wed)).data;
+  const reset = await call(
+    tues,
+    "POST",
+    control((await call(tues)).data, "reset"),
+  );
+  assert.equal(reset.data.state.winner, null);
+  assert.deepEqual((await call(wed)).data, winner);
+  assert.deepEqual(
+    (await call(demo + "/openings", "POST", house)).data,
+    tuesday,
+  );
+});
+
+test("The capacity demo accepts only office actions on a fixed company and day", async (t) => {
+  const call = await office(t, fixture(t), CEDAR);
+  const day = capacity + "overlap";
+  const state = (await call(day)).data;
+  const body = attempt(state, "first");
+  for (const path of [
+    "/capacity-demo/maple-air",
+    "/api/capacity-demo/oak-valley/overlap",
+    capacity + "other",
+    day + "?choice=first",
+    "/capacity-store.mjs",
+  ]) {
+    assert.equal((await call(path)).status, 404);
+  }
+  assert.equal((await call(day, "PUT", body)).status, 405);
+  for (const input of [
+    "{",
+    null,
+    {},
+    { ...body, start: "09:30" },
+    { ...body, durationMinutes: 15 },
+    { ...body, company: "maple-air" },
+    { ...body, source: "phone" },
+    { ...body, dailyLimit: 0 },
+    { ...body, choice: "other" },
+    control(state, "cancel"),
+  ]) {
+    const invalid = await call(day, "POST", input);
+    assert.equal(invalid.status, 400);
+    assert.deepEqual(invalid.data, { code: "INVALID_ACTION" });
+  }
+  assert.equal(
+    (await call(day, "POST", body, { origin: "https://example.invalid" }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await call(day, "POST", body, { "content-type": "text/plain" })).status,
+    400,
+  );
+  assert.deepEqual((await call(day)).data, state);
 });
 
 test("Each demo has its own approved menu, addresses and decisions, even when the office approves a different service", async (t) => {

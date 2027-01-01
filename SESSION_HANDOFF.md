@@ -1,6 +1,18 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S03-T08` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S03-T09` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T09 ready for review.** Debynyhan Banks said “i reviewed proceed” after T08. In Cedar’s local demo, one visit won the overlapping times and one won the last online opening on a different day. Pausing online work and blocking time preserved existing visits. Sprint 3 is 3/3 and the original plan has 9/30 tasks verified locally. The separate multi-trade extension is 3/3. APP-035 remains the sole Now ticket. CallDesk remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
+
+**Review.** Open the [Cedar & Air crew schedule](http://127.0.0.1:4189/capacity-demo/cedar-air). Start with **Reset sample** on each day if previously used. In **Overlapping visits**, select **Run both**. One time wins. Try **Block time** over the winner and confirm the crew keeps the visit. Select **Daily limit** and **Run both**. The unused time stays unassigned and the office sees **Daily limit reached**. Return to Tuesday, reset the sample, then **Pause online**. The phone visit can still use the free time. The [Cedar & Air](http://127.0.0.1:4189/eligibility-demo/cedar-air) homeowner demo reflects Tuesday’s changes on **Check again**.
+
+**Evidence.** [Capacity evidence and screenshots](evidence/APP-035/t09.md) · [Office review guide](booknow/README.md#sprint-3--shared-capacity). Scheduling and frontend specialists implemented the store and office screen. Independent QA exercised both days, stale tabs and recovery. The lead integrated the HTTP routes, checked the running links and updated the paired ticket and planner. This section follows backend `e5b56ad` and governance `396796a`.
+
+**Checks.** 78 BookNow tests, nine Chrome suites, 33 governance tests and 2,746 backend tests in 134 suites passed. Three optional database tests stayed skipped. The compiled service comparison covered 5,940 eligibility combinations and 16 overlap checks. Build, lint, formatting, schema validation, architecture, paired baselines, documentation, references and whitespace passed. The saved setup file retained its original checksum.
+
+**Handoff.** T07 checks eligibility, T08 calculates openings and T09 rechecks shared capacity before accepting a sample visit. No local blocker. Stop for Sprint 3 review. Sprint 4 needs owner authorization. T10 would test whether a single sample booking produces one matching job and one calendar event in an isolated substitute. No real appointments, calendar connection, provider calls, payment, customer data or publication. Google G12 remains 0/5. Planning estimates remain provisional at 4–6 weeks for an assisted pilot and 8–10 weeks for repeatable setup. To roll back, stop the preview, preserve the ignored setup fixture and revert only the paired T09 commits. Start T08 on a copy.
+
+**Earlier T08 checkpoint**
 
 **January 1, 2027 · T08 ready for review.** The owner said “great proceed” after T07. Cedar’s eligible diagnostic now shows one calculated Tuesday opening at 9:30 a.m. Eastern. An office request leaves that opening free. This is a local sample without bookings or an external calendar. Sprint 3 is 2/3 and the original plan is 8/30 verified locally. The separate extension is 3/3. APP-035 remains the sole Now ticket. CallDesk is parked at 4/8 accepted walkthrough milestones. No scope deviation.
 

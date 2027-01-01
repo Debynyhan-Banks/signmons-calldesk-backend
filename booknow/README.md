@@ -2,13 +2,23 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 3 · Shared capacity
+
+Run `node booknow/setup-preview.mjs` with Node 24. Open the [Cedar & Air crew schedule](http://127.0.0.1:4189/capacity-demo/cedar-air) or choose **Try the Cedar & Air capacity demo** from [Cedar’s setup](http://127.0.0.1:4189/setup/cedar-air). Only the two fictional days in this preview share changes between tabs. Reset each sample before repeating a check.
+
+1. In **Overlapping visits**, select **Run both**. The 60-minute online visit and 30-minute office visit overlap. Either can win. Check that only one was added and the earlier phone visit remains. Try **Block time** over the winner. The visit stays in place.
+2. **Reset sample**. Follow the homeowner check below through **Check openings**. In the office, **Pause online**, then choose **Check again** in the homeowner tab. The opening disappears. **Resume online** and check again to see it return. **Block time** and **Unblock time** also change that opening. The homeowner view requires a fresh check.
+3. In **Daily limit**, choose **Run both**. Both visits would fit on Wednesday. The online limit allows one. Switch back to Tuesday to verify its schedule independently.
+
+Changes disappear on server restart. The saved setup and its private eligibility check stay separate. Review [the competing writes and office controls](../evidence/APP-035/t09.md).
+
 ## Sprint 3 · Check openings
 
 Run `node booknow/setup-preview.mjs` with Node 24 from the focused backend root. Use fictional data only. The setup preview stays on loopback. Refresh old tabs after a restart.
 
 1. Open [Cedar & Air](http://127.0.0.1:4189/eligibility-demo/cedar-air) and choose **Heating & cooling diagnostic**. Use sample ZIP **44113** and choose **Check ZIP code**.
 2. Choose **101 Sample Lane**, **Residential**, **Heating** and **Standard visit**. Select **Check eligibility**, then **Check openings**.
-3. Expect one sample visit on **Tuesday, January 5, 2027, 9:30–10:30 a.m. Eastern**. The crew also needs 30 minutes to travel and wrap up. **Check again** recalculates the day. Neither action holds time.
+3. With Tuesday’s capacity sample reset, expect one sample visit on **Tuesday, January 5, 2027, 9:30–10:30 a.m. Eastern**. The crew also needs 30 minutes to travel and wrap up. **Check again** recalculates the day. Neither action holds time.
 4. Choose **Edit visit details**. The time clears. Choose **Change service or ZIP** and try **Seasonal tune-up** with the same address and visit details. It requires office review and offers no time.
 
 This [sample schedule](openings.mjs) uses a fixed clock and simulated calendar. The [private check](http://127.0.0.1:4189/eligibility/cedar-air) uses the latest approved duration, so a longer diagnostic may have no opening. A missing schedule gives an error. See the [calculation and test evidence](../evidence/APP-035/t08.md).
@@ -107,6 +117,7 @@ node booknow/services-browser-qa.mjs
 node booknow/intake-browser-qa.mjs
 node booknow/eligibility-browser-qa.mjs
 node booknow/openings-browser-qa.mjs
+node booknow/capacity-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.
