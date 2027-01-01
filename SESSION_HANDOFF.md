@@ -2,6 +2,10 @@
 
 **Active checkpoint** `APP-013 / 3A / P08 / SA1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
+**January 1, 2027 · Build history search corrected offline. External actions on hold.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The December 30 inspection is consumed. History returned HTTP 400 and the exact image tag returned 404. The temporary direct Build grants checked were absent. The expired owner condition remains on the service account. No provider acceptance of the corrected filter yet. Debynyhan Banks has the separate decision for one corrected search and a log read only on a confirmed push failure. No setup, Build, allowance or release authorized. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. No scope deviation.
+
+**Earlier checkpoint follows.**
+
 **January 1, 2027 · Build diagnosis and Signmons BookNow plan ready for review.** See the governance section card in APP013_3A_PAYMENT_SECTION_CARD_20261020.md. The lead and specialist team verified four stages and the missing final group on the December 30 attempt at `b17d73e`. The offline diagnostic separates response rejection from reported status. No saved Google result, registry digest, verified cleanup or final cost. No repeat setup. The prior read-only decision remains with Debynyhan Banks. The next evidence is the exact provider record for that attempt. Live work and release remain blocked.
 
 BookNow is the approved customer acquisition direction after staging, same-job Sandbox payment and calendar proof. No new ticket or billing change. AUTH_OUTCOME_UNKNOWN. Walkthrough 4/8 accepted, 3A open. Overall completion and ETA unknown. No scope deviation.
