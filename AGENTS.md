@@ -2,6 +2,8 @@
 
 Follow the product named in the global pointer and the sole Now ticket. For BookNow use the current ticket, user research and Google eligibility notes. Test the customer and office outcomes with synthetic data. Keep CallDesk evidence and paused marketing separate. A link on an eligible profile cannot be presented as Google partnership.
 
+For each BookNow customer or office change, ground the design and marketing promise in relevant research. Reuse current findings when they apply. Record the source, the UX or wording decision and what would change it. Check the experience on desktop and mobile. Keep published guidance, competitor features, synthetic tests and observations from real users distinct.
+
 ## Start from the approved checkpoint
 
 Fetch both origins. Verify repository identity, ancestry and local changes. Set `SIGNMONS_GOVERNANCE_REPO` and `SIGNMONS_BACKEND_REPO` to the resolved roots. Preserve user edits and exact source pins. Never reset or switch a dirty checkout. Keep Eternity and paused marketing out of scope.

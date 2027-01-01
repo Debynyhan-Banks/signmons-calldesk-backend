@@ -2,6 +2,16 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 2.1 · Intake and estimate visits
+
+Run `node booknow/setup-preview.mjs` with Node 24 and open [Your services](http://127.0.0.1:4189/setup/cedar-air). Refresh old tabs. This private preview supplies a sample owner and accepts fictional data only. Use **Add service** to preserve previous work. Give your sample a distinct name if another draft or approval uses the default.
+
+1. Choose **Tree service** → **Tree assessment** → **Estimate visit**. Review the description. Enter $65 for 45 minutes. Select both **Homeowner questions** and choose **Office team** for follow-up. Office review is required for estimates. Save the draft, acknowledge the terms and choose **Approve version**.
+2. In the homeowner preview, choose **2–3 trees** and **Backyard**. On a phone, tap **Preview** first. Check that the sample summary shows the two answers and the fee covers only the estimate visit. The office would need to confirm the time. Work requires a separate quote.
+3. Choose **Add service** → **Pest control** → **Pest inspection**. Keep **Service visit**, enter $85 for 45 minutes, enable the pest questions and select **Pay at visit** and **Crew 1**. Save and approve. Try **Ants** and **Indoors**. Reopen the tree assessment and verify its two questions remain selected and answers are blank.
+
+Questions start off. A business can enable either, both or neither from the two suggestions for each template. Switching visit types clears the fee. Enter zero for a free estimate. Check any custom wording before approval. The preview never submits a request, stores answers, verifies a phone or reserves time. [Review the checks and screenshots](../evidence/APP-035/t06-3.md).
+
 ## Sprint 2.1 · Manage multiple services
 
 Run `node booknow/setup-preview.mjs` from the focused backend using Node 24 and open [Your services](http://127.0.0.1:4189/setup/cedar-air). Refresh older tabs. The process supplies a sample owner to anyone who can reach it. Keep the server local and use fictional details only.
@@ -70,6 +80,7 @@ node booknow/request-browser-qa.mjs
 node booknow/setup-browser-qa.mjs
 node booknow/trade-browser-qa.mjs
 node booknow/services-browser-qa.mjs
+node booknow/intake-browser-qa.mjs
 ```
 
 Browser QA uses a separate ephemeral server per viewport and requires an existing Playwright installation and Chromium. Set `PLAYWRIGHT_MODULE` to the absolute path to Playwright's `index.mjs` and `CHROME_PATH` to the Chrome executable if they aren't resolved by default. Optional `BOOKNOW_QA_DIR` writes diagnostic screenshots outside Git. The checked-in images are selected synthetic review evidence. See the paired governance ticket `TICKETS/APP-035.md` and `BOOKNOW_RESEARCH.md` for hypotheses, test criteria and release limits.

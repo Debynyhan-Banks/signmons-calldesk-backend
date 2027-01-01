@@ -1,6 +1,18 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S02-T06-2` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S02-T06-3` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T06.3 ready for review.** A business can choose up to two optional questions for each of 22 service templates and distinguish an estimate visit from the work. All 3/3 Sprint 2.1 checks have local evidence. The owner approved T06.2. Sprint 2, T06.1 and T06.3 await review. Original plan 6/30. APP-035 remains the sole Now ticket. Sprint 3 has not started. CallDesk is parked at 4/8 with no new connected result. No scope deviation.
+
+**Review.** Open [Your services](http://127.0.0.1:4189/setup/cedar-air) with sample details only. Choose **Add service**, **Tree service**, **Tree assessment** and **Estimate visit**. Enter $65, enable both questions, select **Office team**, save and approve. In the preview select **2–3 trees** and **Backyard**. Check that only the estimate visit carries a fee and no time is reserved. Compare an $85 pest inspection with **Pay at visit**. Switching services clears the sample answers.
+
+**Evidence.** The [report and screenshots](evidence/APP-035/t06-3.md) and [setup steps](booknow/README.md#sprint-21--intake-and-estimate-visits) cover the private decision and recovery. The lead integrated the question catalog, HTTP tests and evidence. Storage and UI specialists worked in parallel. Independent QA checked both visit types and sample answer handling. Both agent guides now carry the research direction. Compare against backend `68bcece` and governance `e468757`. The paired ticket pins the backend commit.
+
+**Verification.** All 39 BookNow tests, six Chromium suites and 33 governance tests passed. The unchanged backend passed 2,746 tests in 134 suites with three opt-in database tests skipped. Lint, formatting, build, Prisma validation, architecture, both baselines, paired consistency, links and whitespace passed. The demo supplies a local identity. No live account, booking, phone verification, customer data, payment or deployment.
+
+**Next review.** T06.2 preserved separate service terms. T06.3 now distinguishes an estimate from a job and previews the selected questions for each service. Local checks cannot prove that customers understand the terms or that leads improve. Review these results with the remaining Sprint 2 evidence. The next planned check is T07, service eligibility. It needs a separate Sprint 3 decision. Show that only eligible services can reach time selection before treating eligibility as proven. G12 stays at 0/5 and CallDesk stays parked.
+
+**Earlier T06.2 checkpoint**
 
 **January 1, 2027 · T06.2 ready for review.** A private office can now keep multiple services with separate prices, booking rules and approval histories. The original plan has local evidence for 6/30 tasks and the Sprint 2.1 extension for 2/3 checks. Sprint 2 and T06.1–2 await owner review. APP-035 remains the sole Now ticket. T06.3 and Sprint 3 are pending. CallDesk stays parked at 4/8 with no new connected result. No scope deviation.
 

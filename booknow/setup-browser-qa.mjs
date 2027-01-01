@@ -205,6 +205,8 @@ async function checkSetup({ store, start, open }) {
   const draft = {
     tradeId: "hvac",
     templateId: "diagnostic-v1",
+    visitType: "service",
+    questionIds: [],
     serviceName: "Heating & cooling diagnostic",
     serviceDescription:
       "A technician checks one system and explains the findings.",

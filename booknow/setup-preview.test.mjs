@@ -4,6 +4,7 @@ import { request } from "node:http";
 import test from "node:test";
 import { createSetupServer } from "./setup-preview.mjs";
 import { getTemplate } from "./setup-catalog.mjs";
+import { getQuestions } from "./setup-questions.mjs";
 import { CEDAR, MAPLE, openSetupStore } from "./setup-store.mjs";
 
 const route = "/api/setup/cedar-air";
@@ -221,12 +222,13 @@ test("Only loopback, same-origin JSON writes to known resources reach storage", 
 test("Every private catalog choice can be saved and approved under its own trade", async (t) => {
   const call = await office(t, fixture(t), CEDAR);
   const {
-    data: { trades },
+    data: { trades, questions },
     status,
   } = await call(route + "/catalog");
   assert.equal(status, 200);
   assert.equal((await call(route + "/catalog", "PUT", {})).status, 405);
   assert.equal((await call("/setup-catalog.mjs")).status, 404);
+  assert.equal((await call("/setup-questions.mjs")).status, 404);
   const expected = [
     "hvac",
     "pest-control",
@@ -242,6 +244,8 @@ test("Every private catalog choice can be saved and approved under its own trade
   ];
   assert.deepEqual(trades.map((item) => item.id).sort(), expected.sort());
   const ids = new Set();
+  const seenQuestions = new Set();
+  assert.deepEqual(getQuestions("unknown"), []);
   const snapshots = [];
   let state = (await call(route)).data;
   for (const trade of trades) {
@@ -261,11 +265,27 @@ test("Every private catalog choice can be saved and approved under its own trade
         "name",
       ]);
       assert.deepEqual(getTemplate(trade.id, template.id), template);
+      const prompts = questions[template.id];
+      assert.deepEqual(prompts, getQuestions(template.id));
+      assert.equal(prompts.length, 2);
+      for (const { id, label, options } of prompts) {
+        assert.match(id, /^[a-z-]+-v1$/);
+        assert(!seenQuestions.has(id));
+        seenQuestions.add(id);
+        assert.match(label, /\?$/);
+        assert(options.length >= 3 && options.length <= 6);
+        assert(
+          options.every((value) => typeof value === "string" && value.trim()),
+        );
+        assert.equal(options.at(-1), "Not sure");
+        assert.equal(new Set(options).size, options.length);
+      }
       const draft = {
         ...state.draft,
         ...pair,
         serviceName: template.name,
         serviceDescription: template.description,
+        questionIds: prompts.map(({ id }) => id),
         durationMinutes: template.durationMinutes,
         exclusions: template.exclusions,
         feeCents: 12500,
@@ -295,12 +315,70 @@ test("Every private catalog choice can be saved and approved under its own trade
       snapshots.push(state.approved);
     }
   }
+  assert.deepEqual(new Set(Object.keys(questions)), ids);
+  assert.equal(seenQuestions.size, 44);
   for (const snapshot of snapshots) {
     assert.deepEqual(
       (await call(route + "/approvals/" + snapshot.revision)).data,
       snapshot,
     );
   }
+});
+
+test("An estimate requires office review and retains its questions without accepting answers", async (t) => {
+  const store = fixture(t);
+  const call = await office(t, store, CEDAR);
+  const initial = (await call(route)).data;
+  const { trades, questions } = (await call(route + "/catalog")).data;
+  const trade = trades.find((item) => item.id === "tree-service");
+  const tree = trade.templates.find((item) => item.id === "tree-assessment-v1");
+  const pair = { tradeId: trade.id, templateId: tree.id };
+  const questionIds = questions[tree.id].map((item) => item.id);
+  const estimate = {
+    ...initial.draft,
+    ...pair,
+    serviceName: tree.name,
+    serviceDescription: tree.description,
+    exclusions: tree.exclusions,
+    feeCents: 0,
+    durationMinutes: tree.durationMinutes,
+    rule: "C",
+    requestContact: "office",
+    visitType: "estimate",
+    questionIds,
+  };
+  const put = (draft, expectedRevision = 0) =>
+    call(detail, "PUT", { serviceId: second, expectedRevision, draft });
+  const approve = (expectedRevision) =>
+    call(detail + "/approve", "POST", {
+      serviceId: second,
+      expectedRevision,
+      acknowledged: true,
+      ...pair,
+    });
+  for (const extra of [
+    { visitType: "job" },
+    { rule: "A", calendarOwner: "crew-1", requestContact: null },
+    { rule: null, requestContact: null },
+    { answers: ["1 tree", "Backyard"] },
+    { questionIds: ["pest-kind-v1"] },
+    { questionIds: [questionIds[0], questionIds[0]] },
+    { questionIds: undefined },
+    { visitType: undefined },
+  ])
+    assert.equal((await put({ ...estimate, ...extra })).status, 400);
+  assert.deepEqual((await call(services)).data.services, [initial]);
+  assert.equal((await put({ ...estimate, requestContact: null })).status, 200);
+  assert.equal((await approve(1)).status, 422);
+  assert.equal((await put(estimate, 1)).status, 200);
+  const approved = (await approve(2)).data.approved;
+  assert.deepEqual(approved, { revision: 3, terms: estimate });
+  const edit = { ...estimate, questionIds: [questionIds[1]], feeCents: 6500 };
+  assert.equal((await put(edit, 3)).status, 200);
+  assert.equal((await approve(3)).status, 409);
+  assert.deepEqual((await approve(4)).data.approved.terms, edit);
+  assert.deepEqual((await call(detail + "/approvals/3")).data, approved);
+  assert.deepEqual((await call(route)).data, initial);
 });
 
 test("An old client or a mismatched template cannot replace or approve a different offer", async (t) => {

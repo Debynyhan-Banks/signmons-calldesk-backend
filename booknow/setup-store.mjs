@@ -1,6 +1,7 @@
 // Private service drafts for fictional businesses. This preview never publishes.
 import { DatabaseSync } from "node:sqlite";
 import { getTemplate } from "./setup-catalog.mjs";
+import { getQuestions } from "./setup-questions.mjs";
 
 export const CEDAR = Object.freeze({
   tenantId: "11111111-1111-4111-8111-111111111111",
@@ -27,7 +28,8 @@ const legacySample = {
   requestContact: null,
 };
 const templateSample = { ...legacySample, ...legacyDiagnostic };
-const sample = withTemplateText(templateSample);
+const namedSample = withTemplateText(templateSample);
+const sample = withVisitDefaults(namedSample);
 const zones = [
   "America/New_York",
   "America/Chicago",
@@ -108,10 +110,31 @@ function withTemplateText(draft) {
   };
 }
 
+function withVisitDefaults(draft) {
+  return { ...draft, visitType: "service", questionIds: [] };
+}
+
+// Save only a selection of versioned questions in their display order.
+// Typing an answer in the private preview never changes the service.
+function validQuestions({ templateId, questionIds }) {
+  if (!Array.isArray(questionIds) || questionIds.length > 2) return false;
+  const questions = getQuestions(templateId);
+  let previous = -1;
+  for (const id of questionIds) {
+    const index = questions.findIndex((question) => question.id === id);
+    if (index <= previous) return false;
+    previous = index;
+  }
+  return true;
+}
+
 function validDraft(d) {
   return (
     exact(d, Object.keys(sample)) &&
     validTemplate(d) &&
+    validQuestions(d) &&
+    (d.visitType === "service" ||
+      (d.visitType === "estimate" && d.rule === "C")) &&
     text(d.serviceName, 80) &&
     text(d.serviceDescription, 240) &&
     text(d.businessName, 60) &&
@@ -153,6 +176,8 @@ function storedTerms(json, approved, serviceId) {
     if (exact(terms, Object.keys(templateSample)))
       terms = withTemplateText(terms);
   }
+  // T06.2 named services existed in both histories before intake was added.
+  if (exact(terms, Object.keys(namedSample))) terms = withVisitDefaults(terms);
   if (!validDraft(terms) || (approved && !complete(terms)))
     reject(503, "SETUP_UNAVAILABLE");
   return terms;

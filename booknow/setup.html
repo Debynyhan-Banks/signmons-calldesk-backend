@@ -143,8 +143,8 @@
             <section aria-labelledby="service">
               <h2 id="service"><span>02</span>Trade &amp; service</h2>
               <p id="switchHelp">
-                Changing the trade or template replaces the service details and
-                clears the fee and booking rule.
+                Changing the trade or template resets the visit details,
+                questions, fee and booking rule.
               </p>
               <div class="grid catalog">
                 <label for="tradeId"
@@ -169,6 +169,46 @@
                 <p id="templateDescription"></p>
               </details>
               <fieldset id="serviceTerms" disabled>
+                <fieldset class="purpose" aria-describedby="visitHelp">
+                  <legend>Visit type</legend>
+                  <p id="visitHelp">
+                    Changing the visit type clears the fee. Enter 0 for a free
+                    visit.
+                  </p>
+                  <div class="grid">
+                    <label for="serviceVisit" class="option">
+                      <input
+                        id="serviceVisit"
+                        type="radio"
+                        name="visitType"
+                        value="service"
+                        checked
+                      />
+                      <span
+                        >Service visit<small
+                          >Provide the listed service</small
+                        ></span
+                      >
+                    </label>
+                    <label for="estimateVisit" class="option">
+                      <input
+                        id="estimateVisit"
+                        type="radio"
+                        name="visitType"
+                        value="estimate"
+                        aria-describedby="estimateHelp"
+                      />
+                      <span
+                        >Estimate visit<small>Quote the work first</small></span
+                      >
+                    </label>
+                  </div>
+                  <p id="estimateHelp" hidden>
+                    Check the name, description, fee and duration for the
+                    estimate visit alone. The office confirms a time and quotes
+                    the work separately.
+                  </p>
+                </fieldset>
                 <label for="serviceName">
                   Service name
                   <input
@@ -190,7 +230,7 @@
                 </label>
                 <div class="grid">
                   <label for="fee"
-                    >Visit fee ($)
+                    ><span id="feeLabel">Visit fee ($)</span>
                     <input
                       id="fee"
                       type="number"
@@ -226,12 +266,24 @@
                 </label>
               </fieldset>
             </section>
+            <fieldset id="intake" aria-describedby="questionHelp" hidden>
+              <legend><span>03</span>Homeowner questions</legend>
+              <p id="questionHelp">
+                Choose only what your team needs to prepare. Both questions are
+                optional.
+              </p>
+              <div id="questionChoices"></div>
+            </fieldset>
             <fieldset class="booking" id="booking" disabled>
-              <legend><span>03</span>Booking rule</legend>
+              <legend><span>04</span>Booking rule</legend>
               <div class="grid">
                 <label for="pay" class="option">
                   <input id="pay" name="rule" type="radio" value="A" />
-                  <span>Pay at visit<small>Choose a time online</small></span>
+                  <span
+                    >Pay at visit<small id="payHelp"
+                      >Choose a time online</small
+                    ></span
+                  >
                 </label>
                 <label for="review" class="option">
                   <input id="review" name="rule" type="radio" value="C" />
@@ -264,15 +316,16 @@
           <noscript>Enable JavaScript to try this private setup.</noscript>
           <section class="approval" aria-labelledby="approval">
             <h2 id="approval">Review &amp; approve</h2>
+            <div id="approvalSummary" hidden></div>
             <p id="help"></p>
             <label for="acknowledged">
               <input
                 id="acknowledged"
                 type="checkbox"
-                aria-describedby="help"
+                aria-describedby="help approvalSummary"
                 disabled
               />
-              I reviewed the saved service, fee and booking terms.
+              I reviewed the saved visit, fee, questions and booking terms.
             </label>
             <button type="button" id="approve" disabled>Approve version</button>
           </section>
@@ -378,6 +431,7 @@
                   <span id="previewZip"></span> · <span id="previewZone"></span>
                 </p>
                 <h3 id="previewService"></h3>
+                <p id="previewPurpose" hidden>Estimate visit fee</p>
                 <p class="price">
                   <strong id="previewFee"></strong>
                   <span id="previewDuration"></span>
@@ -388,11 +442,21 @@
                   <strong id="previewRule"></strong>
                   <p id="previewDetail"></p>
                 </div>
+                <fieldset id="previewQuestions" hidden>
+                  <legend>Help us prepare</legend>
+                  <p>Optional. Choose “Not sure” if you don’t know.</p>
+                  <div id="answerFields"></div>
+                </fieldset>
                 <button type="button" id="previewAction" disabled>
                   Booking unavailable
                 </button>
               </div>
             </article>
+            <div id="answerSummary" role="status" hidden>
+              <strong>Sample answers for the office</strong>
+              <dl id="sampleAnswers"></dl>
+              <p>Preview only. Nothing is saved or sent.</p>
+            </div>
             <p class="caption">
               <svg
                 width="15"

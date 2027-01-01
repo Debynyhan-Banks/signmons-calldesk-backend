@@ -14,6 +14,9 @@ const primary = "primary";
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 let trades;
+let questions;
+const estimateDescription =
+  "We review the scope and explain the expected cost before you decide on the work.";
 let state;
 let services = [];
 let addingFrom;
@@ -66,7 +69,11 @@ function displayList() {
       const meta = document.createElement("small");
       const rule =
         { A: "Pay at visit", C: "Office review" }[draft.rule] ?? "Rule pending";
-      meta.textContent = draft.durationMinutes + " min · " + rule;
+      meta.textContent =
+        (draft.visitType === "estimate" ? "Estimate · " : "") +
+        draft.durationMinutes +
+        " min · " +
+        rule;
       const badge = document.createElement("span");
       if (approved?.revision === revision) {
         badge.className = "approved";
@@ -99,7 +106,16 @@ function addService() {
     serviceId: crypto.randomUUID(),
     revision: 0,
     approved: null,
-    draft: { businessName, color, zip, timeZone, tradeId, templateId: "" },
+    draft: {
+      businessName,
+      color,
+      zip,
+      timeZone,
+      tradeId,
+      templateId: "",
+      visitType: "service",
+      questionIds: [],
+    },
   };
   showPanel(true);
   fill(state.draft);
@@ -137,13 +153,25 @@ async function loadCatalog(signal) {
   const response = await fetch(api + "/catalog", { signal });
   if ([403, 404].includes(response.status)) throw new Error("access");
   if (!response.ok) throw new Error("catalog");
-  const { trades: items } = await response.json();
+  const { trades: items, questions: prompts } = await response.json();
   const text = (s) => typeof s === "string" && s.trim();
   const unique = (list) =>
     Array.isArray(list) &&
     list.length &&
     list.every((item) => text(item.id)) &&
     new Set(list.map((item) => item.id)).size === list.length;
+  const validQuestions = (list) =>
+    unique(list) &&
+    list.length === 2 &&
+    list.every(
+      ({ label, options }) =>
+        text(label) &&
+        Array.isArray(options) &&
+        options.length > 1 &&
+        options.every(text) &&
+        options.includes("Not sure") &&
+        new Set(options).size === options.length,
+    );
   if (
     !unique(items) ||
     !items.every(
@@ -159,12 +187,55 @@ async function loadCatalog(signal) {
             service.durationMinutes >= 15 &&
             service.durationMinutes <= 480 &&
             service.durationMinutes % 15 === 0 &&
-            service.exclusions.length <= 160,
+            service.exclusions.length <= 160 &&
+            validQuestions(prompts?.[service.id]),
         ),
     )
   )
     throw new Error("catalog");
   trades = items;
+  questions = prompts;
+}
+
+function fillIntake(visitType, questionIds) {
+  const choices = questions[template.value] ?? [];
+  if (!Array.isArray(questionIds)) throw new Error("catalog");
+  const selected = choices.filter((item) => questionIds.includes(item.id));
+  if (
+    !["service", "estimate"].includes(visitType) ||
+    selected.length !== questionIds.length ||
+    selected.some((item, index) => item.id !== questionIds[index])
+  )
+    throw new Error("catalog");
+  by("serviceVisit").checked = visitType === "service";
+  by("estimateVisit").checked = visitType === "estimate";
+  by("questionChoices").replaceChildren(
+    ...choices.map(({ id, label }) => {
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.id = "ask-" + id;
+      input.value = id;
+      input.checked = questionIds.includes(id);
+      const choice = document.createElement("label");
+      choice.className = "option";
+      choice.htmlFor = input.id;
+      choice.append(input, label);
+      return choice;
+    }),
+  );
+}
+
+function changePurpose(estimate) {
+  const service = findTemplate(trade.value, template.value);
+  const description = by("serviceDescription");
+  by("fee").value = "";
+  if (estimate) {
+    by("review").checked = true;
+    if (description.value.trim() === service.description)
+      description.value = estimateDescription;
+  } else if (description.value.trim() === estimateDescription) {
+    description.value = service.description;
+  }
 }
 
 function changeService() {
@@ -174,6 +245,7 @@ function changeService() {
   by("durationMinutes").value = service?.durationMinutes ?? "";
   by("exclusions").value = service?.exclusions ?? "";
   by("fee").value = "";
+  fillIntake("service", []);
   for (const id of ["pay", "review"]) by(id).checked = false;
   for (const id of Object.values(ruleOwner)) by(id).value = "";
 }
@@ -187,6 +259,11 @@ function readDraft() {
     timeZone: zones.value,
     tradeId: trade.value,
     templateId: template.value,
+    visitType: by("editor").elements.visitType.value,
+    questionIds: Array.from(
+      by("questionChoices").querySelectorAll(":checked"),
+      (input) => input.value,
+    ),
     serviceName: by("serviceName").value.trim(),
     serviceDescription: by("serviceDescription")
       .value.replace(/[\r\n]+/g, " ")
@@ -213,6 +290,7 @@ function fill(draft) {
   );
   trade.value = draft.tradeId;
   listTemplates(draft.templateId);
+  fillIntake(draft.visitType, draft.questionIds);
   for (const id of [
     "businessName",
     "color",
@@ -240,6 +318,76 @@ function foreground(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
 }
 
+// These disposable controls are outside the office form. Rebuilding the preview
+// after an edit clears the sample answers, even for two offers of one template.
+function paintIntake(draft, service) {
+  const prompts = (questions[draft.templateId] ?? []).filter((item) =>
+    draft.questionIds.includes(item.id),
+  );
+  const estimate = draft.visitType === "estimate";
+  by("estimateHelp").hidden = !estimate;
+  by("feeLabel").textContent = estimate
+    ? "Estimate visit fee ($)"
+    : "Visit fee ($)";
+  by("previewPurpose").hidden = !estimate;
+  by("pay").disabled = estimate;
+  by("payHelp").textContent = estimate
+    ? "Service visits only"
+    : "Choose a time online";
+  by("intake").hidden = !service;
+
+  by("approvalSummary").hidden = !service;
+  const purpose = document.createElement("strong");
+  purpose.textContent =
+    (estimate ? "Estimate visit" : "Service visit") +
+    " · " +
+    by("previewFee").textContent;
+  const list = document.createElement("ul");
+  if (!prompts.length) list.hidden = true;
+  for (const { label } of prompts) {
+    const item = document.createElement("li");
+    item.textContent = label;
+    list.append(item);
+  }
+  by("approvalSummary").replaceChildren(
+    purpose,
+    prompts.length ? "Homeowner questions" : "No homeowner questions",
+    list,
+  );
+
+  by("previewQuestions").hidden = !prompts.length;
+  by("answerFields").replaceChildren(
+    ...prompts.map(({ id, label, options }) => {
+      const field = document.createElement("label");
+      const select = document.createElement("select");
+      select.id = "sample-" + id;
+      select.autocomplete = "off";
+      field.htmlFor = select.id;
+      select.append(
+        new Option("Choose an answer", ""),
+        ...options.map((option) => new Option(option, option)),
+      );
+      field.append(label, select);
+      return field;
+    }),
+  );
+  by("answerFields").onchange = () => {
+    const answers = by("sampleAnswers");
+    answers.replaceChildren();
+    for (const { id, label } of prompts) {
+      const value = by("sample-" + id).value;
+      if (!value) continue;
+      const question = document.createElement("dt");
+      const answer = document.createElement("dd");
+      question.textContent = label;
+      answer.textContent = value;
+      answers.append(question, answer);
+    }
+    by("answerSummary").hidden = !answers.childElementCount;
+  };
+  by("answerFields").onchange();
+}
+
 function paint(draft, service) {
   by("hex").textContent = draft.color.toUpperCase();
   preview.hidden = !service;
@@ -250,6 +398,10 @@ function paint(draft, service) {
     draft.serviceName || "Service name pending";
   by("previewDescription").textContent =
     draft.serviceDescription || "Description pending";
+  by("previewFee").textContent = by("fee").validity.valid
+    ? money(draft.feeCents)
+    : "Fee pending";
+  paintIntake(draft, service);
   if (!service) return;
   preview.style.setProperty("--brand", draft.color);
   preview.style.setProperty("--on-brand", foreground(draft.color.slice(1)));
@@ -258,32 +410,38 @@ function paint(draft, service) {
     ? draft.zip
     : "ZIP pending";
   by("previewZone").textContent = zones.selectedOptions[0].textContent;
-  by("previewFee").textContent = by("fee").validity.valid
-    ? money(draft.feeCents)
-    : "Fee pending";
   by("previewDuration").textContent = by("durationMinutes").validity.valid
     ? draft.durationMinutes + " min"
     : "Time pending";
   by("previewExclusions").textContent =
     draft.exclusions || "Exclusions pending";
   const [title, detail, action] =
-    draft.rule === "A"
+    draft.visitType === "estimate"
       ? [
-          "Pay at visit",
-          "Verify your phone to book a time. Pay at your visit.",
-          "See available times",
+          "Office review",
+          (draft.feeCents === 0 && by("fee").validity.valid
+            ? "The estimate visit is free."
+            : "The fee covers the estimate visit only.") +
+            " Work is quoted separately. Verify your phone to request a visit. The office confirms a time. No time is reserved and no work is booked.",
+          "Request an estimate visit",
         ]
-      : draft.rule === "C"
+      : draft.rule === "A"
         ? [
-            "Office review",
-            "Verify your phone to request a visit. The office will follow up. No time is reserved.",
-            "Request a visit",
+            "Pay at visit",
+            "Verify your phone to book a time. Pay at your visit.",
+            "See available times",
           ]
-        : [
-            "Rule pending",
-            "Booking terms haven’t been set yet.",
-            "Booking unavailable",
-          ];
+        : draft.rule === "C"
+          ? [
+              "Office review",
+              "Verify your phone to request a visit. The office will follow up. No time is reserved.",
+              "Request a visit",
+            ]
+          : [
+              "Rule pending",
+              "Booking terms haven’t been set yet.",
+              "Booking unavailable",
+            ];
   by("previewRule").textContent = title;
   by("previewDetail").textContent = detail;
   by("previewAction").textContent = action;
@@ -327,7 +485,12 @@ function render() {
   paint(draft, service);
   dirty =
     !by("editor").checkValidity() ||
-    Object.keys(draft).some((key) => state.draft[key] !== draft[key]);
+    Object.keys(draft).some((key) =>
+      key === "questionIds"
+        ? JSON.stringify(state.draft.questionIds) !==
+          JSON.stringify(draft.questionIds)
+        : state.draft[key] !== draft[key],
+    );
   const approved = state.approved?.revision === state.revision;
   const version =
     state.revision === 0
@@ -361,6 +524,10 @@ function busy(value) {
 
 function lock() {
   busy(true);
+  by("answerSummary").hidden = true;
+  by("sampleAnswers").replaceChildren();
+  by("answerFields").replaceChildren();
+  by("previewQuestions").hidden = true;
   by("save").disabled = true;
   acknowledge.disabled = true;
   by("approve").disabled = true;
@@ -485,12 +652,16 @@ async function request(method, serviceId = state.serviceId) {
     by("previewEmpty").hidden = true;
     by("showPreview").disabled = true;
     by("help").textContent = "";
+    by("approvalSummary").replaceChildren();
+    by("approvalSummary").hidden = true;
     showPanel(true);
     if (error.message === "access" || error.message === "catalog") {
       by("editor").reset();
       serviceList.replaceChildren();
       trade.replaceChildren();
       template.replaceChildren();
+      by("questionChoices").replaceChildren();
+      by("intake").hidden = true;
       by("templateDescription").textContent = "";
     }
     if (error.message === "access") {
@@ -515,6 +686,8 @@ async function request(method, serviceId = state.serviceId) {
 by("fields").oninput = (event) => {
   if (event.target === trade) listTemplates("");
   if (event.target === trade || event.target === template) changeService();
+  if (event.target.name === "visitType")
+    changePurpose(by("estimateVisit").checked);
   by("error").textContent = "";
   by("nameHelp").hidden = true;
   render();

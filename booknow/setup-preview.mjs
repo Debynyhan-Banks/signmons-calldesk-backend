@@ -5,6 +5,13 @@ import { createServer } from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CEDAR, isServiceId, openSetupStore } from "./setup-store.mjs";
 import { trades } from "./setup-catalog.mjs";
+import { getQuestions } from "./setup-questions.mjs";
+
+const questions = Object.fromEntries(
+  trades.flatMap(({ templates }) =>
+    templates.map(({ id }) => [id, getQuestions(id)]),
+  ),
+);
 
 const assets = new Map([
   ["/setup.css", ["setup.css", "text/css"]],
@@ -92,7 +99,7 @@ export function createSetupServer({ store, context }) {
         if (index[2] === "services")
           return json(res, 200, { services: store.list(context, index[1]) });
         store.read(context, index[1]);
-        return json(res, 200, { trades });
+        return json(res, 200, { trades, questions });
       }
       const match = offer.exec(req.url);
       if (!match) return json(res, 404, { code: "NOT_FOUND" });

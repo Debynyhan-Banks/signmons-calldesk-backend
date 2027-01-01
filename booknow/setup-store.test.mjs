@@ -18,6 +18,8 @@ const ruleC = { rule: "C", calendarOwner: null, requestContact: "office" };
 const diagnostic = { tradeId: "hvac", templateId: "diagnostic-v1" };
 const pest = { tradeId: "pest-control", templateId: "pest-inspection-v1" };
 const tree = { tradeId: "tree-service", templateId: "tree-assessment-v1" };
+const standard = { visitType: "service", questionIds: [] };
+const treeQuestions = ["tree-count-v1", "tree-location-v1"];
 const primary = "primary";
 const second = "e1c7a329-5a28-45f6-9e7c-88741b3597a2";
 const third = "aabf3215-2367-4dfb-b94a-95f520bdfd2a";
@@ -201,6 +203,7 @@ test("an existing synthetic visit pinned to the original approved revision retai
   const replacement = {
     ...diagnostic,
     ...diagnosticText,
+    ...standard,
     ...ruleC,
     businessName: "  Cedar Services  ",
     color: "#abcdef",
@@ -479,19 +482,20 @@ test("Sprint 2 saved and approved terms reopen as the original diagnostic withou
   const store = openSetupStore(filename);
   const prior = {
     revision: 2,
-    terms: { ...legacy, ...diagnostic, ...diagnosticText },
+    terms: { ...legacy, ...diagnostic, ...diagnosticText, ...standard },
   };
   assert.deepEqual(store.read(CEDAR, cedar), {
     company: cedar,
     serviceId: primary,
     revision: 3,
-    draft: { ...updated, ...diagnostic, ...diagnosticText },
+    draft: { ...updated, ...diagnostic, ...diagnosticText, ...standard },
     approved: prior,
   });
   assert.deepEqual(store.approve(CEDAR, cedar, approval(3)).approved.terms, {
     ...updated,
     ...diagnostic,
     ...diagnosticText,
+    ...standard,
   });
   store.save(CEDAR, cedar, {
     serviceId: primary,
@@ -499,6 +503,7 @@ test("Sprint 2 saved and approved terms reopen as the original diagnostic withou
     draft: {
       ...updated,
       ...pest,
+      ...standard,
       serviceName: "Pest check",
       serviceDescription: "Pest inspection.",
     },
@@ -748,6 +753,8 @@ test("T06.1 template history opens as primary without changing stored rows or ac
   const old = { ...setup.read(CEDAR, cedar).draft, ...pest, ...ruleC };
   delete old.serviceName;
   delete old.serviceDescription;
+  delete old.visitType;
+  delete old.questionIds;
   setup.close();
   const db = new DatabaseSync(filename);
   t.after(() => db.close());
@@ -782,4 +789,178 @@ test("T06.1 template history opens as primary without changing stored rows or ac
     status: 503,
     code: "SETUP_UNAVAILABLE",
   });
+});
+
+test("only the chosen template’s ordered question IDs can be stored, never answers or incomplete shapes", (t) => {
+  const store = openSetupStore(fixture(t));
+  t.after(() => store.close());
+  const initial = store.read(CEDAR, cedar);
+  const offer = {
+    ...initial.draft,
+    ...tree,
+    ...ruleA,
+    questionIds: treeQuestions,
+  };
+  for (const fields of [
+    { visitType: "job" },
+    { visitType: null },
+    { visitType: "estimate" },
+    { visitType: "estimate", rule: null, calendarOwner: null },
+    { questionIds: null },
+    { questionIds: "tree-count-v1" },
+    { questionIds: [["tree-count-v1"]] },
+    { questionIds: [{ id: "tree-count-v1", answer: "One" }] },
+    { questionIds: ["tree-count-v1", "tree-count-v1"] },
+    { questionIds: [...treeQuestions, "third"] },
+    { questionIds: [...treeQuestions].reverse() },
+    { questionIds: ["tree-count-v1", "pest-kind-v1"] },
+    { questionIds: ["unknown"] },
+    { ...pest },
+    { answers: ["One"] },
+  ]) {
+    assert.throws(
+      () => saveService(store, primary, { ...offer, ...fields }),
+      invalid,
+    );
+  }
+  for (const key of ["visitType", "questionIds"]) {
+    const partial = { ...offer };
+    delete partial[key];
+    assert.throws(() => saveService(store, primary, partial), invalid);
+  }
+  assert.deepEqual(store.read(CEDAR, cedar), initial);
+  saveService(store, primary, offer);
+  for (const fields of [
+    { visitType: "estimate" },
+    { questionIds: [] },
+    { answers: ["One"] },
+  ]) {
+    assert.throws(
+      () => store.approve(admin, cedar, { ...approval(1, tree), ...fields }),
+      invalid,
+    );
+  }
+  assert.equal(store.read(CEDAR, cedar).approved, null);
+});
+
+test("an estimate needs office review and a contact, with questions pinned independently across revisions and restart", (t) => {
+  const filename = fixture(t);
+  const store = openSetupStore(filename);
+  const service = {
+    ...store.read(CEDAR, cedar).draft,
+    ...tree,
+    ...ruleA,
+    serviceName: "Tree assessment",
+    questionIds: ["tree-location-v1"],
+  };
+  saveService(store, primary, service);
+  const first = store.approve(admin, cedar, approval(1, tree));
+  const estimate = {
+    ...service,
+    ...ruleC,
+    serviceName: "Tree removal estimate",
+    feeCents: 0,
+    visitType: "estimate",
+    questionIds: treeQuestions,
+  };
+  const approveEstimate = (revision) =>
+    store.approve(admin, cedar, approval(revision, tree, second), second);
+  saveService(store, second, { ...estimate, requestContact: null });
+  assert.throws(() => approveEstimate(1), incomplete);
+  saveService(store, second, estimate, 1);
+  const approved = approveEstimate(2);
+  assert.deepEqual(approved.approved, { revision: 3, terms: estimate });
+  approved.draft.questionIds.pop();
+  assert.deepEqual(approved.approved.terms, estimate);
+  const edited = { ...estimate, questionIds: ["tree-count-v1"] };
+  saveService(store, second, edited, 3);
+  assert.throws(() => saveService(store, second, estimate, 3), stale);
+  assert.throws(() => approveEstimate(3), stale);
+  approveEstimate(4);
+  store.close();
+  const reopened = openSetupStore(filename);
+  t.after(() => reopened.close());
+  assert.deepEqual(reopened.read(CEDAR, cedar), first);
+  assert.deepEqual(reopened.readApproval(CEDAR, cedar, 3, second), {
+    revision: 3,
+    terms: estimate,
+  });
+  assert.deepEqual(reopened.read(CEDAR, cedar, second).approved, {
+    revision: 5,
+    terms: edited,
+  });
+  assert.throws(
+    () => reopened.readApproval(MAPLE, maple, 3, second),
+    unavailable,
+  );
+});
+
+test("T06.2 primary and additional approvals get read-only defaults without masking partial or invalid intake", (t) => {
+  const filename = fixture(t);
+  const setup = openSetupStore(filename);
+  const old = { ...setup.read(CEDAR, cedar).draft, ...ruleA };
+  delete old.visitType;
+  delete old.questionIds;
+  setup.close();
+  const other = { ...old, serviceName: "Second system" };
+  const db = new DatabaseSync(filename);
+  t.after(() => db.close());
+  db.prepare("INSERT INTO setup_revisions VALUES (?, 1, ?, 1, ?)").run(
+    CEDAR.tenantId,
+    JSON.stringify(old),
+    CEDAR.userId,
+  );
+  const add = db.prepare(
+    "INSERT INTO setup_service_revisions VALUES (NULL, ?, ?, ?, ?, 1, ?)",
+  );
+  add.run(CEDAR.tenantId, second, 1, JSON.stringify(other), CEDAR.userId);
+  const history = () => [
+    ...db
+      .prepare("SELECT * FROM setup_revisions ORDER BY tenant_id, revision")
+      .all(),
+    ...db
+      .prepare(
+        "SELECT * FROM setup_service_revisions WHERE revision = 1 ORDER BY sequence",
+      )
+      .all(),
+  ];
+  const before = history();
+  const store = openSetupStore(filename);
+  t.after(() => store.close());
+  for (const [id, terms] of [
+    [primary, old],
+    [second, other],
+  ]) {
+    const expected = { ...terms, ...standard };
+    assert.deepEqual(store.read(CEDAR, cedar, id).draft, expected);
+    assert.deepEqual(store.readApproval(CEDAR, cedar, 1, id).terms, expected);
+    assert.throws(() => saveService(store, id, terms, 1), invalid);
+  }
+  saveService(
+    store,
+    second,
+    { ...other, ...standard, ...ruleC, visitType: "estimate" },
+    1,
+  );
+  assert.deepEqual(history(), before);
+  let revision = 2;
+  for (const fields of [
+    { visitType: "service" },
+    { questionIds: [] },
+    { visitType: "estimate", questionIds: [] },
+    { visitType: "service", questionIds: treeQuestions },
+  ]) {
+    revision++;
+    add.run(
+      CEDAR.tenantId,
+      second,
+      revision,
+      JSON.stringify({ ...other, ...fields }),
+      CEDAR.userId,
+    );
+    assert.throws(() => store.readApproval(CEDAR, cedar, revision, second), {
+      status: 503,
+      code: "SETUP_UNAVAILABLE",
+    });
+  }
 });

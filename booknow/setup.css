@@ -339,6 +339,9 @@ textarea {
 }
 #switchHelp,
 #businessHelp,
+#questionHelp,
+#visitHelp,
+#estimateHelp,
 #templateDetails,
 #templateDescription,
 #previewEmpty {
@@ -373,6 +376,40 @@ textarea {
 }
 .option:hover {
   background: #f3f8f3;
+}
+.option:has(input:disabled) {
+  color: var(--muted);
+  background: #f7f8f6;
+  border-color: var(--border);
+  cursor: default;
+}
+.option input:disabled {
+  cursor: default;
+}
+.purpose {
+  margin-top: 20px;
+}
+.purpose legend {
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.purpose .option,
+#questionChoices .option {
+  margin-top: 9px;
+  min-height: 46px;
+  padding: 10px 12px;
+}
+#intake {
+  padding-bottom: 24px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+#questionChoices {
+  margin-top: 14px;
+}
+#questionChoices .option {
+  font-size: 14px;
+  font-weight: 500;
 }
 .option:has(:checked) {
   background: #eef7f0;
@@ -425,6 +462,22 @@ small {
   font-size: 15px;
   color: var(--muted);
   margin-top: 7px;
+}
+#approvalSummary {
+  margin: 14px 0;
+  padding: 12px 16px;
+  font-size: 14px;
+  border-radius: 10px;
+  background: #f1f6ef;
+}
+#approvalSummary strong {
+  display: block;
+  font-size: 16px;
+  margin-bottom: 5px;
+}
+#approvalSummary ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
 }
 .approval label {
   gap: 10px;
@@ -507,6 +560,11 @@ h3 {
 .price {
   gap: 12px;
 }
+#previewPurpose {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
 #previewFee {
   font-size: 24px;
   line-height: 1.2;
@@ -532,6 +590,45 @@ h3 {
   padding-top: 16px;
   margin-top: 18px;
   border-top: 1px solid var(--border);
+}
+#previewQuestions {
+  margin-top: 18px;
+}
+#previewQuestions legend {
+  font-size: 16px;
+  letter-spacing: 0;
+}
+#previewQuestions label {
+  margin-top: 12px;
+}
+#previewQuestions p,
+#answerSummary p {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+#answerSummary {
+  max-width: 360px;
+  margin: 0 auto 18px;
+  padding: 16px 20px;
+  color: var(--ink);
+  background: #fffaf0;
+  border: 1px solid #e0d4b7;
+  border-radius: 14px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+#answerSummary dl {
+  margin: 10px 0;
+}
+#answerSummary dt {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 8px;
+}
+#answerSummary dd {
+  font-weight: 600;
+  margin: 2px 0;
 }
 #previewAction {
   background: var(--brand);
@@ -659,7 +756,8 @@ h3 {
     padding-left: 7px;
     padding-right: 0;
   }
-  .booking .grid {
+  .booking .grid,
+  .purpose .grid {
     grid-template-columns: 1fr;
     gap: 0;
   }

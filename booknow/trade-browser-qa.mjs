@@ -162,7 +162,11 @@ await runSetupQA(async ({ store, start, open }) => {
   for (const catalog of [[], missingTemplate]) {
     await narrow.page.route(
       origin + "/api/setup/cedar-air/catalog",
-      (route) => route.fulfill({ json: { trades: catalog } }),
+      async (route) => {
+        const response = await route.fetch({ maxRedirects: 0 });
+        const current = await response.json();
+        await route.fulfill({ json: { ...current, trades: catalog } });
+      },
       { times: 1 },
     );
     await narrow.page.reload();
