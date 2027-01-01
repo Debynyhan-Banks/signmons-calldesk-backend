@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { CEDAR, isServiceId, openSetupStore } from "./setup-store.mjs";
 import { trades } from "./setup-catalog.mjs";
 import { getQuestions } from "./setup-questions.mjs";
+import { sampleSchedule } from "./openings.mjs";
 import {
   evaluatePreview,
   isDemoCompany,
@@ -28,7 +29,7 @@ const assets = new Map([
 // one address each, including their approval actions and immutable history.
 const collection = /^\/api\/setup\/([a-z-]+)\/(catalog|services)$/;
 const eligibility =
-  /^\/api\/(eligibility|eligibility-demo)\/([a-z-]+)(?:\/(zip|check))?$/;
+  /^\/api\/(eligibility|eligibility-demo)\/([a-z-]+)(?:\/(zip|check|openings))?$/;
 const offer =
   /^\/api\/setup\/([a-z-]+)(?:\/services\/([a-f0-9-]+))?(?:\/(approve)|\/approvals\/([1-9][0-9]*))?$/;
 
@@ -67,7 +68,11 @@ async function input(req) {
   }
 }
 
-export function createSetupServer({ store, context }) {
+export function createSetupServer({
+  store,
+  context,
+  readSchedule = sampleSchedule,
+}) {
   const samples = new Map();
   function demoOffers(company) {
     // Cedar's local owner hosts the review. A demo slug never grants access
@@ -132,7 +137,13 @@ export function createSetupServer({ store, context }) {
             ? demoOffers(company)
             : store.list(context, company);
         if (!states) return json(res, 404, { code: "NOT_FOUND" });
-        const result = evaluatePreview(states, company, step, body);
+        const result = evaluatePreview(
+          states,
+          company,
+          step,
+          body,
+          readSchedule,
+        );
         if (result.code) return json(res, result.status, { code: result.code });
         return json(res, 200, result);
       }

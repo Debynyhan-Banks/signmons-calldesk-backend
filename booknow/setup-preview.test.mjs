@@ -3,6 +3,8 @@ import { once } from "node:events";
 import { request } from "node:http";
 import test from "node:test";
 import { createSetupServer } from "./setup-preview.mjs";
+import { sampleSchedule } from "./openings.mjs";
+import { openRequestStore } from "./request-store.mjs";
 import { getTemplate } from "./setup-catalog.mjs";
 import { getQuestions } from "./setup-questions.mjs";
 import { CEDAR, MAPLE, openSetupStore } from "./setup-store.mjs";
@@ -27,8 +29,11 @@ const house = {
   system: "COOLING",
 };
 
-async function office(t, store, context) {
-  const server = createSetupServer({ store, context }).listen(0, "127.0.0.1");
+async function office(t, store, context, readSchedule) {
+  const server = createSetupServer({ store, context, readSchedule }).listen(
+    0,
+    "127.0.0.1",
+  );
   await once(server, "listening");
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const origin = "http://127.0.0.1:" + server.address().port;
@@ -165,6 +170,8 @@ test("Office identity is server-owned for the page, API, approvals and historica
         { serviceId: primary, revision: 2, zip: "44113" },
       ],
       [demo + "/check", "POST", house],
+      [demo + "/openings", "POST", house],
+      [eligibility + "/openings", "POST", house],
       [route],
       [route + "/catalog"],
       [services],
@@ -318,10 +325,13 @@ test("Eligibility checks only latest approved terms and rechecks the revision an
   });
   assert.deepEqual((await call(eligibility)).data, { offers });
   assert.deepEqual((await check()).data, { decision: "ELIGIBLE" });
+  const openings = () => call(eligibility + "/openings", "POST", house);
+  assert.deepEqual((await openings()).data, tuesday);
   await approve(3);
   const snapshot = store.list(CEDAR, "cedar-air");
   for (const stale of [
     await check(),
+    await openings(),
     await call(eligibility + "/zip", "POST", zip),
   ]) {
     assert.equal(stale.status, 409);
@@ -330,7 +340,179 @@ test("Eligibility checks only latest approved terms and rechecks the revision an
   assert.deepEqual((await check({ revision: 4 })).data, {
     decision: "OFFICE_REVIEW",
   });
+  assert.deepEqual(
+    (await call(eligibility + "/openings", "POST", { ...house, revision: 4 }))
+      .data,
+    { decision: "OFFICE_REVIEW" },
+  );
   assert.deepEqual(store.list(CEDAR, "cedar-air"), snapshot);
+});
+
+const tuesday = {
+  decision: "ELIGIBLE",
+  date: "2027-01-05",
+  timeZone: "America/New_York",
+  openings: [
+    { start: "2027-01-05T14:30:00.000Z", end: "2027-01-05T15:30:00.000Z" },
+  ],
+};
+
+test("Openings use a fresh crew day, never hold time and distinguish closed from unknown", async (t) => {
+  const store = fixture(t);
+  const initial = store.list(CEDAR, "cedar-air");
+  const day = sampleSchedule();
+  const before = structuredClone(day);
+  let reads = 0;
+  const call = await office(t, store, CEDAR, (company, crew) => {
+    reads++;
+    assert.equal(company, "cedar-air");
+    assert.equal(crew, "crew-1");
+    return day;
+  });
+  const openings = () => call(demo + "/openings", "POST", house);
+  assert.deepEqual((await call(demo + "/check", "POST", house)).data, {
+    decision: "ELIGIBLE",
+  });
+  assert.equal(reads, 0);
+  assert.deepEqual((await openings()).data, tuesday);
+  assert.deepEqual((await openings()).data, tuesday);
+  assert.deepEqual(day, before);
+  day.requests = [];
+  assert.deepEqual((await openings()).data, tuesday);
+  // Only the crew's travel interval is now busy.
+  day.calendarBusy.push({
+    start: "2027-01-05T15:45:00.000Z",
+    end: "2027-01-05T15:46:00.000Z",
+  });
+  assert.deepEqual((await openings()).data, { ...tuesday, openings: [] });
+  day.calendarBusy = null;
+  const unavailable = await openings();
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(unavailable.data, { code: "SCHEDULE_UNAVAILABLE" });
+  day.calendarBusy = before.calendarBusy;
+  assert.deepEqual((await openings()).data, tuesday);
+  assert.equal(reads, 6);
+  assert.deepEqual(store.list(CEDAR, "cedar-air"), initial);
+});
+
+test("A submitted office request stays unscheduled and leaves Tuesday open", async (t) => {
+  const inbox = openRequestStore(":memory:");
+  t.after(() => inbox.close());
+  const cedar = inbox.forMerchant("cedar-air");
+  cedar.saveRule({ service: "tuneup", rule: "C" });
+  const call = await office(t, fixture(t), CEDAR, () => ({
+    ...sampleSchedule(),
+    requests: cedar.list(),
+  }));
+  const openings = () => call(demo + "/openings", "POST", house);
+  assert.deepEqual((await openings()).data, tuesday);
+  const receipt = cedar.submit({
+    intent: second,
+    service: "tuneup",
+    zip: "44113",
+    source: "direct",
+  });
+  assert.equal(receipt.status, "requested");
+  assert.deepEqual((await openings()).data, tuesday);
+  assert.deepEqual(cedar.list(), [receipt]);
+});
+
+test("Only a current eligible offer may read the crew schedule", async (t) => {
+  let reads = 0;
+  const call = await office(t, fixture(t), CEDAR, () => {
+    reads++;
+    return sampleSchedule();
+  });
+  const path = demo + "/openings";
+  assert.equal((await call(path)).status, 405);
+  assert.equal((await call(path, "PUT", house)).status, 405);
+  assert.equal(
+    (await call(path, "POST", house, { origin: "https://example.invalid" }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await call(eligibility + "/openings", "POST", house)).status,
+    409,
+  );
+  assert.equal(
+    (await call(path, "POST", { ...house, revision: 4 })).status,
+    409,
+  );
+  for (const extra of [
+    { calendarOwner: "crew-1" },
+    { durationMinutes: 15 },
+    { date: tuesday.date },
+    { decision: "ELIGIBLE" },
+    { now: "07:00" },
+    { openings: [] },
+    { timeZone: tuesday.timeZone },
+    { zip: "4411" },
+  ]) {
+    const result = await call(path, "POST", { ...house, ...extra });
+    assert.equal(result.status, 400);
+    assert.deepEqual(result.data, { code: "INVALID_ELIGIBILITY" });
+  }
+  for (const [extra, decision] of [
+    [{ addressId: "oak-home" }, "ADDRESS_UNVERIFIED"],
+    [{ zip: "44107" }, "OUT_OF_AREA"],
+    [{ urgency: "URGENT" }, "URGENT"],
+    [{ system: "OTHER" }, "SERVICE_UNSUPPORTED"],
+  ]) {
+    assert.deepEqual((await call(path, "POST", { ...house, ...extra })).data, {
+      decision,
+    });
+  }
+  assert.equal(reads, 0);
+});
+
+test("The private approved on-site duration controls the fit independently of the demo", async (t) => {
+  const call = await office(t, fixture(t), CEDAR);
+  const { draft } = (await call(route)).data;
+  for (const [i, durationMinutes] of [45, 75].entries()) {
+    const revision = (i + 1) * 2;
+    assert.equal(
+      (
+        await call(route, "PUT", {
+          serviceId: primary,
+          expectedRevision: revision - 2,
+          draft: {
+            ...draft,
+            rule: "A",
+            calendarOwner: "crew-1",
+            durationMinutes,
+          },
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await call(route + "/approve", "POST", {
+          serviceId: primary,
+          expectedRevision: revision - 1,
+          acknowledged: true,
+          ...hvac,
+        })
+      ).status,
+      200,
+    );
+    const res = await call(eligibility + "/openings", "POST", {
+      ...house,
+      revision,
+    });
+    assert.deepEqual(res.data, {
+      ...tuesday,
+      openings:
+        i === 0
+          ? [{ ...tuesday.openings[0], end: "2027-01-05T15:15:00.000Z" }]
+          : [],
+    });
+    assert.deepEqual(
+      (await call(demo + "/openings", "POST", house)).data,
+      tuesday,
+    );
+  }
 });
 
 test("Each demo has its own approved menu, addresses and decisions, even when the office approves a different service", async (t) => {
@@ -400,11 +582,16 @@ test("Each demo has its own approved menu, addresses and decisions, even when th
       assert.deepEqual((await call(path + "/check", "POST", check)).data, {
         decision,
       });
+      assert.deepEqual(
+        (await call(path + "/openings", "POST", check)).data,
+        decision === "ELIGIBLE" ? tuesday : { decision },
+      );
       for (const other of examples) {
         if (other.path === path) continue;
         for (const [step, body] of [
           ["zip", zip],
           ["check", check],
+          ["openings", check],
         ]) {
           const foreign = await call(other.path + "/" + step, "POST", body);
           assert.equal(foreign.status, 409);

@@ -3,6 +3,7 @@
 import { getTemplate } from "./setup-catalog.mjs";
 import { CEDAR, isServiceId, openDemoStore } from "./setup-store.mjs";
 import { addressesFor, checkEligibility, zipDecision } from "./eligibility.mjs";
+import { calculateOpenings } from "./openings.mjs";
 
 const zipKeys = ["serviceId", "revision", "zip"];
 const detailKeys = [
@@ -68,7 +69,7 @@ function publicOffer({ serviceId, approved: { revision, terms } }) {
 
 // Read the latest approvals again after the request body arrives. A changing
 // draft does not replace an approval. A new approval requires fresh review.
-export function evaluatePreview(states, company, step, body) {
+export function evaluatePreview(states, company, step, body, readSchedule) {
   const approved = states.filter(
     (state) => state.company === company && state.approved,
   );
@@ -89,17 +90,35 @@ export function evaluatePreview(states, company, step, body) {
       ? { decision, addresses: addressesFor(company, zip) }
       : { decision };
   }
-  return {
-    decision: checkEligibility({
-      company,
-      terms,
-      zip,
-      addressId,
-      propertyType,
-      urgency,
-      system,
-    }),
-  };
+  const decision = checkEligibility({
+    company,
+    terms,
+    zip,
+    addressId,
+    propertyType,
+    urgency,
+    system,
+  });
+  if (step !== "openings" || decision !== "ELIGIBLE") return { decision };
+
+  // The eligibility result on the screen confers no scheduling authority.
+  // Read this crew's day only after rechecking the current approved version.
+  const { calendarOwner, timeZone, durationMinutes } = terms;
+  try {
+    const schedule = readSchedule(company, calendarOwner);
+    return {
+      decision,
+      ...calculateOpenings(schedule, {
+        company,
+        calendarOwner,
+        timeZone,
+        durationMinutes,
+      }),
+    };
+  } catch {
+    // Unknown capacity must never be shown as a checked, empty day.
+    return { code: "SCHEDULE_UNAVAILABLE", status: 503 };
+  }
 }
 
 const demos = new Map([

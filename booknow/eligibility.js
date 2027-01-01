@@ -19,7 +19,7 @@ const steps = [
 const messages = {
   ELIGIBLE: [
     "This visit qualifies",
-    "Your service and property match a qualified crew. The schedule still needs to be checked.",
+    "Your home is in the crew’s service area. Check the sample schedule for this visit.",
   ],
   OFFICE_REVIEW: [
     "Office review required",
@@ -85,6 +85,13 @@ function active() {
 }
 
 function clearFeedback() {
+  by("openingSummary").hidden = true;
+  by("openingDate").replaceChildren();
+  by("openingDate").removeAttribute("datetime");
+  by("openings").replaceChildren();
+  by("checkOpenings").textContent = "Check openings";
+  by("outcome").removeAttribute("aria-describedby");
+  by("reason").hidden = false;
   by("result").hidden = true;
   by("availability").hidden = true;
   delete by("result").dataset.decision;
@@ -158,7 +165,7 @@ function show(step) {
       .map(by)
       .filter((input) => !input.disabled)
       .map((input) => input.selectedOptions[0].textContent.split(" · ")[0])
-      .join(" · ");
+      .join(", ");
   }
   by("details").hidden = by("check").hidden = step !== 1;
   by("edit").hidden = step !== 2;
@@ -166,8 +173,14 @@ function show(step) {
   if (step !== 2) by("title").focus();
 }
 
-function renderDecision(code) {
-  if (typeof code !== "string" || !Object.hasOwn(messages, code))
+function renderDecision(code, schedule) {
+  if (
+    typeof code !== "string" ||
+    !Object.hasOwn(messages, code) ||
+    (code === "ELIGIBLE" &&
+      (active().rule !== "A" || active().visitType !== "service")) ||
+    (code === "OFFICE_REVIEW" && active().rule !== "C")
+  )
     throw new Error("unavailable");
   const [headline, reason] = messages[code];
   by("result").dataset.decision = code;
@@ -175,7 +188,71 @@ function renderDecision(code) {
   by("outcome").textContent = headline;
   by("reason").textContent = reason;
   by("availability").hidden = code !== "ELIGIBLE";
+  by("edit").classList.toggle("primary", code !== "ELIGIBLE");
+  if (code === "ELIGIBLE" && schedule) renderOpenings(schedule);
   by("outcome").focus();
+}
+
+// Only the crew in Eastern time currently qualifies. Format the service day
+// there, even when the browser is running in another time zone.
+function renderOpenings({ date, timeZone, openings }) {
+  const noon = new Date(date + "T12:00:00.000Z");
+  if (
+    timeZone !== "America/New_York" ||
+    typeof date !== "string" ||
+    !/^\d{4}-\d\d-\d\d$/.test(date) ||
+    noon.toISOString().slice(0, 10) !== date ||
+    !Array.isArray(openings)
+  )
+    throw new Error("unavailable");
+  const day = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone });
+  const label = day.format(noon);
+  const clock = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  function time(value) {
+    const instant = new Date(value);
+    if (
+      instant.toISOString() !== value ||
+      instant.getTime() % 60000 !== 0 ||
+      day.format(instant) !== label
+    )
+      throw new Error("unavailable");
+    const element = document.createElement("time");
+    element.dateTime = value;
+    element.textContent = clock.format(instant);
+    return element;
+  }
+
+  // Validate the entire reply before displaying any time, including the
+  // last one. The visit ends before the crew's internal travel allowance.
+  const duration = active().durationMinutes * 60000;
+  const rows = openings.map(({ start, end }, index) => {
+    if (
+      (index && start <= openings[index - 1].start) ||
+      Date.parse(end) - Date.parse(start) !== duration
+    )
+      throw new Error("unavailable");
+    const row = document.createElement("li");
+    row.append(time(start), " – ", time(end));
+    return row;
+  });
+  by("openingDate").dateTime = date;
+  by("openingDate").textContent = label;
+  by("openings").replaceChildren(...rows);
+  by("openingSummary").hidden = false;
+  by("checkOpenings").textContent = "Check again";
+  by("reason").hidden = true;
+  by("outcome").textContent =
+    rows.length === 1
+      ? "1 sample opening"
+      : (rows.length || "No") + " sample openings";
+  by("outcome").setAttribute(
+    "aria-describedby",
+    "openingSummary reservationNote",
+  );
 }
 
 function invalid(input, text) {
@@ -188,8 +265,8 @@ function invalid(input, text) {
 
 function lock(value) {
   busy = value;
-  by("fields").disabled = value;
-  by("checkZip").disabled = by("check").disabled = value;
+  for (const id of ["fields", "checkZip", "check", "checkOpenings", "edit"])
+    by(id).disabled = value;
   by("waiting").hidden = !value;
 }
 
@@ -199,7 +276,9 @@ function fail(error) {
   alert.textContent =
     error.message === "stale"
       ? "Service details changed. Reload services and review the current terms before checking again."
-      : "We couldn’t check this service. Reload services to try again.";
+      : stage === 2
+        ? "We couldn’t verify openings. No time is reserved. Reload services to try again."
+        : "We couldn’t check this service. Reload services to try again.";
   alert.hidden = false;
   // A stale or incomplete response must never leave a previous result active.
   by("fields").disabled = true;
@@ -235,6 +314,16 @@ function showAddresses(data) {
   show(1);
 }
 
+function visit() {
+  return {
+    ...place,
+    addressId: by("addressId").value,
+    propertyType: by("propertyType").value,
+    urgency: by("urgency").value,
+    system: by("system").value || "OTHER",
+  };
+}
+
 form.onsubmit = async (event) => {
   event.preventDefault();
   if (busy || stage === 2 || !by("reload").hidden) return;
@@ -258,27 +347,27 @@ form.onsubmit = async (event) => {
   try {
     lock(true);
     const response =
-      stage === 0
-        ? await read("/zip", place)
-        : await read("/check", {
-            ...place,
-            addressId: by("addressId").value,
-            propertyType: by("propertyType").value,
-            urgency: by("urgency").value,
-            system: by("system").value || "OTHER",
-          });
+      stage === 0 ? await read("/zip", place) : await read("/check", visit());
     lock(false);
     if (stage === 0) showAddresses(response);
     else {
-      if (
-        (response.decision === "ELIGIBLE" &&
-          (active().rule !== "A" || active().visitType !== "service")) ||
-        (response.decision === "OFFICE_REVIEW" && active().rule !== "C")
-      )
-        throw new Error("unavailable");
       show(2);
       renderDecision(response.decision);
     }
+  } catch (error) {
+    fail(error);
+  }
+};
+
+by("checkOpenings").onclick = async () => {
+  if (busy || stage !== 2 || by("result").dataset.decision !== "ELIGIBLE")
+    return;
+  clearFeedback();
+  try {
+    lock(true);
+    const response = await read("/openings", visit());
+    lock(false);
+    renderDecision(response.decision, response);
   } catch (error) {
     fail(error);
   }

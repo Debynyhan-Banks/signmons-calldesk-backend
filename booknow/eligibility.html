@@ -194,10 +194,37 @@
             <h3 id="outcome" tabindex="-1"></h3>
             <p id="reason"></p>
             <div id="availability" hidden>
-              <strong>Availability</strong>
-              <p>
-                This preview stops before time selection. No time is reserved.
-              </p>
+              <div id="openingSummary" hidden>
+                <div class="openingDay">
+                  <svg
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="5" width="18" height="16" rx="3" />
+                    <path d="M3 10h18M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2" />
+                  </svg>
+                  <div>
+                    <time id="openingDate"></time>
+                    <span>Eastern time</span>
+                  </div>
+                </div>
+                <ul id="openings" aria-label="Sample visit times"></ul>
+              </div>
+              <p id="reservationNote">No time is reserved.</p>
+              <button
+                class="primary"
+                id="checkOpenings"
+                type="button"
+                aria-controls="openingSummary"
+              >
+                Check openings
+              </button>
             </div>
           </div>
           <p id="error" role="alert" hidden></p>

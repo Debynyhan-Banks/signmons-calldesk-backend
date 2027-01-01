@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { CEDAR, MAPLE, openSetupStore } from "./setup-store.mjs";
 import { trades } from "./setup-catalog.mjs";
 import { evaluatePreview } from "./eligibility-preview.mjs";
+import { sampleSchedule, calculateOpenings } from "./openings.mjs";
 const require = createRequire(import.meta.url);
 const {
   SchedulingService,
@@ -135,4 +136,37 @@ for (const [company, actor] of [
 }
 assert.equal(calls.ELIGIBLE, 2);
 assert.equal(calls.OFFICE_REVIEW, 96);
-console.log({ checks, versions, calls });
+// Compare half-open conflicts against the compiled scheduler at every
+// quarter hour across a workday, including travel after the visit.
+const day = sampleSchedule();
+const visit = {
+  company: day.company,
+  calendarOwner: day.calendarOwner,
+  timeZone: day.timeZone,
+  durationMinutes: 60,
+};
+const { openings } = calculateOpenings(day, visit);
+assert.equal(openings.length, 1);
+const start = new Date(openings[0].start);
+const freeAt = new Date(
+  Date.parse(openings[0].end) + day.travelMinutes * 60000,
+);
+let conflicts = 0;
+for (let i = 0; i < 16; i++) {
+  const ms = Date.parse("2027-01-05T13:00:00Z") + i * 15 * 60000;
+  const busy = {
+    start: new Date(ms).toISOString(),
+    end: new Date(ms + 15 * 60000).toISOString(),
+  };
+  const testDay = { ...day, calendarBusy: [...day.calendarBusy, busy] };
+  const overlaps = SchedulingService.prototype.overlapsBusy(start, freeAt, [
+    busy,
+  ]);
+  assert.deepEqual(
+    calculateOpenings(testDay, visit).openings,
+    overlaps ? [] : openings,
+  );
+  if (overlaps) conflicts++;
+}
+assert.equal(conflicts, 6);
+console.log({ checks, versions, calls, quarterHours: 16, conflicts });

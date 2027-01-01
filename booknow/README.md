@@ -2,12 +2,23 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 3 · Check openings
+
+Run `node booknow/setup-preview.mjs` with Node 24 from the focused backend root. Use fictional data only. The setup preview stays on loopback. Refresh old tabs after a restart.
+
+1. Open [Cedar & Air](http://127.0.0.1:4189/eligibility-demo/cedar-air) and choose **Heating & cooling diagnostic**. Use sample ZIP **44113** and choose **Check ZIP code**.
+2. Choose **101 Sample Lane**, **Residential**, **Heating** and **Standard visit**. Select **Check eligibility**, then **Check openings**.
+3. Expect one sample visit on **Tuesday, January 5, 2027, 9:30–10:30 a.m. Eastern**. The crew also needs 30 minutes to travel and wrap up. **Check again** recalculates the day. Neither action holds time.
+4. Choose **Edit visit details**. The time clears. Choose **Change service or ZIP** and try **Seasonal tune-up** with the same address and visit details. It requires office review and offers no time.
+
+This [sample schedule](openings.mjs) uses a fixed clock and simulated calendar. The [private check](http://127.0.0.1:4189/eligibility/cedar-air) uses the latest approved duration, so a longer diagnostic may have no opening. A missing schedule gives an error. See the [calculation and test evidence](../evidence/APP-035/t08.md).
+
 ## Sprint 3 · Check service eligibility
 
 Start `node booknow/setup-preview.mjs` with Node 24. Refresh open tabs. Each link below opens one fictional company and its own approved examples. [Your saved services](http://127.0.0.1:4189/setup/cedar-air) stay separate. Use only sample data in this loopback preview. Never expose it publicly.
 
 1. Open [Cedar & Air](http://127.0.0.1:4189/eligibility-demo/cedar-air). Choose **Heating & cooling diagnostic**. Check the $99 fee and 60-minute duration. Enter **00000** and choose **Check ZIP code**. Correct the ZIP to **44113** and check again.
-2. Choose **101 Sample Lane**, **Residential**, **Heating** and **Standard visit**. Choose **Check eligibility**. The visit qualifies for the next availability check. No appointment time is available in T07.
+2. Choose **101 Sample Lane**, **Residential**, **Heating** and **Standard visit**. Choose **Check eligibility**. The visit qualifies for **Check openings**.
 3. Select **Edit visit details**. Try **202 Sample Plaza** and **Commercial**. The online path stops. Switch to **Seasonal tune-up** at the sample home for office review. Both services are HVAC.
 4. Open [Oak Valley Tree Care](http://127.0.0.1:4189/eligibility-demo/oak-valley). The only offer is a $65 tree assessment. Use ZIP **44113**, **606 Sample Oak**, **Residential** and **Standard visit**. The office must review the estimate visit. Tree work would be quoted separately.
 5. Open [Clover Pest Care](http://127.0.0.1:4189/eligibility-demo/clover-pest). Try the $85 pest inspection with ZIP **44113**, **707 Sample Elm**, **Residential** and **Standard visit**. Online scheduling is unavailable for this example. No request is sent.
@@ -95,8 +106,9 @@ node booknow/trade-browser-qa.mjs
 node booknow/services-browser-qa.mjs
 node booknow/intake-browser-qa.mjs
 node booknow/eligibility-browser-qa.mjs
+node booknow/openings-browser-qa.mjs
 ```
 
-After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 with the compiled ZIP and scheduling predicates. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.
+After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.
 
 Browser QA uses a separate ephemeral server per viewport and requires an existing Playwright installation and Chromium. Set `PLAYWRIGHT_MODULE` to the absolute path to Playwright's `index.mjs` and `CHROME_PATH` to the Chrome executable if they aren't resolved by default. Optional `BOOKNOW_QA_DIR` writes diagnostic screenshots outside Git. The checked-in images are selected synthetic review evidence. See the paired governance ticket `TICKETS/APP-035.md` and `BOOKNOW_RESEARCH.md` for hypotheses, test criteria and release limits.

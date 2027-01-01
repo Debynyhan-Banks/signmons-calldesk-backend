@@ -1,6 +1,18 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S03-T07` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S03-T08` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T08 ready for review.** The owner said “great proceed” after T07. Cedar’s eligible diagnostic now shows one calculated Tuesday opening at 9:30 a.m. Eastern. An office request leaves that opening free. This is a local sample without bookings or an external calendar. Sprint 3 is 2/3 and the original plan is 8/30 verified locally. The separate extension is 3/3. APP-035 remains the sole Now ticket. CallDesk is parked at 4/8 accepted walkthrough milestones. No scope deviation.
+
+**Review.** Refresh [Cedar & Air](http://127.0.0.1:4189/eligibility-demo/cedar-air). Choose **Heating & cooling diagnostic**, sample ZIP **44113** and **Check ZIP code**. Select **101 Sample Lane**, **Residential**, **Heating** and **Standard visit**. Choose **Check eligibility** and **Check openings**. Expect one visit on Tuesday, January 5, 2027, from 9:30 to 10:30 a.m. Eastern. **Check again** keeps the same opening. **Edit visit details** clears it. A seasonal tune-up needs office review and never displays a time.
+
+**Evidence.** [Calculation and results](evidence/APP-035/t08.md) · [Review guide](booknow/README.md#sprint-3--check-openings). The scheduling and UI specialists implemented the calculation and homeowner interaction. Independent QA covered the three screen sizes. The lead integrated HTTP and compatibility checks, reviewed the evidence and updated the planner. The paired APP-035 ticket pins the new revision following backend `cf5779d` and governance `d247e4f`.
+
+**Checks.** All 65 BookNow tests, eight browser suites, 33 governance tests and 2,746 backend tests in 134 suites passed. Three optional database tests stayed skipped. The compiled service comparison covered 5,940 eligibility combinations and 16 quarter-hour overlap cases. Lint, formatting, build, schema validation, architecture, paired baselines, documentation, file references and whitespace passed. The saved office file matched its initial checksum.
+
+**Handoff.** T07 established eligibility and separated the contractor demos. T08 calculates read-only openings. No local blocker. Owner review is pending. T09 is the first unproven result. Test two overlapping visits of different lengths, then distinct times sharing a daily cap of one. Require one valid winner and verify that an office pause or block preserves existing visits. No booking, provider, real calendar, customer, Google submission or payment action here. G12 stays 0/5. The 4–6 week assisted pilot and 8–10 week repeatable setup estimates remain provisional. For rollback stop the local setup server, preserve its ignored fixture and revert only the paired T08 commits, then run the prior preview on a copy.
+
+**Earlier T07 demo revision**
 
 **January 1, 2027 · T07 demo revision ready for review.** Cedar & Air now lists only HVAC services. Oak Valley Tree Care and Clover Pest Care have separate fictional identities, offers and sample addresses. The saved office is unchanged. APP-035 stays at 1/3 in Sprint 3 and 7/30 in the original plan. No new acceptance or connected result. T08 remains pending. CallDesk stays parked at 4/8 accepted walkthrough milestones. No scope deviation.
 
