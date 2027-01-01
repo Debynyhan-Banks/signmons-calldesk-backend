@@ -4,7 +4,7 @@
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
 
-**January 1, 2027 · Sprint 1 ready for owner review.** Debynyhan Banks accepted the 1A prototype at `70a2b98` and authorized Sprint 1 local development. All three sprint tasks have local evidence. One rule and request survive retry and restart, stay separate by company and reserve no time. Scheduling compatibility was assessed. The next proposed task is company-scoped office access, pending review. No Sprint 2 work, external access or release. Keep APP-035 Now and CallDesk parked at 4/8. No scope deviation.
+**January 1, 2027 · Sprint 1 accepted.** Debynyhan Banks accepted the local T01–T03 results at `905ceb1` after the 1A prototype. One rule and request survive retry and restart, stay separate by company and reserve no time. Scheduling compatibility was assessed. Three of 30 planned checks have local evidence. The next proposed task is company-scoped office access, pending Sprint 2 authorization. No billing decision, live access or release. Keep APP-035 Now and CallDesk parked at 4/8. No scope deviation.
 
 **Previous CallDesk checkpoint, paused**
 
