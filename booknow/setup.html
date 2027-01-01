@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Business setup | Signmons BookNow</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/setup.css" />
+    <script src="/setup.js" defer></script>
+  </head>
+  <body data-panel="editor">
+    <header class="bar">
+      <div class="product">
+        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+          <rect width="34" height="34" rx="10" fill="#155744" />
+          <path
+            fill="none"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke="#fff"
+            stroke-width="2"
+            d="M11 6v5m12-5v5M9 8h16q2 0 2 2v15q0 2-2 2H9q-2 0-2-2V10q0-2 2-2Z"
+          />
+          <path
+            fill="none"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke="#ffce6e"
+            stroke-width="2.6"
+            d="m12 18 3 3 7-7"
+          />
+        </svg>
+        <span>Signmons <b>BookNow</b></span>
+      </div>
+      <span class="badge">Local demo</span>
+    </header>
+
+    <main>
+      <h1>Set up one service<span>.</span></h1>
+      <p class="intro">
+        Use sample data only. Saving and approving keep your offer private.
+      </p>
+      <div class="switch" role="group" aria-label="Setup view">
+        <button id="edit" aria-pressed="true" aria-controls="editor">
+          Edit service
+        </button>
+        <button
+          id="showPreview"
+          aria-pressed="false"
+          aria-controls="homeowner"
+          disabled
+        >
+          Preview
+        </button>
+      </div>
+
+      <div class="workspace">
+        <form id="editor" autocomplete="off">
+          <fieldset id="fields" disabled>
+            <section aria-labelledby="business">
+              <h2 id="business"><span>01</span>Business details</h2>
+              <div class="grid company">
+                <label for="businessName"
+                  >Business name
+                  <input id="businessName" maxlength="60" required />
+                </label>
+                <label for="color"
+                  >Brand color
+                  <span class="swatch"
+                    ><input id="color" type="color" /><span id="hex"></span
+                  ></span>
+                </label>
+              </div>
+              <div class="grid">
+                <label for="zip"
+                  >Service ZIP
+                  <input
+                    id="zip"
+                    required
+                    inputmode="numeric"
+                    maxlength="5"
+                    pattern="[0-9]{5}"
+                    title="Enter a five-digit ZIP code."
+                  />
+                </label>
+                <label for="timeZone"
+                  >Time zone
+                  <select id="timeZone" required>
+                    <option value="America/New_York">Eastern time</option>
+                    <option value="America/Chicago">Central time</option>
+                    <option value="America/Denver">Mountain time</option>
+                    <option value="America/Los_Angeles">Pacific time</option>
+                  </select>
+                </label>
+              </div>
+            </section>
+            <section aria-labelledby="service">
+              <h2 id="service">
+                <span>02</span>Heating &amp; cooling diagnostic
+              </h2>
+              <div class="grid">
+                <label for="fee"
+                  >Visit fee ($)
+                  <input
+                    id="fee"
+                    type="number"
+                    inputmode="decimal"
+                    required
+                    min="0"
+                    max="9999.99"
+                    step="0.01"
+                  />
+                </label>
+                <label for="durationMinutes"
+                  >Duration (min)
+                  <input
+                    id="durationMinutes"
+                    type="number"
+                    inputmode="numeric"
+                    required
+                    min="15"
+                    max="480"
+                    step="15"
+                  />
+                </label>
+              </div>
+              <label for="exclusions"
+                >What’s excluded
+                <textarea
+                  id="exclusions"
+                  rows="1"
+                  maxlength="160"
+                  required
+                ></textarea>
+              </label>
+            </section>
+            <fieldset class="booking">
+              <legend><span>03</span>Booking rule</legend>
+              <div class="grid">
+                <label for="pay" class="option">
+                  <input id="pay" name="rule" type="radio" value="A" />
+                  <span>Pay at visit<small>Choose a time online</small></span>
+                </label>
+                <label for="review" class="option">
+                  <input id="review" name="rule" type="radio" value="C" />
+                  <span>Office review<small>Request a visit first</small></span>
+                </label>
+              </div>
+              <label for="calendarOwner" hidden
+                >Calendar owner
+                <select id="calendarOwner">
+                  <option value="">Choose a crew</option>
+                  <option value="crew-1">Crew 1</option>
+                </select>
+              </label>
+              <label for="requestContact" hidden
+                >Request contact
+                <select id="requestContact">
+                  <option value="">Choose who follows up</option>
+                  <option value="office">Office team</option>
+                </select>
+              </label>
+            </fieldset>
+          </fieldset>
+          <div class="action">
+            <p id="status" role="status">Opening your draft…</p>
+            <button type="submit" id="save" disabled>Save draft</button>
+          </div>
+          <p role="alert" id="error"></p>
+          <button type="button" hidden id="reload">Reload saved version</button>
+          <noscript>Enable JavaScript to try this private setup.</noscript>
+          <section class="approval" aria-labelledby="approval">
+            <h2 id="approval">Review &amp; approve</h2>
+            <p id="help"></p>
+            <label for="acknowledged">
+              <input
+                id="acknowledged"
+                type="checkbox"
+                aria-describedby="help"
+                disabled
+              />
+              I reviewed the saved fee and booking terms.
+            </label>
+            <button type="button" id="approve" disabled>Approve version</button>
+          </section>
+        </form>
+
+        <aside id="homeowner" aria-labelledby="previewTitle">
+          <div class="stage">
+            <h2 id="previewTitle">
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                stroke="currentColor"
+                stroke-width="1.8"
+                fill="none"
+                aria-hidden="true"
+              >
+                <rect x="5" y="2" width="14" height="20" rx="3" />
+                <path d="M10 18.5h4" stroke-linecap="round" />
+              </svg>
+              Homeowner preview
+            </h2>
+            <article id="preview" hidden>
+              <div class="hero">
+                <strong id="previewName"></strong>
+                <span>Heating &amp; cooling</span>
+                <svg
+                  viewBox="0 0 360 116"
+                  aria-hidden="true"
+                  width="360"
+                  height="116"
+                >
+                  <defs>
+                    <path
+                      id="pine"
+                      d="M0 0 -13 27h6l-14 24h8l-13 24h23v14h6V75h23L13 51h8L7 27h6Z"
+                    />
+                  </defs>
+                  <circle cx="211" cy="63" r="51" fill="#ffcd71" />
+                  <path
+                    d="M97 21q6 0 10 7 3-7 11-7m-55 12q5 0 8 6 3-6 9-6"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-opacity=".65"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M0 33q59-13 126 25t122 5Q320 26 360 31v85H0"
+                    fill="#87ad8c"
+                  />
+                  <path d="M0 41Q55 98 180 78T360 46v70H0" fill="#577f62" />
+                  <g fill="#396452">
+                    <use href="#pine" transform="translate(88 37) scale(.78)" />
+                    <use
+                      href="#pine"
+                      transform="translate(259 25) scale(.92)"
+                    />
+                    <use href="#pine" transform="translate(308 18)" />
+                  </g>
+                  <path d="M201 26h12v18h-12z" fill="#c05f37" />
+                  <path d="m127 66 34-34h58l23 36v39H127" fill="#d1ca8c" />
+                  <path d="m126 66 34-32 33 32v42h-67" fill="#fff5cd" />
+                  <path
+                    d="m112 68 47-42h64l32 42h-63l-33-29-33 29Z"
+                    fill="#12362f"
+                  />
+                  <path d="M151 104V74h17v30" fill="#d97b54" />
+                  <path
+                    d="M132 75h12v12h-12zm43 0h12v12h-12zm30-2h25v14h-25z"
+                    fill="#466353"
+                  />
+                  <path d="M0 85Q86 71 152 98T360 62v54H0" fill="#266048" />
+                  <g fill="#123b31">
+                    <use href="#pine" transform="translate(17 4) scale(1.36)" />
+                    <use href="#pine" transform="translate(58 30)" />
+                    <use href="#pine" transform="translate(284 57) scale(.8)" />
+                    <use
+                      href="#pine"
+                      transform="translate(339 9) scale(1.27)"
+                    />
+                    <path d="M0 96q46-27 143 7t217-28v41H0" />
+                  </g>
+                </svg>
+              </div>
+              <div class="offer">
+                <p class="area">
+                  <svg
+                    viewBox="0 0 20 20"
+                    width="16"
+                    height="16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    aria-hidden="true"
+                  >
+                    <path d="M17 8q0 4-7 10Q3 12 3 8a7 7 0 1 1 14 0Z" />
+                    <circle cx="10" cy="8" r="2.4" />
+                  </svg>
+                  <span id="previewZip"></span> · <span id="previewZone"></span>
+                </p>
+                <h3>Heating &amp; cooling diagnostic</h3>
+                <p class="price">
+                  <strong id="previewFee"></strong>
+                  <span id="previewDuration"></span>
+                </p>
+                <p id="previewExclusions"></p>
+                <div class="terms">
+                  <strong id="previewRule"></strong>
+                  <p id="previewDetail"></p>
+                </div>
+                <button type="button" id="previewAction" disabled>
+                  Booking unavailable
+                </button>
+              </div>
+            </article>
+            <p class="caption">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                aria-hidden="true"
+              >
+                <path d="M4 7V5a4 4 0 1 1 8 0v2" />
+                <rect x="2" y="7" width="12" height="8" rx="2" />
+              </svg>
+              Private preview · No bookings or payments
+            </p>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </body>
+</html>

@@ -2,6 +2,16 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 2 · Set up a private service
+
+Use Node 24 and run `node booknow/setup-preview.mjs`. Open [Business setup](http://127.0.0.1:4189/setup/cedar-air). This loopback process supplies a sample owner to anyone who can reach it. Use fictional business details only. The demo checks office permissions with fixtures and has no real login. Keep it private.
+
+1. Change the sample fee to $119.50 and duration to 75 minutes. Save the draft. On a phone, choose **Preview**. Refresh and confirm the same fee and duration. Without a booking rule the draft cannot be approved.
+2. Select **Pay at visit** and **Crew 1**, then save. Open the page in another tab. Acknowledge and approve the saved version in the first tab. Change the fee in the other tab and try to save. Expect a conflict. Choose **Reload saved version** to see the approved amount.
+3. Switch to **Office review** and select **Office team**. Save and review the terms again. The previous approved snapshot stays available by revision. Neither version publishes a service or takes a calendar slot. A request for a [different business](http://127.0.0.1:4189/setup/maple-air) returns 404.
+
+Stop with Ctrl+C. The private history survives in the ignored `tmp/booknow-s02/setup.sqlite` file. To start fresh while stopped, move the demo folder aside. Keep backups private. The [Sprint 2 review](../evidence/APP-035/sprint-02.md) covers the results and limitations.
+
 ## Sprint 1 · Reopen a request after restart
 
 Run `node booknow/request-preview.mjs` with Node 24. This separate [local preview](http://127.0.0.1:4188/requests) uses Node’s built-in SQLite module, which may print an experimental warning. Use only the fictional data. Never expose either demo.
@@ -33,6 +43,7 @@ node_modules/.bin/eslint --config booknow/eslint.config.mjs booknow/
 node_modules/.bin/prettier --check booknow/
 node booknow/browser-qa.mjs
 node booknow/request-browser-qa.mjs
+node booknow/setup-browser-qa.mjs
 ```
 
 Browser QA uses a separate ephemeral server per viewport and requires an existing Playwright installation and Chromium. Set `PLAYWRIGHT_MODULE` to the absolute path to Playwright's `index.mjs` and `CHROME_PATH` to the Chrome executable if they aren't resolved by default. Optional `BOOKNOW_QA_DIR` writes diagnostic screenshots outside Git. The checked-in images are selected synthetic review evidence. See the paired governance ticket `TICKETS/APP-035.md` and `BOOKNOW_RESEARCH.md` for hypotheses, test criteria and release limits.
