@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { CEDAR, isServiceId, openSetupStore } from "./setup-store.mjs";
 import { trades } from "./setup-catalog.mjs";
 import { getQuestions } from "./setup-questions.mjs";
+import { evaluatePreview, sampleApprovals } from "./eligibility-preview.mjs";
 
 const questions = Object.fromEntries(
   trades.flatMap(({ templates }) =>
@@ -14,12 +15,16 @@ const questions = Object.fromEntries(
 );
 
 const assets = new Map([
+  ["/eligibility.css", ["eligibility.css", "text/css"]],
+  ["/eligibility.js", ["eligibility.js", "text/javascript"]],
   ["/setup.css", ["setup.css", "text/css"]],
   ["/setup.js", ["setup.js", "text/javascript"]],
 ]);
 // The original offer keeps its existing address. Extra offers have exactly
 // one address each, including their approval actions and immutable history.
 const collection = /^\/api\/setup\/([a-z-]+)\/(catalog|services)$/;
+const eligibility =
+  /^\/api\/(eligibility|eligibility-demo)\/([a-z-]+)(?:\/(zip|check))?$/;
 const offer =
   /^\/api\/setup\/([a-z-]+)(?:\/services\/([a-f0-9-]+))?(?:\/(approve)|\/approvals\/([1-9][0-9]*))?$/;
 
@@ -59,6 +64,7 @@ async function input(req) {
 }
 
 export function createSetupServer({ store, context }) {
+  let samples;
   return createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader(
@@ -72,7 +78,9 @@ export function createSetupServer({ store, context }) {
     const origin = req.headers.origin;
     const get = req.method === "GET";
     // Allow the owner to open a direct review link. Data still requires the local origin.
-    const page = get && /^\/setup\/([a-z-]+)$/.exec(req.url);
+    const page =
+      get &&
+      /^\/(setup|eligibility|eligibility-demo)\/([a-z-]+)$/.exec(req.url);
     const navigation =
       page &&
       req.headers["sec-fetch-mode"] === "navigate" &&
@@ -90,8 +98,34 @@ export function createSetupServer({ store, context }) {
       if (get && assets.has(req.url))
         return await asset(res, ...assets.get(req.url));
       if (page) {
-        store.read(context, page[1]);
-        return await asset(res, "setup.html", "text/html");
+        store.read(context, page[2]);
+        if (page[1] === "eligibility-demo" && page[2] !== "cedar-air")
+          return json(res, 404, { code: "NOT_FOUND" });
+        return await asset(
+          res,
+          page[1] === "setup" ? "setup.html" : "eligibility.html",
+          "text/html",
+        );
+      }
+      const preview = eligibility.exec(req.url);
+      if (preview) {
+        const [, mode, company, step] = preview;
+        if (req.method !== (step ? "POST" : "GET"))
+          return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
+        const body = step ? await input(req) : null;
+        const states = store.list(context, company);
+        const demo = mode === "eligibility-demo";
+        if (demo && company !== "cedar-air")
+          return json(res, 404, { code: "NOT_FOUND" });
+        if (demo) samples ??= sampleApprovals();
+        const result = evaluatePreview(
+          demo ? samples : states,
+          company,
+          step,
+          body,
+        );
+        if (result.code) return json(res, result.status, { code: result.code });
+        return json(res, 200, result);
       }
       const index = collection.exec(req.url);
       if (index) {

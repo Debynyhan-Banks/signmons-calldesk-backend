@@ -1,0 +1,343 @@
+// Local read-only preview. All eligibility and offer checks run on the server.
+const by = (id) => document.getElementById(id);
+const api = "/api" + location.pathname;
+const form = by("flow");
+const zip = by("zip");
+const service = by("service");
+const detailFields = ["addressId", "propertyType", "system", "urgency"];
+const steps = [
+  "Check your ZIP code",
+  "Tell us about the visit",
+  "Your service check",
+];
+const messages = {
+  ELIGIBLE: [
+    "This visit qualifies",
+    "Your service and property match a qualified crew. The schedule still needs to be checked.",
+  ],
+  OFFICE_REVIEW: [
+    "Office review required",
+    "This service is request only. The office would need to confirm a time. No request was sent and no time is reserved.",
+  ],
+  OUT_OF_AREA: [
+    "Outside the service area",
+    "This service doesn’t cover that ZIP code. Check the ZIP for the property you need serviced.",
+  ],
+  ADDRESS_UNVERIFIED: [
+    "Address unconfirmed",
+    "We couldn’t verify this sample location. Check the ZIP code and property address.",
+  ],
+  PROPERTY_MISMATCH: [
+    "Check the property type",
+    "The property type doesn’t match this sample address. Review both details.",
+  ],
+  PROPERTY_UNSUPPORTED: [
+    "Property outside online coverage",
+    "This online check supports residential visits only.",
+  ],
+  URGENT: [
+    "Urgent visits need direct help",
+    "This online service is for standard appointments. Contact a provider directly for urgent service.",
+  ],
+  SERVICE_UNSUPPORTED: [
+    "Service unavailable online",
+    "This service or system does not qualify for online scheduling. No time is reserved.",
+  ],
+  CREW_UNAVAILABLE: [
+    "No matching crew",
+    "There’s no qualified crew for this visit in the sample service area.",
+  ],
+  TERMS_UNAVAILABLE: [
+    "Service terms unavailable",
+    "The approved terms could not be verified. Reload the page to check the current offer.",
+  ],
+};
+const currency = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+});
+let offers;
+let stage = 0;
+let place;
+let busy = false;
+
+async function read(suffix = "", data) {
+  const response = await fetch(api + suffix, {
+    method: data ? "POST" : "GET",
+    headers: data ? { "Content-Type": "application/json" } : {},
+    body: JSON.stringify(data),
+    signal: AbortSignal.timeout(8000),
+    redirect: "error",
+  });
+  if (!response.ok)
+    throw new Error(response.status === 409 ? "stale" : "unavailable");
+  return response.json();
+}
+
+function active() {
+  return offers.find((offer) => offer.serviceId === service.value);
+}
+
+function clearFeedback() {
+  by("result").hidden = true;
+  by("availability").hidden = true;
+  delete by("result").dataset.decision;
+  by("error").hidden = true;
+  by("error").textContent = "";
+  for (const input of form.querySelectorAll("[aria-invalid]")) {
+    input.removeAttribute("aria-invalid");
+    input.removeAttribute("aria-errormessage");
+  }
+}
+
+function renderOffer() {
+  const current = active();
+  const estimate = current.visitType === "estimate";
+  by("brand").textContent = current.businessName;
+  by("serviceName").textContent = current.serviceName;
+  // Long custom names can truncate in a native select on small screens.
+  by("serviceName").hidden = stage === 0 && current.serviceName.length <= 25;
+  by("price").textContent = currency
+    .format(current.feeCents / 100)
+    .replace(/\.00$/, "");
+  by("time").textContent = current.durationMinutes + " min";
+  by("description").textContent = current.serviceDescription;
+  by("exclusions").textContent = current.exclusions;
+  by("rule").textContent = estimate
+    ? "Estimate visit only · Office review. Work is quoted separately."
+    : current.rule === "C"
+      ? "Office review · Request only"
+      : "Pay at visit";
+  by("equipment").hidden = current.tradeId !== "hvac";
+  by("system").disabled = by("equipment").hidden;
+  // Only the identity mark uses the business color. All actions maintain
+  // a consistent contrast regardless of the approved palette.
+  const [r, g, b] = current.color
+    .slice(1)
+    .match(/../g)
+    .map((item) => {
+      const value = parseInt(item, 16) / 255;
+      return value <= 0.04045
+        ? value / 12.92
+        : ((value + 0.055) / 1.055) ** 2.4;
+    });
+  const style = document.documentElement.style;
+  style.setProperty("--brand", current.color);
+  style.setProperty(
+    "--on-brand",
+    0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff",
+  );
+  clearFeedback();
+}
+
+function show(step) {
+  stage = step;
+  clearFeedback();
+  by("title").textContent = steps[step];
+  form.querySelectorAll("ol li").forEach((item, index) => {
+    if (index === step) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+  });
+  for (const id of ["choice", "location", "checkZip"])
+    by(id).hidden = step !== 0;
+  by("chosen").hidden = step === 0;
+  by("serviceName").hidden = step === 0 && active().serviceName.length <= 25;
+  by("recap").hidden = step !== 2;
+  if (step === 2) {
+    by("recap").textContent = detailFields
+      .map(by)
+      .filter((input) => !input.disabled)
+      .map((input) => input.selectedOptions[0].textContent.split(" · ")[0])
+      .join(" · ");
+  }
+  by("details").hidden = by("check").hidden = step !== 1;
+  by("edit").hidden = step !== 2;
+  by("terms").classList.toggle("compact", step !== 0);
+  if (step !== 2) by("title").focus();
+}
+
+function renderDecision(code) {
+  if (typeof code !== "string" || !Object.hasOwn(messages, code))
+    throw new Error("unavailable");
+  const [headline, reason] = messages[code];
+  by("result").dataset.decision = code;
+  by("result").hidden = false;
+  by("outcome").textContent = headline;
+  by("reason").textContent = reason;
+  by("availability").hidden = code !== "ELIGIBLE";
+  by("outcome").focus();
+}
+
+function invalid(input, text) {
+  by("error").textContent = text;
+  by("error").hidden = false;
+  input.setAttribute("aria-invalid", "true");
+  input.setAttribute("aria-errormessage", "error");
+  input.focus();
+}
+
+function lock(value) {
+  busy = value;
+  by("fields").disabled = value;
+  by("checkZip").disabled = by("check").disabled = value;
+  by("waiting").hidden = !value;
+}
+
+function fail(error) {
+  clearFeedback();
+  const alert = by(form.hidden ? "loadError" : "error");
+  alert.textContent =
+    error.message === "stale"
+      ? "Service details changed. Reload services and review the current terms before checking again."
+      : "We couldn’t check this service. Reload services to try again.";
+  alert.hidden = false;
+  // A stale or incomplete response must never leave a previous result active.
+  by("fields").disabled = true;
+  for (const id of ["checkZip", "check", "edit", "waiting"])
+    by(id).hidden = true;
+  by("reload").hidden = false;
+  by("reload").focus();
+}
+
+function showAddresses(data) {
+  if (["OUT_OF_AREA", "ADDRESS_UNVERIFIED"].includes(data.decision)) {
+    renderDecision(data.decision);
+    return;
+  }
+  const { addresses } = data;
+  if (
+    data.decision !== "ADDRESS_REQUIRED" ||
+    !Array.isArray(addresses) ||
+    !addresses.length ||
+    addresses.some(
+      ({ id, label }) =>
+        typeof id !== "string" || !id || typeof label !== "string" || !label,
+    ) ||
+    new Set(addresses.map(({ id }) => id)).size !== addresses.length
+  )
+    throw new Error("unavailable");
+  by("addressId").replaceChildren(
+    new Option("Choose a sample address", ""),
+    ...addresses.map(({ id, label }) => new Option(label, id)),
+  );
+  for (const id of detailFields) by(id).value = "";
+  by("destination").textContent = "ZIP " + place.zip;
+  show(1);
+}
+
+form.onsubmit = async (event) => {
+  event.preventDefault();
+  if (busy || stage === 2 || !by("reload").hidden) return;
+  clearFeedback();
+  if (stage === 0) {
+    if (!/^[0-9]{5}$/.test(zip.value.trim())) {
+      invalid(zip, "Enter a five-digit sample ZIP code.");
+      return;
+    }
+    const { serviceId, revision } = active();
+    place = { serviceId, revision, zip: zip.value.trim() };
+  } else {
+    const missing = detailFields
+      .map(by)
+      .find((input) => !input.disabled && !input.value);
+    if (missing) {
+      invalid(missing, missing.options[0].textContent + ".");
+      return;
+    }
+  }
+  try {
+    lock(true);
+    const response =
+      stage === 0
+        ? await read("/zip", place)
+        : await read("/check", {
+            ...place,
+            addressId: by("addressId").value,
+            propertyType: by("propertyType").value,
+            urgency: by("urgency").value,
+            system: by("system").value || "OTHER",
+          });
+    lock(false);
+    if (stage === 0) showAddresses(response);
+    else {
+      if (
+        (response.decision === "ELIGIBLE" &&
+          (active().rule !== "A" || active().visitType !== "service")) ||
+        (response.decision === "OFFICE_REVIEW" && active().rule !== "C")
+      )
+        throw new Error("unavailable");
+      show(2);
+      renderDecision(response.decision);
+    }
+  } catch (error) {
+    fail(error);
+  }
+};
+
+service.onchange = renderOffer;
+form.oninput = clearFeedback;
+by("sampleZip").onclick = () => {
+  clearFeedback();
+  zip.value = "44113";
+  zip.focus();
+};
+by("change").onclick = () => {
+  place = undefined;
+  show(0);
+  zip.focus();
+};
+by("edit").onclick = () => show(1);
+by("reload").onclick = () => location.reload();
+
+async function load() {
+  try {
+    const data = await read();
+    offers = data.offers;
+    if (!Array.isArray(offers)) throw new Error("unavailable");
+    if (!offers.length) {
+      by("setup").href = "/setup/" + location.pathname.split("/").at(-1);
+      by("empty").hidden = false;
+      return;
+    }
+    if (
+      offers.some(
+        (offer) =>
+          ![
+            "serviceId",
+            "businessName",
+            "serviceName",
+            "serviceDescription",
+            "exclusions",
+            "tradeId",
+            "templateId",
+          ].every(
+            (key) => typeof offer[key] === "string" && offer[key].trim(),
+          ) ||
+          !/^#[0-9a-f]{6}$/i.test(offer.color) ||
+          !Number.isSafeInteger(offer.revision) ||
+          offer.revision < 1 ||
+          !Number.isSafeInteger(offer.feeCents) ||
+          offer.feeCents < 0 ||
+          !Number.isSafeInteger(offer.durationMinutes) ||
+          offer.durationMinutes < 1 ||
+          !["service", "estimate"].includes(offer.visitType) ||
+          !["A", "C"].includes(offer.rule) ||
+          (offer.visitType === "estimate" && offer.rule !== "C"),
+      ) ||
+      new Set(offers.map((offer) => offer.serviceId)).size !== offers.length
+    )
+      throw new Error("unavailable");
+    service.replaceChildren(
+      ...offers.map((offer) => new Option(offer.serviceName, offer.serviceId)),
+    );
+    by("sampleZip").hidden =
+      location.pathname !== "/eligibility-demo/cedar-air";
+    renderOffer();
+    form.hidden = false;
+  } catch (error) {
+    fail(error);
+  } finally {
+    by("loading").hidden = true;
+  }
+}
+load();

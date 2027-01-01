@@ -13,6 +13,17 @@ const primary = "primary";
 const second = "b0881999-cbd7-4dba-9c26-7e10a451fecd";
 const services = route + "/services";
 const detail = services + "/" + second;
+const eligibility = "/api/eligibility/cedar-air";
+const demo = "/api/eligibility-demo/cedar-air";
+const house = {
+  serviceId: primary,
+  revision: 2,
+  zip: "44113",
+  addressId: "cedar-home",
+  propertyType: "RESIDENTIAL",
+  urgency: "STANDARD",
+  system: "COOLING",
+};
 
 async function office(t, store, context) {
   const server = createSetupServer({ store, context }).listen(0, "127.0.0.1");
@@ -132,6 +143,16 @@ test("Office identity is server-owned for the page, API, approvals and historica
     const call = await office(t, store, ctx);
     for (const [path, method, body] of [
       ["/setup/cedar-air"],
+      ["/eligibility/cedar-air"],
+      ["/eligibility-demo/cedar-air"],
+      [eligibility],
+      [demo],
+      [
+        eligibility + "/zip",
+        "POST",
+        { serviceId: primary, revision: 2, zip: "44113" },
+      ],
+      [demo + "/check", "POST", house],
       [route],
       [route + "/catalog"],
       [services],
@@ -171,6 +192,9 @@ test("A direct link opens the office shell without exposing the API to another s
     return res.statusCode;
   }
   assert.equal(await navigate("/setup/cedar-air"), 200);
+  assert.equal(await navigate("/eligibility/cedar-air"), 200);
+  assert.equal(await navigate("/eligibility-demo/cedar-air"), 200);
+  assert.equal(await navigate(eligibility), 403);
   assert.equal(await navigate("/setup/maple-air"), 404);
   assert.equal(await navigate(route), 403);
 });
@@ -217,6 +241,147 @@ test("Only loopback, same-origin JSON writes to known resources reach storage", 
     assert.equal(res.statusCode, 403);
   }
   assert.deepEqual((await call(route)).data, data);
+});
+
+test("Eligibility checks only latest approved terms and rechecks the revision and ZIP on each step", async (t) => {
+  const store = fixture(t);
+  const call = await office(t, store, CEDAR);
+  const offer = (await call(route)).data;
+  const draft = { ...offer.draft, rule: "A", calendarOwner: "crew-1" };
+  const save = (expectedRevision, draft) =>
+    call(route, "PUT", { serviceId: primary, expectedRevision, draft });
+  const approve = (expectedRevision) =>
+    call(route + "/approve", "POST", {
+      serviceId: primary,
+      expectedRevision,
+      acknowledged: true,
+      ...hvac,
+    });
+  await save(0, draft);
+  const zip = { serviceId: primary, revision: 2, zip: house.zip };
+  assert.deepEqual((await call(eligibility)).data, { offers: [] });
+  assert.equal((await call(eligibility + "/check", "POST", house)).status, 409);
+  await approve(1);
+  const {
+    data: { offers },
+  } = await call(eligibility);
+  assert.equal(offers.length, 1);
+  assert.deepEqual(Object.keys(offers[0]).sort(), [
+    "businessName",
+    "color",
+    "durationMinutes",
+    "exclusions",
+    "feeCents",
+    "revision",
+    "rule",
+    "serviceDescription",
+    "serviceId",
+    "serviceName",
+    "templateId",
+    "tradeId",
+    "visitType",
+  ]);
+  assert.equal(offers[0].feeCents, 9900);
+  const outside = await call(eligibility + "/zip", "POST", {
+    ...zip,
+    zip: "44107",
+  });
+  assert.deepEqual(outside.data, { decision: "OUT_OF_AREA" });
+  const inside = await call(eligibility + "/zip", "POST", zip);
+  assert.equal(inside.data.decision, "ADDRESS_REQUIRED");
+  assert(inside.data.addresses.some((a) => a.id === house.addressId));
+  const check = (edits = {}) =>
+    call(eligibility + "/check", "POST", { ...house, ...edits });
+  assert.deepEqual((await check({ zip: "44107" })).data, outside.data);
+  assert.deepEqual((await check({ addressId: "maple-home" })).data, {
+    decision: "ADDRESS_UNVERIFIED",
+  });
+  await save(2, {
+    ...draft,
+    feeCents: 11100,
+    serviceName: "Unapproved edit",
+    rule: "C",
+    calendarOwner: null,
+    requestContact: "office",
+  });
+  assert.deepEqual((await call(eligibility)).data, { offers });
+  assert.deepEqual((await check()).data, { decision: "ELIGIBLE" });
+  await approve(3);
+  const snapshot = store.list(CEDAR, "cedar-air");
+  for (const stale of [
+    await check(),
+    await call(eligibility + "/zip", "POST", zip),
+  ]) {
+    assert.equal(stale.status, 409);
+    assert.deepEqual(stale.data, { code: "REVIEW_CHANGED" });
+  }
+  assert.deepEqual((await check({ revision: 4 })).data, {
+    decision: "OFFICE_REVIEW",
+  });
+  assert.deepEqual(store.list(CEDAR, "cedar-air"), snapshot);
+});
+
+test("Sample eligibility is isolated, read-only and accepts no private details or caller-selected terms", async (t) => {
+  const store = fixture(t);
+  const call = await office(t, store, CEDAR);
+  const empty = store.list(CEDAR, "cedar-air");
+  const {
+    data: { offers },
+  } = await call(demo);
+  assert.deepEqual(
+    offers.map((o) => o.feeCents),
+    [9900, 12900, 6500, 8500],
+  );
+  const expected = [
+    "ELIGIBLE",
+    "OFFICE_REVIEW",
+    "OFFICE_REVIEW",
+    "SERVICE_UNSUPPORTED",
+  ];
+  for (const [i, { serviceId, revision, tradeId }] of offers.entries()) {
+    const result = await call(demo + "/check", "POST", {
+      ...house,
+      serviceId,
+      revision,
+      system: tradeId === "hvac" ? "HEATING" : "OTHER",
+    });
+    assert.deepEqual(result.data, { decision: expected[i] });
+  }
+  for (const extra of [
+    { serviceId: null },
+    { revision: true },
+    { zip: 44113 },
+    { zip: "44113-9999" },
+    { propertyType: null },
+    { urgency: ["STANDARD"] },
+    { system: "" },
+    { addressId: "101 Sample Lane" },
+    { phone: "demo" },
+    { booking: true },
+    { terms: {} },
+    { feeCents: 0 },
+    { calendarOwner: "crew-1" },
+    { company: "maple-air" },
+  ]) {
+    const result = await call(demo + "/check", "POST", { ...house, ...extra });
+    assert.equal(result.status, 400);
+    assert.deepEqual(result.data, { code: "INVALID_ELIGIBILITY" });
+  }
+  assert.equal((await call(demo + "/zip", "POST", house)).status, 400);
+  assert.equal((await call(demo + "/check", "GET")).status, 405);
+  assert.equal((await call(demo + "/check", "PUT", house)).status, 405);
+  assert.equal(
+    (
+      await call(demo + "/check", "POST", house, {
+        origin: "https://example.invalid",
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await call("/api/eligibility-demo/maple-air")).status, 404);
+  assert.equal((await call("/eligibility.mjs")).status, 404);
+  assert.deepEqual((await call(eligibility)).data, { offers: [] });
+  assert.deepEqual(store.list(CEDAR, "cedar-air"), empty);
 });
 
 test("Every private catalog choice can be saved and approved under its own trade", async (t) => {

@@ -2,6 +2,17 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 3 · Check service eligibility
+
+Start `node booknow/setup-preview.mjs` with Node 24. The [guided demo](http://127.0.0.1:4189/eligibility-demo/cedar-air) opens immediately with four fictional, approved examples. These are isolated from [your saved services](http://127.0.0.1:4189/setup/cedar-air). This is a private loopback preview with a sample identity. Never enter real details or expose it publicly.
+
+1. Choose **Heating & cooling diagnostic**. Check the $99 fee and 60-minute duration. Enter **00000** and choose **Check ZIP code**. Correct the ZIP to **44113** and check again.
+2. Choose **101 Sample Lane**, **Residential**, **Heating** and **Standard visit**. Choose **Check eligibility**. The visit qualifies for the next availability check. No appointment time is available in T07.
+3. Select **Edit visit details**. Try **202 Sample Plaza** and **Commercial**. The online path stops. Change the service or ZIP to compare **Seasonal tune-up** and **Tree assessment** at the sample home. Both need office review. A **Pest inspection** has no qualified instant path.
+4. To try your own approved examples, open **Check eligibility for approved services** in setup. The [private check](http://127.0.0.1:4189/eligibility/cedar-air) reads the latest approved versions. Only Cedar’s fictional Crew 1 covers the diagnostic template, ZIP 44113 and Eastern time in this exercise. New drafts stay private. Reapproval invalidates checks for older versions.
+
+[Read the results and limits](../evidence/APP-035/t07.md). The earlier booking, request and office demos remain separate. Their times cannot demonstrate this eligibility check or actual availability.
+
 ## Sprint 2.1 · Intake and estimate visits
 
 Run `node booknow/setup-preview.mjs` with Node 24 and open [Your services](http://127.0.0.1:4189/setup/cedar-air). Refresh old tabs. This private preview supplies a sample owner and accepts fictional data only. Use **Add service** to preserve previous work. Give your sample a distinct name if another draft or approval uses the default.
@@ -81,6 +92,9 @@ node booknow/setup-browser-qa.mjs
 node booknow/trade-browser-qa.mjs
 node booknow/services-browser-qa.mjs
 node booknow/intake-browser-qa.mjs
+node booknow/eligibility-browser-qa.mjs
 ```
+
+After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 with the compiled ZIP and scheduling predicates. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.
 
 Browser QA uses a separate ephemeral server per viewport and requires an existing Playwright installation and Chromium. Set `PLAYWRIGHT_MODULE` to the absolute path to Playwright's `index.mjs` and `CHROME_PATH` to the Chrome executable if they aren't resolved by default. Optional `BOOKNOW_QA_DIR` writes diagnostic screenshots outside Git. The checked-in images are selected synthetic review evidence. See the paired governance ticket `TICKETS/APP-035.md` and `BOOKNOW_RESEARCH.md` for hypotheses, test criteria and release limits.

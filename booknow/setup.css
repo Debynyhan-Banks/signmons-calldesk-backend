@@ -224,6 +224,13 @@ h1 span {
 #discardChanges {
   color: #912e15;
 }
+#checkEligibility {
+  width: fit-content;
+  font-weight: 650;
+  padding: 10px 0;
+  text-underline-offset: 3px;
+}
+#checkEligibility:not([hidden]),
 #returnToOffice {
   display: block;
   color: var(--pine);

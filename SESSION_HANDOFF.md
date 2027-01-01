@@ -1,6 +1,18 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S02-T06-3` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S03-T07` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · Sprint 3 T07 ready for review.** Debynyhan Banks reviewed the previous handoff and opened Sprint 3. The private BookNow preview checks service eligibility against the current approved version and sample crew. Verified locally 1/3 in Sprint 3 and 7/30 in the original plan. Sprint 2.1 remains separate at 3/3. T08 openings and T09 capacity are pending. APP-035 is the sole Now ticket. CallDesk stays parked at 4/8 with no new connected result. No scope deviation.
+
+**Review.** Open the [sample check](http://127.0.0.1:4189/eligibility-demo/cedar-air). With the $99 diagnostic, try ZIP 00000 then 44113. Choose 101 Sample Lane, Residential, Heating and Standard visit. Check that only a qualifying visit reaches the availability step. Change to Seasonal tune-up for office review or Pest inspection for an unsupported service. A tree estimate covers the visit only. No time or request is created.
+
+**Evidence and limits.** [T07 report](evidence/APP-035/t07.md) · [Review instructions](booknow/README.md#sprint-3--check-service-eligibility). From backend `893d65b` and governance `63d6c4a`, the lead integrated the approval API and setup entry point. Separate specialists implemented the server decision and homeowner UI. Independent QA verified recovery, approval changes and display widths. An earlier demo’s fixed times cannot demonstrate this result. Use the local preview only. The paired APP-035 ticket records the backend commit and rollback.
+
+**Verification.** 48 BookNow tests, seven Chromium suites, 33 governance tests and 2,746 backend tests in 134 suites passed. Three optional database tests stayed skipped. The compatibility check covered 5,940 variations across 132 approved examples in two companies. Two qualified, 96 required office review and 5,842 stopped. Lint, format, build, schema validation, architecture, both baselines, paired consistency, links and whitespace passed.
+
+**Next unproven result.** T06.3 separated estimate visits and questions. T07 now checks which approved offers can reach scheduling. T08 must show exactly one 9:30 opening in the planned Tuesday fixture after crew hours, travel, notice and competing work. An office request must leave capacity unchanged. T09 remains separate. No real address, crew calendar, Google submission, appointment or charge. G12 remains 0/5. Keep the provisional 4–6 week assisted pilot and 8–10 week repeatable setup estimates until a matching job and test event are verified.
+
+**Earlier T06.3 checkpoint**
 
 **January 1, 2027 · T06.3 ready for review.** A business can choose up to two optional questions for each of 22 service templates and distinguish an estimate visit from the work. All 3/3 Sprint 2.1 checks have local evidence. The owner approved T06.2. Sprint 2, T06.1 and T06.3 await review. Original plan 6/30. APP-035 remains the sole Now ticket. Sprint 3 has not started. CallDesk is parked at 4/8 with no new connected result. No scope deviation.
 

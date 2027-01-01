@@ -9,6 +9,7 @@ const zones = by("timeZone");
 const trade = by("tradeId");
 const template = by("templateId");
 const api = "/api/setup/" + company;
+by("checkEligibility").href = "/eligibility/" + company;
 const serviceList = by("serviceList");
 const primary = "primary";
 const uuid =
@@ -47,6 +48,7 @@ function money(cents) {
 }
 
 function displayList() {
+  by("checkEligibility").hidden = !services.some((item) => item.approved);
   by("addService").hidden = !!addingFrom;
   by("cancelService").hidden = !addingFrom;
   serviceList.replaceChildren(
