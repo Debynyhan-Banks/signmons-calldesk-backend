@@ -39,7 +39,7 @@ const values = `$reference,$company,$businessName,$serviceName,$revision,
 
 // The caller owns the transaction. This lets a verified contact choice and
 // the matching appointment, job and calendar entry commit or roll back together.
-export function createVisitLedger(db, weeks) {
+export function createVisitLedger(db, sample) {
   db.exec(`
       PRAGMA busy_timeout = 3000;
       PRAGMA foreign_keys = ON;
@@ -60,7 +60,7 @@ export function createVisitLedger(db, weeks) {
         FOREIGN KEY (jobId) REFERENCES jobs(jobId)
       ) STRICT;
     `);
-  const { visit, crew: calendarOwner, available } = visitSample(weeks);
+  const { visit, crew: calendarOwner, available } = visitSample(sample);
   const { revision } = visit;
 
   const bookings = db.prepare("SELECT * FROM bookings LIMIT 2");

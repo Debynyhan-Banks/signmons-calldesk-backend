@@ -31,6 +31,7 @@ const visit = "/api/visit-demo/cedar-air";
 const recovery = "/api/recovery-demo/cedar-air/";
 const cancellation = "/api/cancel-demo/cedar-air/";
 const contact = "/api/contact-demo/cedar-air";
+const inbox = "/api/inbox-demo/cedar-air";
 const confirmVisit = (intent) => ({ intent, revision: 2, accepted: true });
 const startRecovery = () => ({
   action: "start",
@@ -177,6 +178,10 @@ test("Office identity is server-owned for the page, API, approvals and historica
       ["/recovery-demo/cedar-air"],
       ["/cancel-demo/cedar-air"],
       ["/contact-demo/cedar-air"],
+      ["/inbox-demo/cedar-air"],
+      [inbox],
+      [inbox, "POST", { action: "approve", id: "RQ-101" }],
+      [inbox, "POST", { action: "confirm", id: "RQ-101" }],
       [contact, "POST", { action: "status", intent: randomUUID() }],
       [contact, "POST", { action: "start", intent: randomUUID() }],
       [cancellation + "open"],
@@ -269,6 +274,8 @@ test("A direct link opens the office shell without exposing the API to another s
   assert.equal(await navigate("/cancel-demo/cedar-air"), 200);
   assert.equal(await navigate("/contact-demo/cedar-air"), 200);
   assert.equal(await navigate(contact), 403);
+  assert.equal(await navigate("/inbox-demo/cedar-air"), 200);
+  assert.equal(await navigate(inbox), 403);
   assert.equal(await navigate(cancellation + "open"), 403);
   assert.equal(await navigate(eligibility), 403);
   assert.equal(await navigate("/setup/maple-air"), 404);
@@ -682,7 +689,8 @@ async function visitHost(file) {
     const store=openSetupStore(":memory:");
     const server=createSetupServer({store,context:CEDAR,
       visitFile:process.argv[1],recoveryFile:process.argv[1]+".recovery",
-      cancelFile:process.argv[1]+".cancel",contactFile:process.argv[1]+".contact"});
+      cancelFile:process.argv[1]+".cancel",contactFile:process.argv[1]+".contact",
+      inboxFile:process.argv[1]+".inbox"});
     process.once("disconnect",()=>server.close(()=>store.close()));
     server.listen(0,"127.0.0.1",()=>process.send(server.address().port));`;
   const child = spawn(
@@ -1380,6 +1388,185 @@ test("A lost cancellation reply holds through restart. New travel work prevents 
   const final = await open();
   assert.deepEqual((await final.call(busy)).data, conflict.data);
   assert.deepEqual((await final.call(path)).data, restored);
+});
+
+test("Office review uses the approved tune-up and includes the last minute of travel", () => {
+  const { visit: offer, crew, available } = visitSample("inbox");
+  assert.deepEqual(offer, {
+    company: "cedar-air",
+    businessName: "Cedar & Air",
+    serviceName: "Seasonal tune-up",
+    revision: 2,
+    feeCents: 12900,
+    start: "2027-01-21T14:30:00.000Z",
+    end: "2027-01-21T15:45:00.000Z",
+    timeZone: "America/New_York",
+  });
+  assert.equal(crew, "crew-1");
+  assert(available(null));
+  const conflict = (minutes) => [
+    {
+      start: "2027-01-21T16:" + minutes + ":00.000Z",
+      end: "2027-01-21T16:30:00.000Z",
+    },
+  ];
+  assert(!available(null, conflict("14")));
+  assert(available(null, conflict("15")));
+});
+
+test("The Cedar inbox accepts only a local request, its own offer and an explicit agreement", async (t) => {
+  const setup = fixture(t);
+  const call = await office(t, setup, CEDAR);
+  const saved = setup.list(CEDAR, "cedar-air");
+  for (const path of [
+    "/inbox-demo/maple-air",
+    "/api/inbox-demo/oak-valley",
+    inbox + "?id=RQ-101",
+    inbox + "/confirm",
+    "/inbox-store.mjs",
+    "/tmp/booknow-s05/inbox.sqlite",
+  ])
+    assert.equal((await call(path)).status, 404);
+  const post = (body, headers) => call(inbox, "POST", body, headers);
+  const approve = { action: "approve", id: "RQ-101" };
+  const before = (await call(inbox)).data;
+  assert.equal((await call(inbox, "PUT", approve)).status, 405);
+  assert.equal(
+    (await post(approve, { origin: "https://example.invalid" })).status,
+    403,
+  );
+  assert.equal(
+    (await post(approve, { "content-type": "text/plain" })).status,
+    400,
+  );
+  for (const body of [
+    { ...approve, contact: "Other" },
+    { ...approve, company: "maple-air" },
+    { ...approve, agreed: true },
+    { ...approve, id: "RQ-103" },
+    "{",
+  ])
+    assert.equal((await post(body)).status, 400);
+  assert.deepEqual((await call(inbox)).data, before);
+  const accepted = (await post(approve)).data;
+  const { offer } = accepted.requests[0];
+  const confirm = { action: "confirm", id: approve.id, offer, agreed: true };
+  assert.equal((await post({ ...confirm, agreed: false })).status, 400);
+  for (const body of [
+    { ...confirm, id: "RQ-102" },
+    { ...confirm, offer: { ...offer, feeCents: 9900 } },
+    { ...confirm, offer: { ...offer, start: visitSample(9).visit.start } },
+  ])
+    assert.deepEqual((await post(body)).data, { code: "REVIEW_CHANGED" });
+  assert.deepEqual((await call(inbox)).data, accepted);
+  assert.equal((await post(confirm)).status, 200);
+  assert.deepEqual(setup.list(CEDAR, "cedar-air"), saved);
+  assert.equal((await call(visit)).data.available, true);
+  assert.equal(
+    (await call(contact, "POST", contactActions().status)).data.state,
+    "READY",
+  );
+});
+
+function inboxRecords(file) {
+  const db = new DatabaseSync(file + ".inbox", { readOnly: true });
+  try {
+    return Object.fromEntries(
+      ["inbox_approvals", "bookings", "jobs", "calendar_events"].map((name) => [
+        name,
+        db.prepare("SELECT * FROM " + name + " ORDER BY rowid").all(),
+      ]),
+    );
+  } finally {
+    db.close();
+  }
+}
+
+test("Two inbox processes approve without claiming time, then compete for one agreed visit across restart", async (t) => {
+  const { file, open, stop } = visitProcesses(t);
+  const hosts = await Promise.all([open(), open()]);
+  const initial = (await hosts[0].call(inbox)).data;
+  const empty = { bookings: [], jobs: [], calendar_events: [] };
+  assert.deepEqual(inboxRecords(file), { inbox_approvals: [], ...empty });
+  assert.equal(initial.available, true);
+  assert.deepEqual(
+    initial.requests.map(({ id, contact, due, status }) => [
+      id,
+      contact,
+      due,
+      status,
+    ]),
+    ["RQ-101", "RQ-102"].map((id) => [
+      id,
+      "Maya Chen",
+      "2027-01-20T22:00:00.000Z",
+      "REQUESTED",
+    ]),
+  );
+  const compete = (bodies) =>
+    Promise.all(hosts.map(({ call }, i) => call(inbox, "POST", bodies[i])));
+  const approvals = initial.requests.map(({ id }) => ({
+    id,
+    action: "approve",
+  }));
+  for (const reply of await compete(approvals)) {
+    assert.equal(reply.status, 200);
+    assert.equal(reply.data.available, true);
+  }
+  const approved = (await hosts[1].call(inbox)).data;
+  assert(
+    approved.requests.every(
+      (row) => row.status === "APPROVED" && !row.reference,
+    ),
+  );
+  const { inbox_approvals: rows, ...calendar } = inboxRecords(file);
+  assert.equal(rows.length, 2);
+  assert(rows.every((row) => !row.agreed && !row.reference));
+  assert.deepEqual(calendar, empty);
+  const bodies = approved.requests.map(({ id, offer }) => ({
+    action: "confirm",
+    id,
+    offer,
+    agreed: true,
+  }));
+  assert.notEqual(bodies[0].offer.intent, bodies[1].offer.intent);
+  const crossed = { ...bodies[0], offer: bodies[1].offer };
+  assert.equal((await hosts[0].call(inbox, "POST", crossed)).status, 409);
+  const results = await compete(bodies);
+  const winner = results.findIndex((r) => r.status === 200);
+  assert.notEqual(winner, -1);
+  assert.equal(results[1 - winner].status, 409);
+  assert.deepEqual(results[1 - winner].data, { code: "OCCUPIED" });
+  const final = results[winner].data;
+  assert.equal(final.available, false);
+  assert.deepEqual(final.requests[1 - winner], approved.requests[1 - winner]);
+  const { reference, id, status, offer } = final.requests[winner];
+  assert.equal(status, "BOOKED");
+  assert.match(reference, /^BN-[0-9A-F]{8}$/);
+  await stop();
+  const persisted = inboxRecords(file);
+  const { inbox_approvals, bookings, jobs, calendar_events } = persisted;
+  assert.deepEqual(
+    inbox_approvals
+      .filter((row) => row.agreed)
+      .map((row) => [row.id, row.reference, row.intent]),
+    [[id, reference, offer.intent]],
+  );
+  for (const group of [bookings, jobs, calendar_events]) {
+    assert.equal(group.length, 1);
+    assert.equal(group[0].reference, reference);
+    assert.equal(group[0].jobId, jobs[0].jobId);
+    assert.equal(group[0].serviceName, "Seasonal tune-up");
+    assert.equal(group[0].start, offer.start);
+  }
+  assert.equal(bookings[0].eventId, calendar_events[0].eventId);
+  assert.equal(bookings[0].intent, offer.intent);
+  const { call } = await open();
+  assert.deepEqual((await call(inbox)).data, final);
+  for (const body of [approvals[winner], bodies[winner]])
+    assert.deepEqual((await call(inbox, "POST", body)).data, final);
+  assert.equal((await call(inbox, "POST", bodies[1 - winner])).status, 409);
+  assert.deepEqual(inboxRecords(file), persisted);
 });
 
 function contactActions(intent = randomUUID()) {

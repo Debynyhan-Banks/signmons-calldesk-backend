@@ -2,6 +2,16 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 5 · Route office requests
+
+Run `node booknow/setup-preview.mjs` with Node 24. Choose **Open the Cedar & Air request inbox** from [setup](http://127.0.0.1:4189/setup/cedar-air). Two fictional households have already passed a simulated phone check. You play the office and the customer in this local exercise.
+
+**Review.** Open the [Cedar & Air request inbox](http://127.0.0.1:4189/inbox-demo/cedar-air). Check Maya Chen’s January 20 reply deadline on both requests. Select **Approve request** for Alex and Sam. Neither has a reservation. On Alex’s card select **Review offer**. Check the January 21 visit from 9:30 to 10:45 a.m. Eastern and the $129 fee. As the sample customer, check the agreement and select **Confirm test visit**. Return to the inbox and reload. Expect one saved booking reference for Alex. Sam remains approved and needs another time.
+
+**Try competing for one time.** Before confirming either offer, open the approved inbox in two tabs. Review a different request in each tab, confirm one and try to confirm the other. Check that the other request remains approved without a reservation. After a lost reply, use **Refresh inbox** to check what was saved.
+
+The sample uses one crew and one time. The office assigns this visit separately from instant booking. A 75-minute tune-up leaves 30 minutes for travel. Parts and repairs are extra. No contact, payment, reminder or live calendar action. The local approvals and booking persist in the ignored `tmp/booknow-s05/inbox.sqlite` across restarts. If already booked, review the receipt or run `node booknow/inbox-browser-qa.mjs` for fresh disposable examples. See [T14 evidence](../evidence/APP-035/t14.md).
+
 ## Sprint 5 · Verify contact choice
 
 Run `node booknow/setup-preview.mjs` with Node 24. From [setup](http://127.0.0.1:4189/setup/cedar-air) choose **Try a Cedar & Air phone check**. This isolated test uses a fictional number and one diagnostic on Tuesday, March 9, 2027 from 9:30 to 10:30 a.m. Eastern. Use only the example values shown here.
@@ -170,6 +180,7 @@ node booknow/visit-browser-qa.mjs
 node booknow/recovery-browser-qa.mjs
 node booknow/cancel-browser-qa.mjs
 node booknow/contact-browser-qa.mjs
+node booknow/inbox-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

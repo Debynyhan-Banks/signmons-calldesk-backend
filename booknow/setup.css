@@ -225,6 +225,7 @@ h1 span {
   color: #912e15;
 }
 #checkEligibility,
+#inboxDemo,
 #contactDemo,
 #cancelDemo,
 #recoveryDemo,
@@ -236,6 +237,7 @@ h1 span {
   text-underline-offset: 3px;
 }
 #checkEligibility:not([hidden]),
+#inboxDemo:not([hidden]),
 #contactDemo:not([hidden]),
 #cancelDemo:not([hidden]),
 #recoveryDemo:not([hidden]),

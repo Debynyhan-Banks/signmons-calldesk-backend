@@ -12,6 +12,7 @@ import { openVisitStore } from "./visit-store.mjs";
 import { openRecoveryStore } from "./recovery-store.mjs";
 import { openCancelStore } from "./cancel-store.mjs";
 import { openContactStore } from "./contact-store.mjs";
+import { openInboxStore } from "./inbox-store.mjs";
 import {
   evaluatePreview,
   isDemoCompany,
@@ -25,6 +26,8 @@ const questions = Object.fromEntries(
 );
 
 const assets = new Map([
+  ["/inbox.css", ["inbox.css", "text/css"]],
+  ["/inbox.js", ["inbox.js", "text/javascript"]],
   ["/contact.css", ["contact.css", "text/css"]],
   ["/contact.js", ["contact.js", "text/javascript"]],
   ["/cancel.css", ["cancel.css", "text/css"]],
@@ -50,6 +53,7 @@ const cedarPages = new Map([
   ["/recovery-demo/cedar-air", "recovery.html"],
   ["/cancel-demo/cedar-air", "cancel.html"],
   ["/contact-demo/cedar-air", "contact.html"],
+  ["/inbox-demo/cedar-air", "inbox.html"],
 ]);
 const recoveryRoute =
   /^\/api\/recovery-demo\/cedar-air\/(timeout|changed|save|unknown)$/;
@@ -117,6 +121,7 @@ export function createSetupServer({
   recoveryFile,
   cancelFile,
   contactFile,
+  inboxFile,
 }) {
   const samples = new Map();
   // Only Cedar's fictional office and the matching homeowner demo share
@@ -133,6 +138,7 @@ export function createSetupServer({
   let cancellations;
   const cancelVisits = () => (cancellations ??= openCancelStore(cancelFile));
   let contacts;
+  let inbox;
   function demoOffers(company) {
     // Cedar's local owner hosts the review. A demo slug never grants access
     // to another office, and cached examples still require the owner check.
@@ -179,6 +185,15 @@ export function createSetupServer({
       if (cedarPage) {
         store.read(context, "cedar-air");
         return await asset(res, cedarPage, "text/html");
+      }
+      if (req.url === "/api/inbox-demo/cedar-air") {
+        if (!get && req.method !== "POST")
+          return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
+        const body = get ? null : await input(req);
+        store.read(context, "cedar-air");
+        if (!get && !body) return json(res, 400, { code: "INVALID_INBOX" });
+        inbox ??= openInboxStore(inboxFile);
+        return json(res, 200, get ? inbox.read() : inbox.act(body));
       }
       if (req.url === "/api/contact-demo/cedar-air") {
         if (req.method !== "POST")
@@ -316,6 +331,7 @@ export function createSetupServer({
   server.once("close", () => recovery?.close());
   server.once("close", () => cancellations?.close());
   server.once("close", () => contacts?.close());
+  server.once("close", () => inbox?.close());
   return server;
 }
 
@@ -337,6 +353,7 @@ if (
     recoveryFile: fileURLToPath(new URL("recovery.sqlite", visitDir)),
     cancelFile: fileURLToPath(new URL("cancel.sqlite", visitDir)),
     contactFile: fileURLToPath(new URL("contact.sqlite", contactDir)),
+    inboxFile: fileURLToPath(new URL("inbox.sqlite", contactDir)),
   });
   server.on("close", () => store.close());
   server.listen(4189, "127.0.0.1", () =>

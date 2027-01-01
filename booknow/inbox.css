@@ -1,0 +1,192 @@
+/* Same Cedar branding, type and controls as the test visit. */
+#requests {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+article {
+  padding: 25px var(--gutter);
+  display: flex;
+  flex-direction: column;
+}
+article + article {
+  border-left: 1px solid var(--line);
+}
+.identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.identity h2 {
+  font-size: 25px;
+}
+.status {
+  line-height: 1.2;
+  padding: 6px 11px;
+  background: #fff0ce;
+  color: #784303;
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: 20px;
+}
+[data-state="APPROVED"] .status {
+  color: #224e73;
+  background: #e3effb;
+}
+[data-state="BOOKED"] .status {
+  color: white;
+  background: var(--pine);
+}
+.service {
+  font-size: 16px;
+  color: var(--ink);
+  margin-top: 4px;
+}
+.received {
+  font-size: 14px;
+  margin-top: 5px;
+}
+dl {
+  padding: 16px 0;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+  flex: 1;
+  align-content: start;
+}
+dt {
+  font-weight: 400;
+  color: var(--muted);
+}
+dd {
+  font-weight: 600;
+}
+.decision {
+  padding: 12px 16px;
+  border-left: 4px solid #80ae8d;
+  background: var(--tint);
+  border-radius: 4px 12px 12px 4px;
+  scroll-margin-block: 20px;
+}
+.decision p {
+  margin-top: 3px;
+  color: inherit;
+  font-size: 14px;
+}
+[data-state="BOOKED"] .decision {
+  background: #dceee2;
+  border-color: var(--pine);
+}
+.decision.unavailable {
+  border-color: #c88636;
+  background: #fff4dc;
+  color: #704107;
+}
+article button {
+  border-color: transparent;
+  color: white;
+  background: var(--pine);
+  font-size: 16px;
+  margin-top: 16px;
+  min-height: 48px;
+}
+article button:hover:enabled {
+  background: var(--ink);
+}
+#count {
+  color: var(--muted);
+  font-size: 15px;
+}
+#title {
+  scroll-margin-top: 40px;
+}
+[data-view="customer"] .banner p {
+  max-width: 100%;
+}
+.fee {
+  border-top: 1px solid var(--line);
+  margin: 18px 0 8px;
+  padding-top: 14px;
+}
+.terms h2 {
+  color: var(--pine);
+}
+form p {
+  margin: 10px 0 16px;
+}
+#receipt {
+  margin-top: 15px;
+}
+@media (max-width: 840px) {
+  dl {
+    grid-template-columns: auto;
+    gap: 2px;
+  }
+  dd:first-of-type {
+    margin-bottom: 6px;
+  }
+}
+@media (max-width: 680px) {
+  #requests {
+    grid-template-columns: 1fr;
+  }
+  article {
+    padding-block: 17px;
+  }
+  article + article {
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+  dl {
+    padding: 12px 0;
+    margin-top: 12px;
+  }
+  dd {
+    margin: 0;
+  }
+  .identity h2 {
+    font-size: 22px;
+  }
+  .banner p {
+    max-width: 52%;
+  }
+  .banner svg {
+    right: 0;
+    width: min(48%, 212px);
+  }
+  .fee {
+    margin-top: 14px;
+    padding-top: 10px;
+  }
+  .decision {
+    padding: 10px 12px;
+  }
+  #count {
+    font-size: 14px;
+  }
+}
+@media (min-width: 440px) and (max-width: 680px) {
+  dl {
+    grid-template-columns: auto 1fr;
+    gap: 5px 16px;
+  }
+  dd:first-of-type {
+    margin-bottom: 0;
+  }
+}
+@media (max-width: 385px) {
+  .brand {
+    font-size: 20px;
+  }
+  .badge {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  #count {
+    font-size: 13px;
+  }
+  .banner svg {
+    width: 44%;
+  }
+}
