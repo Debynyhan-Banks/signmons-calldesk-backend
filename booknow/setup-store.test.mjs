@@ -15,9 +15,13 @@ const stale = { status: 409, code: "STALE_REVISION" };
 const incomplete = { status: 422, code: "TERMS_REQUIRED" };
 const ruleA = { rule: "A", calendarOwner: "crew-1", requestContact: null };
 const ruleC = { rule: "C", calendarOwner: null, requestContact: "office" };
-const approval = (expectedRevision) => ({
+const diagnostic = { tradeId: "hvac", templateId: "diagnostic-v1" };
+const pest = { tradeId: "pest-control", templateId: "pest-inspection-v1" };
+const tree = { tradeId: "tree-service", templateId: "tree-assessment-v1" };
+const approval = (expectedRevision, template = diagnostic) => ({
   expectedRevision,
   acknowledged: true,
+  ...template,
 });
 
 function fixture(t) {
@@ -150,6 +154,7 @@ test("an existing synthetic visit pinned to the original approved revision retai
   };
   first.approved.terms.feeCents = 1;
   const replacement = {
+    ...diagnostic,
     ...ruleC,
     businessName: "  Cedar Services  ",
     color: "#abcdef",
@@ -281,10 +286,151 @@ test("only exact plain company, fee, duration and rule fields can be saved, and 
   });
   for (const body of [
     { expectedRevision: 1 },
-    { expectedRevision: 1, acknowledged: false },
+    { expectedRevision: 1, acknowledged: true },
+    { ...approval(1), acknowledged: false },
     { ...approval(1), draft },
     { ...approval(1), tenantId: MAPLE.tenantId },
   ])
     assert.throws(() => store.approve(CEDAR, cedar, body), invalid);
   assert.deepEqual(store.read(CEDAR, cedar), saved);
+});
+
+test("a trade switch requires fresh approval of the saved pair and preserves each company's history", (t) => {
+  const filename = fixture(t);
+  const store = openSetupStore(filename);
+  const a = { ...store.read(CEDAR, cedar).draft, ...pest, ...ruleA };
+  const b = { ...store.read(MAPLE, maple).draft, ...tree, ...ruleC };
+  store.save(CEDAR, cedar, { expectedRevision: 0, draft: a });
+  store.save(MAPLE, maple, { expectedRevision: 0, draft: b });
+  assert.throws(() => store.approve(admin, cedar, approval(1, tree)), stale);
+  const termite = { ...pest, templateId: "termite-inspection-v1" };
+  assert.throws(() => store.approve(admin, cedar, approval(1, termite)), stale);
+  const first = store.approve(CEDAR, cedar, approval(1, pest));
+  const other = store.approve(MAPLE, maple, approval(1, tree));
+  assert.deepEqual(first.approved.terms, a);
+  assert.deepEqual(other.approved.terms, b);
+
+  const changed = { ...a, ...tree, ...ruleC, feeCents: 6500 };
+  const saved = store.save(admin, cedar, {
+    expectedRevision: 2,
+    draft: changed,
+  });
+  assert.deepEqual(saved.approved, first.approved);
+  assert.throws(() => store.approve(admin, cedar, approval(1, pest)), stale);
+  assert.throws(() => store.approve(admin, cedar, approval(3, pest)), stale);
+  assert.throws(
+    () =>
+      store.approve(admin, cedar, {
+        ...approval(3, tree),
+        acknowledged: false,
+      }),
+    invalid,
+  );
+  assert.deepEqual(store.read(CEDAR, cedar), saved);
+  store.approve(admin, cedar, approval(3, tree));
+  store.close();
+
+  const reopened = openSetupStore(filename);
+  t.after(() => reopened.close());
+  assert.deepEqual(reopened.read(CEDAR, cedar).approved, {
+    revision: 4,
+    terms: changed,
+  });
+  assert.deepEqual(reopened.readApproval(CEDAR, cedar, 2), first.approved);
+  assert.deepEqual(reopened.read(MAPLE, maple), other);
+  assert.throws(() => reopened.readApproval(MAPLE, cedar, 2), unavailable);
+});
+
+test("both writes reject missing, malformed, unknown or mismatched trade and template identifiers", (t) => {
+  const store = openSetupStore(fixture(t));
+  t.after(() => store.close());
+  const draft = { ...store.read(CEDAR, cedar).draft, ...ruleA };
+  const saved = store.save(CEDAR, cedar, { expectedRevision: 0, draft });
+  const fields = { ...draft };
+  delete fields.tradeId;
+  delete fields.templateId;
+  for (const pair of [
+    {},
+    { tradeId: diagnostic.tradeId },
+    { templateId: diagnostic.templateId },
+    { ...pest, templateId: tree.templateId },
+    { ...diagnostic, tradeId: " HVAC " },
+    { ...diagnostic, templateId: "unknown" },
+    { ...diagnostic, tradeId: "unknown" },
+    { ...diagnostic, tradeId: ["hvac"] },
+    { ...diagnostic, templateId: ["diagnostic-v1"] },
+    { ...diagnostic, templateId: null },
+    { ...diagnostic, serviceName: "Other" },
+  ]) {
+    assert.throws(
+      () =>
+        store.save(CEDAR, cedar, {
+          expectedRevision: 1,
+          draft: { ...fields, ...pair },
+        }),
+      invalid,
+    );
+    assert.throws(
+      () => store.approve(CEDAR, cedar, approval(1, pair)),
+      invalid,
+    );
+  }
+  assert.deepEqual(store.read(CEDAR, cedar), saved);
+});
+
+test("Sprint 2 saved and approved terms reopen as the original diagnostic without rewriting any history", (t) => {
+  const filename = fixture(t);
+  openSetupStore(filename).close();
+  // Sprint 2 had no template identifiers. Use its actual JSON shape.
+  const legacy = {
+    businessName: "Example Heating",
+    color: "#245642",
+    zip: "44111",
+    timeZone: "America/New_York",
+    feeCents: 11950,
+    durationMinutes: 75,
+    exclusions: "Parts are extra.",
+    ...ruleA,
+  };
+  const updated = { ...legacy, feeCents: 12900 };
+  const db = new DatabaseSync(filename);
+  t.after(() => db.close());
+  const add = db.prepare("INSERT INTO setup_revisions VALUES (?, ?, ?, ?, ?)");
+  add.run(CEDAR.tenantId, 1, JSON.stringify(legacy), 0, CEDAR.userId);
+  add.run(CEDAR.tenantId, 2, JSON.stringify(legacy), 1, CEDAR.userId);
+  add.run(CEDAR.tenantId, 3, JSON.stringify(updated), 0, CEDAR.userId);
+  const history = db.prepare(
+    "SELECT * FROM setup_revisions WHERE tenant_id = ? AND revision BETWEEN 1 AND 3 ORDER BY revision",
+  );
+  const before = history.all(CEDAR.tenantId);
+  const store = openSetupStore(filename);
+  const prior = { revision: 2, terms: { ...legacy, ...diagnostic } };
+  assert.deepEqual(store.read(CEDAR, cedar), {
+    company: cedar,
+    revision: 3,
+    draft: { ...updated, ...diagnostic },
+    approved: prior,
+  });
+  assert.deepEqual(store.approve(CEDAR, cedar, approval(3)).approved.terms, {
+    ...updated,
+    ...diagnostic,
+  });
+  store.save(CEDAR, cedar, {
+    expectedRevision: 4,
+    draft: { ...updated, ...pest },
+  });
+  store.approve(admin, cedar, approval(5, pest));
+  store.close();
+  const reopened = openSetupStore(filename);
+  t.after(() => reopened.close());
+  assert.deepEqual(reopened.readApproval(CEDAR, cedar, 2), prior);
+  assert.deepEqual(history.all(CEDAR.tenantId), before);
+
+  // Rows with an incomplete template pair cannot be mistaken for legacy rows.
+  const broken = { ...legacy, tradeId: pest.tradeId };
+  add.run(CEDAR.tenantId, 7, JSON.stringify(broken), 0, CEDAR.userId);
+  assert.throws(() => reopened.read(admin, cedar), {
+    status: 503,
+    code: "SETUP_UNAVAILABLE",
+  });
 });

@@ -228,6 +228,27 @@ textarea {
   margin-bottom: 24px;
   border-bottom: 1px solid var(--border);
 }
+.catalog {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+#switchHelp,
+#templateDescription,
+#previewEmpty {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 9px;
+}
+#templateDescription {
+  background: #f1f6ef;
+  color: var(--ink);
+  padding: 12px 14px;
+  border-radius: 10px;
+  margin-top: 14px;
+}
+#previewEmpty {
+  margin: 22px 0;
+  text-align: center;
+}
 .option {
   gap: 10px;
   border: 1px solid #93a99e;
@@ -377,11 +398,16 @@ h3 {
   padding-left: 12px;
   color: var(--muted);
 }
+#previewDescription,
 #previewExclusions,
 #previewDetail {
   font-size: 15px;
   color: var(--muted);
   margin-top: 6px;
+}
+#previewDescription {
+  margin-top: 12px;
+  color: var(--ink);
 }
 .terms {
   padding-top: 16px;
@@ -406,6 +432,12 @@ h3 {
   #editor,
   .stage {
     padding: 22px;
+  }
+}
+@media (max-width: 590px), (min-width: 820px) and (max-width: 1060px) {
+  #editor .catalog {
+    grid-template-columns: 1fr;
+    gap: 0;
   }
 }
 @media (max-width: 819px) {

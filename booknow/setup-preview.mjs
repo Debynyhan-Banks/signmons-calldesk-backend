@@ -4,13 +4,14 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CEDAR, openSetupStore } from "./setup-store.mjs";
+import { trades } from "./setup-catalog.mjs";
 
 const assets = new Map([
   ["/setup.css", ["setup.css", "text/css"]],
   ["/setup.js", ["setup.js", "text/javascript"]],
 ]);
 const api =
-  /^\/api\/setup\/([a-z-]+)(?:\/(approve)|\/approvals\/([1-9][0-9]*))?$/;
+  /^\/api\/setup\/([a-z-]+)(?:\/(approve|catalog)|\/approvals\/([1-9][0-9]*))?$/;
 
 function json(res, status, value) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
@@ -84,7 +85,13 @@ export function createSetupServer({ store, context }) {
       }
       const match = api.exec(req.url);
       if (!match) return json(res, 404, { code: "NOT_FOUND" });
-      const [, company, approve, revision] = match;
+      const [, company, action, revision] = match;
+      if (action === "catalog") {
+        if (!get) return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
+        store.read(context, company);
+        return json(res, 200, { trades });
+      }
+      const approve = action === "approve";
       if (get && !approve) {
         const result = revision
           ? store.readApproval(context, company, Number(revision))

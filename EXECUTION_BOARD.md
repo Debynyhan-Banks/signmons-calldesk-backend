@@ -1,8 +1,12 @@
 # Signmons Backend Execution Board
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S02` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S02-T06-1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
+
+**January 1, 2027 · Sprint 2.1 trade templates ready for review.** T06.1 adds 22 example services across 11 trades to one private offer. The owner authorized the extension after the Sprint 2 review handoff. Local evidence covers one of three extension checks, separate from the original 6/30. Multiple services and intake remain pending. Sprint 2 and T06.1 await owner acceptance. Keep APP-035 Now and CallDesk parked at 4/8. No new connected result. No scope deviation.
+
+**Previous Sprint 2 checkpoint**
 
 **January 1, 2027 · Sprint 2 ready for owner review.** Debynyhan Banks opened business setup after accepting T01–T03 at `905ceb1`. T04–T06 now have local evidence for company access, a branded diagnostic preview and private version approval. Six of 30 planned tasks are verified locally. Only Sprint 1 has owner acceptance. No live sign-in, publication, billing or calendar connection. APP-035 stays Now. Sprint 3 has not started. CallDesk stays parked at 4/8. No scope deviation.
 

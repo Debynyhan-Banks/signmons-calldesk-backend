@@ -1,6 +1,16 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S02` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S02-T06-1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · Sprint 2.1 trade templates ready for review.** T06.1 adds 22 example services across 11 trades to one private offer. The owner authorized the extension after the Sprint 2 review handoff. Local evidence covers one of three extension checks, separate from the original 6/30. Multiple services and intake remain pending. Sprint 2 and T06.1 await owner acceptance. Keep APP-035 Now and CallDesk parked at 4/8. No new connected result. No scope deviation.
+
+**Review.** Open [local setup](http://127.0.0.1:4189/setup/cedar-air). Use the [trade switch instructions](booknow/README.md#sprint-21--choose-a-trade-and-service) with sample data only. Start with an $85 pest inspection and change to a tree assessment. Check for a blank fee and booking rule. Earlier approvals must remain unchanged. Use `node booknow/setup-preview.mjs` if the server is stopped.
+
+**Evidence and risks.** From `0f122a8`, the [T06.1 report](evidence/APP-035/t06-1.md) links the catalog, API, setup, store, tests, screenshots, assignments and rollback. The paired ticket pins this change. The lead and independent QA verified 28 BookNow tests and four desktop and touch browser suites. Lint, format, build, schema, architecture and paired checks passed. The unchanged Calendar HTTP suite had intermittent initial failures. All 45 focused tests and two clean full reruns passed with 2,746 tests and three optional database tests skipped. Cause unknown. Storage is a local SQLite fixture with a sample owner and no real sign-in. No publication.
+
+**Next review.** Debynyhan Banks can review T06.1. The Sprint 1 request and Sprint 2 setup proofs did not cover switching trades. The first remaining extension gap is T06.2. Two services must retain independent names, prices and terms after editing either one. T06.3 and Sprint 3 remain pending.
+
+**Earlier Sprint 2 checkpoint**
 
 **January 1, 2027 · Sprint 2 ready for owner review.** Debynyhan Banks opened business setup after accepting T01–T03 at `905ceb1`. T04–T06 now have local evidence for company access, a branded diagnostic preview and private version approval. Six of 30 planned tasks are verified locally. Only Sprint 1 has owner acceptance. No live sign-in, publication, billing or calendar connection. APP-035 stays Now. Sprint 3 has not started. CallDesk stays parked at 4/8. No scope deviation.
 

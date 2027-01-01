@@ -2,6 +2,18 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 2.1 · Choose a trade and service
+
+Start the Node 24 setup preview with `node booknow/setup-preview.mjs`. If an older setup preview is running, stop that process first and reload the page after restarting. Use [Business setup](http://127.0.0.1:4189/setup/cedar-air) with fictional details only. Anyone who can reach this loopback demo can act as its sample owner.
+
+1. Change the business name to **Clover Pest Care**. Select **Pest control** and **Pest inspection**. Enter a sample $85 fee. Check the 45-minute suggestion, service description and exclusions.
+2. Choose **Pay at visit** and **Crew 1**, then **Save draft**. Check the homeowner preview, acknowledge the terms and **Approve version**. Reload to confirm the same offer.
+3. Change the trade to **Tree service**. Choose **Tree assessment**. The price, rule and office assignment must be empty. Change the name to **Oak Valley Tree Care**, enter $65 and 75 minutes, choose **Office review** and **Office team**, then save. The earlier approval remains intact. On a narrow screen tap **Preview**. It must say no time is reserved.
+
+The [catalog](setup-catalog.mjs) contains 22 example services across 11 trades. Each office edits **one offer at a time**. Switching templates replaces unsaved service details. Save first if you want to keep a revision. The office can adjust the duration and exclusions. No price or booking rule transfers to another service. The original Sprint 2 directions below use the Heating & cooling diagnostic.
+
+[Review evidence and screenshots](../evidence/APP-035/t06-1.md)
+
 ## Sprint 2 · Set up a private service
 
 Use Node 24 and run `node booknow/setup-preview.mjs`. Open [Business setup](http://127.0.0.1:4189/setup/cedar-air). This loopback process supplies a sample owner to anyone who can reach it. Use fictional business details only. The demo checks office permissions with fixtures and has no real login. Keep it private.
@@ -44,6 +56,7 @@ node_modules/.bin/prettier --check booknow/
 node booknow/browser-qa.mjs
 node booknow/request-browser-qa.mjs
 node booknow/setup-browser-qa.mjs
+node booknow/trade-browser-qa.mjs
 ```
 
 Browser QA uses a separate ephemeral server per viewport and requires an existing Playwright installation and Chromium. Set `PLAYWRIGHT_MODULE` to the absolute path to Playwright's `index.mjs` and `CHROME_PATH` to the Chrome executable if they aren't resolved by default. Optional `BOOKNOW_QA_DIR` writes diagnostic screenshots outside Git. The checked-in images are selected synthetic review evidence. See the paired governance ticket `TICKETS/APP-035.md` and `BOOKNOW_RESEARCH.md` for hypotheses, test criteria and release limits.

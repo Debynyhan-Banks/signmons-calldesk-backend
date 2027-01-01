@@ -3,9 +3,11 @@ import { once } from "node:events";
 import { request } from "node:http";
 import test from "node:test";
 import { createSetupServer } from "./setup-preview.mjs";
+import { getTemplate } from "./setup-catalog.mjs";
 import { CEDAR, MAPLE, openSetupStore } from "./setup-store.mjs";
 
 const route = "/api/setup/cedar-air";
+const hvac = { tradeId: "hvac", templateId: "diagnostic-v1" };
 
 async function office(t, store, context) {
   const server = createSetupServer({ store, context }).listen(0, "127.0.0.1");
@@ -50,7 +52,7 @@ test("A private offer can be reopened, approved and edited without changing earl
   const save = { expectedRevision: 0, draft };
   const saved = await call(route, "PUT", save);
   assert.equal(saved.data.revision, 1);
-  const approval = { expectedRevision: 1, acknowledged: true };
+  const approval = { expectedRevision: 1, acknowledged: true, ...hvac };
   assert.equal(
     (
       await call(route + "/approve", "POST", {
@@ -99,7 +101,7 @@ test("Office identity is server-owned for the page, API, approvals and historica
     expectedRevision: 0,
     draft: { ...draft, rule: "C", requestContact: "office" },
   };
-  const approve = { expectedRevision: 1, acknowledged: true };
+  const approve = { expectedRevision: 1, acknowledged: true, ...hvac };
   assert.equal((await read(route, "PUT", save)).status, 200);
   assert.equal((await read(route + "/approve", "POST", approve)).status, 200);
 
@@ -114,6 +116,7 @@ test("Office identity is server-owned for the page, API, approvals and historica
     for (const [path, method, body] of [
       ["/setup/cedar-air"],
       [route],
+      [route + "/catalog"],
       [route, "PUT", save],
       [route + "/approve", "POST", approve],
       [route + "/approvals/2"],
@@ -192,6 +195,124 @@ test("Only loopback, same-origin JSON writes to known resources reach storage", 
     assert.equal(res.statusCode, 403);
   }
   assert.deepEqual((await call(route)).data, data);
+});
+
+test("Every private catalog choice can be saved and approved under its own trade", async (t) => {
+  const call = await office(t, fixture(t), CEDAR);
+  const {
+    data: { trades },
+    status,
+  } = await call(route + "/catalog");
+  assert.equal(status, 200);
+  assert.equal((await call(route + "/catalog", "PUT", {})).status, 405);
+  assert.equal((await call("/setup-catalog.mjs")).status, 404);
+  const expected = [
+    "hvac",
+    "pest-control",
+    "tree-service",
+    "plumbing",
+    "electrical",
+    "landscaping",
+    "roofing",
+    "house-cleaning",
+    "appliance-repair",
+    "garage-doors",
+    "pressure-washing",
+  ];
+  assert.deepEqual(trades.map((item) => item.id).sort(), expected.sort());
+  const ids = new Set();
+  const snapshots = [];
+  let state = (await call(route)).data;
+  for (const trade of trades) {
+    assert.ok(trade.label.trim());
+    assert.equal(trade.templates.length, 2);
+    for (const template of trade.templates) {
+      const pair = { tradeId: trade.id, templateId: template.id };
+      assert.ok(!ids.has(template.id));
+      ids.add(template.id);
+      assert.match(template.id, /-v1$/);
+      assert.ok(template.name.trim() && template.description.trim());
+      assert.deepEqual(Object.keys(template).sort(), [
+        "description",
+        "durationMinutes",
+        "exclusions",
+        "id",
+        "name",
+      ]);
+      assert.deepEqual(getTemplate(trade.id, template.id), template);
+      const draft = {
+        ...state.draft,
+        ...pair,
+        durationMinutes: template.durationMinutes,
+        exclusions: template.exclusions,
+        feeCents: 12500,
+        rule: "C",
+        requestContact: "office",
+      };
+      const saved = await call(route, "PUT", {
+        expectedRevision: state.revision,
+        draft,
+      });
+      assert.equal(saved.status, 200);
+      assert.deepEqual(saved.data.draft, draft);
+      assert.deepEqual(saved.data.approved, state.approved);
+      const result = await call(route + "/approve", "POST", {
+        ...pair,
+        expectedRevision: saved.data.revision,
+        acknowledged: true,
+      });
+      assert.equal(result.status, 200);
+      state = result.data;
+      assert.deepEqual(state.approved, {
+        revision: state.revision,
+        terms: draft,
+      });
+      snapshots.push(state.approved);
+    }
+  }
+  for (const snapshot of snapshots) {
+    assert.deepEqual(
+      (await call(route + "/approvals/" + snapshot.revision)).data,
+      snapshot,
+    );
+  }
+});
+
+test("An old client or a mismatched template cannot replace or approve a different offer", async (t) => {
+  const call = await office(t, fixture(t), CEDAR);
+  const draft = (await call(route)).data.draft;
+  const pest = { tradeId: "pest-control", templateId: "pest-inspection-v1" };
+  const saved = await call(route, "PUT", {
+    expectedRevision: 0,
+    draft: { ...draft, ...pest, rule: "C", requestContact: "office" },
+  });
+  assert.equal(saved.status, 200);
+  const legacy = { ...draft };
+  delete legacy.tradeId;
+  delete legacy.templateId;
+  for (const edit of [
+    legacy,
+    { ...draft, tradeId: pest.tradeId },
+    { ...draft, description: "unreviewed" },
+  ]) {
+    assert.equal(
+      (await call(route, "PUT", { expectedRevision: 1, draft: edit })).status,
+      400,
+    );
+  }
+  const confirmation = { expectedRevision: 1, acknowledged: true };
+  for (const [pair, status] of [
+    [{}, 400],
+    [hvac, 409],
+    [{ ...pest, templateId: "tree-assessment-v1" }, 400],
+  ]) {
+    assert.equal(
+      (await call(route + "/approve", "POST", { ...confirmation, ...pair }))
+        .status,
+      status,
+    );
+  }
+  assert.deepEqual((await call(route)).data, saved.data);
 });
 
 test("Unexpected storage failures disclose no internal details or offer", async (t) => {

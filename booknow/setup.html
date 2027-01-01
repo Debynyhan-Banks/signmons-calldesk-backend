@@ -97,46 +97,70 @@
               </div>
             </section>
             <section aria-labelledby="service">
-              <h2 id="service">
-                <span>02</span>Heating &amp; cooling diagnostic
-              </h2>
-              <div class="grid">
-                <label for="fee"
-                  >Visit fee ($)
-                  <input
-                    id="fee"
-                    type="number"
-                    inputmode="decimal"
+              <h2 id="service"><span>02</span>Trade &amp; service</h2>
+              <p id="switchHelp">
+                Changing the trade or template replaces the service details and
+                clears the fee and booking rule.
+              </p>
+              <div class="grid catalog">
+                <label for="tradeId"
+                  >Trade
+                  <select
+                    id="tradeId"
+                    aria-describedby="switchHelp"
                     required
-                    min="0"
-                    max="9999.99"
-                    step="0.01"
-                  />
+                  ></select>
                 </label>
-                <label for="durationMinutes"
-                  >Duration (min)
-                  <input
-                    id="durationMinutes"
-                    type="number"
-                    inputmode="numeric"
+                <label for="templateId"
+                  >Service template
+                  <select
+                    id="templateId"
+                    aria-describedby="switchHelp templateDescription"
                     required
-                    min="15"
-                    max="480"
-                    step="15"
-                  />
+                  ></select>
                 </label>
               </div>
-              <label for="exclusions"
-                >What’s excluded
-                <textarea
-                  id="exclusions"
-                  rows="1"
-                  maxlength="160"
-                  required
-                ></textarea>
-              </label>
+              <p id="templateDescription" aria-live="polite"></p>
+              <fieldset id="serviceTerms" disabled>
+                <div class="grid">
+                  <label for="fee"
+                    >Visit fee ($)
+                    <input
+                      id="fee"
+                      type="number"
+                      placeholder="Enter fee"
+                      inputmode="decimal"
+                      required
+                      min="0"
+                      max="9999.99"
+                      step="0.01"
+                    />
+                  </label>
+                  <label for="durationMinutes"
+                    >Duration (min)
+                    <input
+                      id="durationMinutes"
+                      type="number"
+                      inputmode="numeric"
+                      required
+                      min="15"
+                      max="480"
+                      step="15"
+                    />
+                  </label>
+                </div>
+                <label for="exclusions"
+                  >What’s excluded
+                  <textarea
+                    id="exclusions"
+                    rows="1"
+                    maxlength="160"
+                    required
+                  ></textarea>
+                </label>
+              </fieldset>
             </section>
-            <fieldset class="booking">
+            <fieldset class="booking" id="booking" disabled>
               <legend><span>03</span>Booking rule</legend>
               <div class="grid">
                 <label for="pay" class="option">
@@ -181,7 +205,7 @@
                 aria-describedby="help"
                 disabled
               />
-              I reviewed the saved fee and booking terms.
+              I reviewed the saved service, fee and booking terms.
             </label>
             <button type="button" id="approve" disabled>Approve version</button>
           </section>
@@ -204,10 +228,13 @@
               </svg>
               Homeowner preview
             </h2>
+            <p id="previewEmpty" hidden>
+              Choose a service template to see its preview.
+            </p>
             <article id="preview" hidden>
               <div class="hero">
                 <strong id="previewName"></strong>
-                <span>Heating &amp; cooling</span>
+                <span id="previewTrade"></span>
                 <svg
                   viewBox="0 0 360 116"
                   aria-hidden="true"
@@ -283,11 +310,12 @@
                   </svg>
                   <span id="previewZip"></span> · <span id="previewZone"></span>
                 </p>
-                <h3>Heating &amp; cooling diagnostic</h3>
+                <h3 id="previewService"></h3>
                 <p class="price">
                   <strong id="previewFee"></strong>
                   <span id="previewDuration"></span>
                 </p>
+                <p id="previewDescription"></p>
                 <p id="previewExclusions"></p>
                 <div class="terms">
                   <strong id="previewRule"></strong>

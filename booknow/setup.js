@@ -6,7 +6,74 @@ const preview = by("preview");
 const acknowledge = by("acknowledged");
 const ruleOwner = { A: "calendarOwner", C: "requestContact" };
 const zones = by("timeZone");
+const trade = by("tradeId");
+const template = by("templateId");
+const api = "/api/setup/" + company;
+let trades;
 let state;
+
+// Only show a service from the selected trade. A missing pair cannot
+// silently become the first option of either dropdown on a later visit.
+function findTemplate(tradeId, templateId) {
+  return trades
+    .find((item) => item.id === tradeId)
+    ?.templates.find((item) => item.id === templateId);
+}
+
+function listTemplates(id) {
+  const current = trades.find((item) => item.id === trade.value);
+  if (!current) throw new Error("catalog");
+  const prompt = new Option("Choose a service", "");
+  prompt.disabled = true;
+  template.replaceChildren(
+    prompt,
+    ...current.templates.map((item) => new Option(item.name, item.id)),
+  );
+  template.value = id;
+}
+
+async function loadCatalog(signal) {
+  const response = await fetch(api + "/catalog", { signal });
+  if ([403, 404].includes(response.status)) throw new Error("access");
+  if (!response.ok) throw new Error("catalog");
+  const { trades: items } = await response.json();
+  const text = (s) => typeof s === "string" && s.trim();
+  const unique = (list) =>
+    Array.isArray(list) &&
+    list.length &&
+    list.every((item) => text(item.id)) &&
+    new Set(list.map((item) => item.id)).size === list.length;
+  if (
+    !unique(items) ||
+    !items.every(
+      (item) =>
+        text(item.label) &&
+        unique(item.templates) &&
+        item.templates.every(
+          (service) =>
+            text(service.name) &&
+            text(service.description) &&
+            text(service.exclusions) &&
+            Number.isInteger(service.durationMinutes) &&
+            service.durationMinutes >= 15 &&
+            service.durationMinutes <= 480 &&
+            service.durationMinutes % 15 === 0 &&
+            service.exclusions.length <= 160,
+        ),
+    )
+  )
+    throw new Error("catalog");
+  trades = items;
+}
+
+function changeService() {
+  const service = findTemplate(trade.value, template.value);
+  by("durationMinutes").value = service?.durationMinutes ?? "";
+  by("exclusions").value = service?.exclusions ?? "";
+  by("fee").value = "";
+  for (const id of ["pay", "review"]) by(id).checked = false;
+  for (const id of Object.values(ruleOwner)) by(id).value = "";
+}
 
 function readDraft() {
   const rule = by("editor").elements.rule.value || null;
@@ -15,6 +82,8 @@ function readDraft() {
     color: by("color").value,
     zip: by("zip").value,
     timeZone: zones.value,
+    tradeId: trade.value,
+    templateId: template.value,
     feeCents: Math.round(by("fee").valueAsNumber * 100),
     durationMinutes: by("durationMinutes").valueAsNumber,
     exclusions: by("exclusions")
@@ -27,6 +96,13 @@ function readDraft() {
 }
 
 function fill(draft) {
+  if (!findTemplate(draft.tradeId, draft.templateId))
+    throw new Error("catalog");
+  trade.replaceChildren(
+    ...trades.map((item) => new Option(item.label, item.id)),
+  );
+  trade.value = draft.tradeId;
+  listTemplates(draft.templateId);
   for (const id of [
     "businessName",
     "color",
@@ -39,7 +115,8 @@ function fill(draft) {
     by(id).value = draft[id] ?? "";
   }
   by("fee").value = (draft.feeCents / 100).toFixed(2);
-  by("editor").elements.rule.value = draft.rule ?? "";
+  by("pay").checked = draft.rule === "A";
+  by("review").checked = draft.rule === "C";
 }
 
 // Keep the wordmark readable even when a company picks a very light color.
@@ -51,8 +128,15 @@ function foreground(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
 }
 
-function paint(draft) {
+function paint(draft, service) {
   by("hex").textContent = draft.color.toUpperCase();
+  preview.hidden = !service;
+  by("previewEmpty").hidden = !!service;
+  by("showPreview").disabled = !service;
+  by("previewTrade").textContent = trade.selectedOptions[0].textContent;
+  by("previewService").textContent = service?.name ?? "";
+  by("previewDescription").textContent = service?.description ?? "";
+  if (!service) return;
   preview.style.setProperty("--brand", draft.color);
   preview.style.setProperty("--on-brand", foreground(draft.color.slice(1)));
   by("previewName").textContent = draft.businessName || "Your business";
@@ -76,7 +160,7 @@ function paint(draft) {
     draft.rule === "A"
       ? [
           "Pay at visit",
-          "Verify your phone to book a time. Pay when the technician visits.",
+          "Verify your phone to book a time. Pay at your visit.",
           "See available times",
         ]
       : draft.rule === "C"
@@ -93,11 +177,29 @@ function paint(draft) {
   by("previewRule").textContent = title;
   by("previewDetail").textContent = detail;
   by("previewAction").textContent = action;
-  preview.hidden = false;
+}
+
+function approvalHelp(draft, dirty, approved) {
+  if (!draft.templateId) return "Choose a service template first.";
+  if (!by("fee").validity.valid)
+    return "Enter a visit fee in dollars and cents.";
+  if (!draft.rule) return "Choose a booking rule to enable review.";
+  if (!draft[ruleOwner[draft.rule]])
+    return draft.rule === "A"
+      ? "Choose the crew that owns the calendar."
+      : "Choose who will follow up on requests.";
+  if (dirty) return "Save your changes before approving.";
+  if (approved) return "This version is approved and stays private.";
+  return "";
 }
 
 function render() {
   const draft = readDraft();
+  const service = findTemplate(draft.tradeId, draft.templateId);
+  by("serviceTerms").disabled = by("booking").disabled = !service;
+  by("templateDescription").textContent =
+    service?.description ??
+    "Choose a service to set your price and booking rule.";
   for (const id of Object.values(ruleOwner)) {
     const hidden = ruleOwner[draft.rule] !== id;
     by(id).parentElement.hidden = hidden;
@@ -106,7 +208,7 @@ function render() {
   for (const id of ["businessName", "exclusions"]) {
     by(id).setCustomValidity(draft[id] ? "" : "Enter more than spaces.");
   }
-  paint(draft);
+  paint(draft, service);
   const dirty =
     !by("editor").checkValidity() ||
     Object.keys(draft).some((key) => state.draft[key] !== draft[key]);
@@ -120,19 +222,9 @@ function render() {
   by("status").textContent =
     (dirty ? "Unsaved changes" : version) +
     (state.revision ? " · v" + state.revision : "");
-  by("save").disabled = state.revision !== 0 && !dirty;
+  by("save").disabled = !service || (state.revision !== 0 && !dirty);
   acknowledge.checked = false;
-  const help = !draft.rule
-    ? "Choose a booking rule to enable review."
-    : !draft[ruleOwner[draft.rule]]
-      ? draft.rule === "A"
-        ? "Choose the crew that owns the calendar."
-        : "Choose who will follow up on requests."
-      : dirty
-        ? "Save your changes before approving."
-        : approved
-          ? "This version is approved and stays private."
-          : "";
+  const help = approvalHelp(draft, dirty, approved);
   by("help").textContent =
     (state.approved && (dirty || !approved)
       ? "Version " + state.approved.revision + " stays approved. "
@@ -156,22 +248,27 @@ async function request(method) {
   const writing = method !== "GET";
   if (writing) by("status").textContent = approving ? "Approving…" : "Saving…";
   try {
-    const response = await fetch(
-      "/api/setup/" + company + (approving ? "/approve" : ""),
-      {
+    const signal = AbortSignal.timeout(8000);
+    const [response] = await Promise.all([
+      fetch(api + (approving ? "/approve" : ""), {
         method,
-        signal: AbortSignal.timeout(8000),
+        signal,
         ...(writing && {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             expectedRevision: state.revision,
             ...(approving
-              ? { acknowledged: acknowledge.checked }
+              ? {
+                  acknowledged: acknowledge.checked,
+                  tradeId: state.draft.tradeId,
+                  templateId: state.draft.templateId,
+                }
               : { draft: readDraft() }),
           }),
         }),
-      },
-    );
+      }),
+      writing ? undefined : loadCatalog(signal),
+    ]);
     if (!response.ok) {
       if (response.status === 409) throw new Error("stale");
       if ([400, 422].includes(response.status) && writing) {
@@ -189,30 +286,39 @@ async function request(method) {
     state = next;
     fill(state.draft);
     by("fields").disabled = false;
-    by("showPreview").disabled = false;
     render();
   } catch (error) {
     lock();
     by("status").textContent = "";
     preview.hidden = true;
+    by("previewEmpty").hidden = true;
     by("showPreview").disabled = true;
     by("help").textContent = "";
     showPanel(true);
-    if (error.message === "access") {
+    if (error.message === "access" || error.message === "catalog") {
       by("editor").reset();
+      trade.replaceChildren();
+      template.replaceChildren();
+      by("templateDescription").textContent = "";
+    }
+    if (error.message === "access") {
       by("error").textContent = "This company’s setup is unavailable.";
     } else {
       by("error").textContent =
         error.message === "stale"
           ? "This draft is out of date. Reload to discard these edits and review the latest version."
-          : "We couldn’t verify this draft. Reload to check the saved version before editing again.";
+          : error.message === "catalog"
+            ? "We couldn’t match this draft to a service template. Reload before editing."
+            : "We couldn’t verify this draft. Reload to check the saved version before editing again.";
       by("reload").hidden = false;
     }
     by("error").scrollIntoView({ block: "nearest" });
   }
 }
 
-by("fields").oninput = () => {
+by("fields").oninput = (event) => {
+  if (event.target === trade) listTemplates("");
+  if (event.target === trade || event.target === template) changeService();
   by("error").textContent = "";
   render();
 };

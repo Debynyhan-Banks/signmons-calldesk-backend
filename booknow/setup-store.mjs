@@ -1,5 +1,6 @@
-// One private diagnostic offer per fictional business. This preview never publishes.
+// One private service offer per fictional business. This preview never publishes.
 import { DatabaseSync } from "node:sqlite";
+import { getTemplate } from "./setup-catalog.mjs";
 
 export const CEDAR = Object.freeze({
   tenantId: "11111111-1111-4111-8111-111111111111",
@@ -12,7 +13,8 @@ export const MAPLE = Object.freeze({
   role: "owner",
 });
 
-const sample = {
+const legacyDiagnostic = { tradeId: "hvac", templateId: "diagnostic-v1" };
+const legacySample = {
   businessName: "Cedar & Air",
   color: "#176650",
   zip: "44113",
@@ -24,6 +26,7 @@ const sample = {
   calendarOwner: null,
   requestContact: null,
 };
+const sample = { ...legacySample, ...legacyDiagnostic };
 const zones = [
   "America/New_York",
   "America/Chicago",
@@ -72,9 +75,18 @@ function text(value, limit) {
   );
 }
 
+function validTemplate({ tradeId, templateId }) {
+  return (
+    typeof tradeId === "string" &&
+    typeof templateId === "string" &&
+    getTemplate(tradeId, templateId) !== undefined
+  );
+}
+
 function validDraft(d) {
   return (
     exact(d, Object.keys(sample)) &&
+    validTemplate(d) &&
     text(d.businessName, 60) &&
     text(d.exclusions, 160) &&
     typeof d.color === "string" &&
@@ -105,7 +117,12 @@ function complete(d) {
 }
 
 function storedTerms(json, approved) {
-  const terms = JSON.parse(json);
+  const stored = JSON.parse(json);
+  // Only Sprint 2's exact record shape implied the fixed HVAC diagnostic.
+  // Never rewrite that history or infer a template for incoming edits.
+  const terms = exact(stored, Object.keys(legacySample))
+    ? { ...stored, ...legacyDiagnostic }
+    : stored;
   if (!validDraft(terms) || (approved && !complete(terms)))
     reject(503, "SETUP_UNAVAILABLE");
   return terms;
@@ -211,17 +228,24 @@ function prepareStore(db) {
     db.exec("BEGIN IMMEDIATE");
     try {
       const state = read(context, company);
+      const fields = approving
+        ? ["expectedRevision", "acknowledged", "tradeId", "templateId"]
+        : ["expectedRevision", "draft"];
       if (
-        !exact(body, [
-          "expectedRevision",
-          approving ? "acknowledged" : "draft",
-        ]) ||
+        !exact(body, fields) ||
         !Number.isSafeInteger(body.expectedRevision) ||
         body.expectedRevision < 0 ||
-        (approving ? body.acknowledged !== true : !validDraft(body.draft))
+        (approving
+          ? body.acknowledged !== true || !validTemplate(body)
+          : !validDraft(body.draft))
       )
         reject(400, "INVALID_SETUP");
-      if (state.revision !== body.expectedRevision)
+      if (
+        state.revision !== body.expectedRevision ||
+        (approving &&
+          (body.tradeId !== state.draft.tradeId ||
+            body.templateId !== state.draft.templateId))
+      )
         reject(409, "STALE_REVISION");
       if (approving && state.approved?.revision === state.revision)
         reject(409, "ALREADY_APPROVED");

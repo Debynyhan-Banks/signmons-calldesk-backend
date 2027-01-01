@@ -5,6 +5,8 @@ import { existsSync, realpathSync } from "node:fs";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { trades } from "./setup-catalog.mjs";
 import { createSetupServer } from "./setup-preview.mjs";
 import { CEDAR, MAPLE, openSetupStore } from "./setup-store.mjs";
 
@@ -20,19 +22,7 @@ if (output) {
   await mkdir(output, { recursive: true });
 }
 
-const dir = await mkdtemp(join(tmpdir(), "booknow-s02-"));
-const servers = [];
-const errors = [];
-let store, browser;
-
-async function start(context) {
-  const server = createSetupServer({ store, context }).listen(0, "127.0.0.1");
-  servers.push(server);
-  await once(server, "listening");
-  return "http://127.0.0.1:" + server.address().port;
-}
-
-async function open(origin, company, width, height) {
+async function openOffice(browser, errors, origin, company, width, height) {
   const mobile = width < 600;
   const context = await browser.newContext({
     viewport: { width, height },
@@ -127,21 +117,27 @@ async function open(origin, company, width, height) {
     await press("approve");
     await status("Version approved");
   };
-  const preview = async (terms, capture = false) => {
+  const preview = async (terms, capture = false, prefix = "setup") => {
     if (mobile) await press("showPreview");
     await field("preview").waitFor();
     await fits();
     assert(await field("previewAction").isDisabled());
     const detail = await field("previewDetail").innerText();
     if (terms.rule === "C") assert.match(detail, /No time is reserved/i);
-    if (terms.rule === "A")
-      assert.match(detail, /Pay when the technician visits/i);
+    if (terms.rule === "A") assert.match(detail, /Pay at your visit/i);
     const currency = new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: "USD",
       minimumFractionDigits: terms.feeCents % 100 ? 2 : 0,
     });
+    const trade = trades.find((entry) => entry.id === terms.tradeId);
+    const service = trade.templates.find(
+      (entry) => entry.id === terms.templateId,
+    );
     const displayed = {
+      Trade: trade.label,
+      Service: service.name,
+      Description: service.description,
       Name: terms.businessName,
       Fee: currency.format(terms.feeCents / 100),
       Duration: terms.durationMinutes + " min",
@@ -172,7 +168,7 @@ async function open(origin, company, width, height) {
       if (mobile) await page.touchscreen.tap(1, 1);
       await page.mouse.move(1, 1);
       await page.screenshot({
-        path: join(output, "setup-" + width + ".png"),
+        path: join(output, prefix + "-" + width + ".png"),
         fullPage: true,
         animations: "disabled",
       });
@@ -196,18 +192,15 @@ async function open(origin, company, width, height) {
   };
 }
 
-try {
-  store = openSetupStore(join(dir, "office.sqlite"));
-  browser = await chromium.launch({
-    headless: true,
-    executablePath: process.env.CHROME_PATH,
-  });
+async function checkSetup({ store, start, open }) {
   const origin = await start(CEDAR);
   const read = () => store.read(CEDAR, "cedar-air");
   const desk = await open(origin, "cedar-air", 1440, 900);
   await desk.preview(read().draft);
   await desk.blocked();
   const draft = {
+    tradeId: "hvac",
+    templateId: "diagnostic-v1",
     businessName: "Lakeview Heating & Air",
     color: "#13586d",
     zip: "53202",
@@ -339,19 +332,48 @@ try {
   assert.deepEqual(phone.writes, [save]);
   assert.deepEqual(narrow.writes, [save, save, approve]);
   assert.deepEqual(maple.writes, ["PUT /api/setup/maple-air"]);
-  assert.deepEqual(errors, []);
   console.log(
     "Second office kept a separate brand and recovered a lost save reply with one write. Only expected local requests observed.",
   );
-} finally {
-  await browser?.close();
-  for (const server of servers) {
-    if (!server.listening) continue;
-    const stopped = once(server, "close");
-    server.close();
-    server.closeAllConnections();
-    await stopped;
+}
+
+// Each replay gets its own disposable company database and guarded browser.
+export async function runSetupQA(check) {
+  const dir = await mkdtemp(join(tmpdir(), "booknow-s02-"));
+  const servers = [];
+  const errors = [];
+  let store, browser;
+  async function start(context) {
+    const server = createSetupServer({ store, context }).listen(0, "127.0.0.1");
+    servers.push(server);
+    await once(server, "listening");
+    return "http://127.0.0.1:" + server.address().port;
   }
-  store?.close();
-  await rm(dir, { recursive: true, force: true });
+  try {
+    store = openSetupStore(join(dir, "office.sqlite"));
+    browser = await chromium.launch({
+      headless: true,
+      executablePath: process.env.CHROME_PATH,
+    });
+    await check({ store, start, open: openOffice.bind(null, browser, errors) });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    for (const server of servers) {
+      if (!server.listening) continue;
+      const stopped = once(server, "close");
+      server.close();
+      server.closeAllConnections();
+      await stopped;
+    }
+    store?.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  await runSetupQA(checkSetup);
 }
