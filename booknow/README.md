@@ -2,6 +2,16 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 6 · Rehearse the office day
+
+With Node 24 run `node booknow/setup-preview.mjs`. From [setup](http://127.0.0.1:4189/setup/cedar-air) select **Open the Cedar & Air office day**. The two views share one fictional Thursday, January 28, 2027 at 7 a.m. Eastern. The 8–9 a.m. phone visit leaves 30 minutes for travel. The tune-up request needs a reply by 5 p.m. and holds no time.
+
+**Review.** Open the [Cedar & Air office day](http://127.0.0.1:4189/day-demo/cedar-air/office). Find Jordan’s 8 a.m. phone visit and Sam’s unscheduled website request. Select **Pause online booking** and **Homeowner view**. The opening should be hidden. Return via **Office view**, choose **Resume online booking**, then **Homeowner view**. Agree to the $99 diagnostic fee and select **Confirm test visit**. Compare the reference with Alex’s 9:30 a.m. visit in **Office view**. Expect two visits, one waiting request and zero openings. All times are Eastern.
+
+**Try two tabs.** Before confirming a visit, open the [homeowner review](http://127.0.0.1:4189/day-demo/cedar-air/homeowner) separately. Pause in the office tab. A confirmation from the old page must stop. Choose **Refresh**, then resume at the office and refresh the customer page. Review the fee again. After a lost reply, use **Refresh** to check the saved result.
+
+The existing visit and request are fixtures. The new test booking persists in the ignored `tmp/booknow-s06/day.sqlite` across restarts. If already booked, compare the saved receipt and office visit, then try pausing and resuming. For fresh cases use `node booknow/day-browser-qa.mjs`. Both views use one local reviewer, a preverified fictional household and a simulated source. No live calendar, referral, notification, charge or customer record. [T16 evidence](../evidence/APP-035/t16.md).
+
 ## Sprint 5 · Test reminder changes
 
 Run `node booknow/setup-preview.mjs` with Node 24. Choose **Test Cedar & Air visit reminders** in [setup](http://127.0.0.1:4189/setup/cedar-air). The two independent fictional visits start with prior permission for email reminders. Phone verification alone never enables texts. Basic covers email reminders. Plus can also add a text for this visit.
@@ -192,6 +202,7 @@ node booknow/cancel-browser-qa.mjs
 node booknow/contact-browser-qa.mjs
 node booknow/inbox-browser-qa.mjs
 node booknow/reminder-browser-qa.mjs
+node booknow/day-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

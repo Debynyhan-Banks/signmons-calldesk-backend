@@ -32,6 +32,9 @@ if (company === "cedar-air") {
   by("reminderDemo").textContent = "Test Cedar & Air visit reminders ↗";
   by("reminderDemo").href = "/reminder-demo/cedar-air";
   by("reminderDemo").hidden = false;
+  by("dayDemo").textContent = "Open the Cedar & Air office day ↗";
+  by("dayDemo").href = "/day-demo/cedar-air/office";
+  by("dayDemo").hidden = false;
 }
 const serviceList = by("serviceList");
 const primary = "primary";

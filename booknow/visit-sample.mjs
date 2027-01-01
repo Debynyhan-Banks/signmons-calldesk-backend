@@ -45,19 +45,58 @@ function crewDay(records, days, extraBusy, inbox) {
   return day;
 }
 
-export function visitSample(sample) {
-  const inbox = sample === "inbox";
-  if (!inbox && (!Number.isInteger(sample) || sample < 1 || sample > 9))
-    throw new Error("Unknown sample day");
-  const days = inbox ? 16 : sample * 7;
-  const approval = sampleApprovals(company).find(
+const officeDays = 23;
+
+function approvedService(inbox) {
+  return sampleApprovals(company).find(
     (row) =>
       row.company === company &&
       (inbox
         ? row.approved.terms.templateId === "hvac-tuneup-v1"
         : row.serviceId === "primary"),
   )?.approved;
-  const { revision, terms } = approval;
+}
+
+// The phone job already occupies this crew's morning. Its dispatch block
+// includes travel, while the office shows the on-site time only.
+export function dayFixtures() {
+  const { visit } = visitSample("day");
+  const day = crewDay(null, officeDays, [], false);
+  const phone = day.officeWork.find((item) => item.source === "phone");
+  const { terms } = approvedService(true);
+  if (checkEligibility({ company, terms, ...home }) !== "OFFICE_REVIEW")
+    throw new Error("Unverified office request");
+  return {
+    existing: {
+      ...visit,
+      reference: "BN-A1000001",
+      customer: "Jordan M.",
+      source: phone.source,
+      start: phone.start,
+      end: after(phone.end, -day.travelMinutes),
+    },
+    waiting: {
+      reference: "RQ-301",
+      customer: "Sam T.",
+      source: "website",
+      serviceName: terms.serviceName,
+      feeCents: terms.feeCents,
+      contact: "Maya Chen",
+      due: day.date + "T22:00:00.000Z",
+    },
+  };
+}
+
+export function visitSample(sample) {
+  const inbox = sample === "inbox";
+  if (
+    !inbox &&
+    sample !== "day" &&
+    (!Number.isInteger(sample) || sample < 1 || sample > 9)
+  )
+    throw new Error("Unknown sample day");
+  const days = inbox ? 16 : sample === "day" ? officeDays : sample * 7;
+  const { revision, terms } = approvedService(inbox);
   const { businessName, serviceName, feeCents, timeZone, durationMinutes } =
     terms;
   // The office offers its crew for this request only. Keep the approved

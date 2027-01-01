@@ -1,0 +1,227 @@
+// One server-selected office and one preverified sample household.
+// Existing phone work and the waiting request are fixed parts of this day.
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { dayFixtures } from "./visit-sample.mjs";
+import { createVisitLedger } from "./visit-store.mjs";
+
+const uuid =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const online = { customer: "Alex R.", source: "google" };
+
+function reject(status = 400, code = "INVALID_DAY") {
+  throw Object.assign(new Error(code), { status, code });
+}
+
+function ensure(ok) {
+  if (!ok) throw new Error("Unverified office day");
+}
+
+function validate(view, body) {
+  const homeowner = view === "homeowner";
+  const keys = homeowner
+    ? ["action", "version", "revision", "accepted"]
+    : ["action", "version"];
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    Object.keys(body).length !== keys.length ||
+    !keys.every((key) => Object.hasOwn(body, key)) ||
+    typeof body.version !== "string" ||
+    !uuid.test(body.version) ||
+    (homeowner
+      ? body.action !== "confirm" ||
+        !Number.isSafeInteger(body.revision) ||
+        body.revision < 1 ||
+        body.accepted !== true
+      : !["pause", "resume"].includes(body.action))
+  )
+    reject();
+}
+
+export function openDayStore(filename = ":memory:", readCapacity = () => true) {
+  const db = new DatabaseSync(filename);
+  try {
+    db.exec(
+      "PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON; BEGIN IMMEDIATE",
+    );
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+      .all()
+      .map(({ name }) => name);
+    const fresh = tables.length === 0;
+    // A missing control or ledger table must never be treated as a fresh day.
+    if (!fresh)
+      ensure(
+        ["office_day", "bookings", "jobs", "calendar_events"].every((name) =>
+          tables.includes(name),
+        ),
+      );
+    const ledger = createVisitLedger(db, "day");
+    if (fresh)
+      db.exec(`
+      CREATE TABLE office_day (
+        company TEXT PRIMARY KEY CHECK (company = 'cedar-air'),
+        version TEXT NOT NULL,
+        paused INTEGER NOT NULL CHECK (paused IN (0,1)),
+        confirmedVersion TEXT REFERENCES bookings(intent),
+        reference TEXT REFERENCES bookings(reference),
+        snapshot TEXT NOT NULL,
+        CHECK ((confirmedVersion IS NULL) = (reference IS NULL))
+      ) STRICT;
+    `);
+    const store = prepare(db, ledger, readCapacity, fresh);
+    db.exec("COMMIT");
+    return store;
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    db.close();
+    throw error;
+  }
+}
+
+function prepare(db, ledger, readCapacity, fresh) {
+  const { visit } = ledger;
+  const { existing, waiting } = dayFixtures();
+  const load = db.prepare("SELECT * FROM office_day WHERE company=?");
+  const write = db.prepare(`INSERT INTO office_day VALUES (?,?,?,?,?,?)
+    ON CONFLICT(company) DO UPDATE SET version=excluded.version,paused=excluded.paused,
+    confirmedVersion=excluded.confirmedVersion,reference=excluded.reference,snapshot=excluded.snapshot`);
+
+  function snapshot(version, paused, confirmedVersion, reference) {
+    return JSON.stringify({
+      version,
+      paused,
+      confirmedVersion,
+      reference,
+      visit,
+      existing,
+      waiting,
+      online,
+    });
+  }
+
+  function current() {
+    const row = load.get(visit.company);
+    ensure(row && uuid.test(row.version));
+    const { version, paused, confirmedVersion, reference } = row;
+    ensure(
+      row.snapshot === snapshot(version, paused, confirmedVersion, reference),
+    );
+    const records = ledger.read();
+    ensure(
+      confirmedVersion === (records?.intent ?? null) &&
+        reference === (records?.booking.reference ?? null) &&
+        reference !== existing.reference,
+    );
+    return {
+      version,
+      paused,
+      confirmedVersion,
+      reference,
+      booking: records?.booking,
+    };
+  }
+
+  function save(paused, confirmedVersion, reference) {
+    const version = randomUUID();
+    const value = snapshot(version, paused, confirmedVersion, reference);
+    write.run(
+      visit.company,
+      version,
+      paused,
+      confirmedVersion,
+      reference,
+      value,
+    );
+    const saved = current();
+    ensure(
+      saved.version === version &&
+        saved.paused === paused &&
+        saved.confirmedVersion === confirmedVersion &&
+        saved.reference === reference,
+    );
+    return saved;
+  }
+
+  if (fresh) save(0, null, null);
+
+  function available() {
+    try {
+      // The server's capacity signal can only restrict the crew calculation.
+      return readCapacity() === true && ledger.available(null) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  function apply(day, body) {
+    const { version, action, revision } = body;
+    if (action !== "confirm") {
+      if (version !== day.version) reject(409, "STALE");
+      const paused = Number(action === "pause");
+      return paused === day.paused
+        ? day
+        : save(paused, day.confirmedVersion, day.reference);
+    }
+    if (revision !== visit.revision) reject(409, "REVIEW_CHANGED");
+    // Only the reviewed version that won can replay a lost receipt.
+    if (day.confirmedVersion === version) return day;
+    if (day.booking) reject(409, "STALE");
+    if (day.paused) reject(409, "PAUSED");
+    if (version !== day.version) reject(409, "STALE");
+    if (!available()) reject(409, "UNAVAILABLE");
+    const booking = ledger.book(version, revision);
+    return save(0, version, booking.reference);
+  }
+
+  function present(view, day) {
+    const state = day.booking
+      ? "BOOKED"
+      : day.paused
+        ? "PAUSED"
+        : available()
+          ? "OPEN"
+          : "UNAVAILABLE";
+    const result = {
+      version: day.version,
+      state,
+      visit: { ...visit },
+      reference: day.reference,
+    };
+    if (view === "office") {
+      result.paused = Boolean(day.paused);
+      result.visits = [{ ...existing }];
+      if (day.booking) result.visits.push({ ...day.booking, ...online });
+      result.requests = [{ ...waiting }];
+    }
+    return result;
+  }
+
+  function transact(view, body) {
+    if (view !== "office" && view !== "homeowner") reject();
+    if (body !== undefined) validate(view, body);
+    // Both office controls and customer agreements check the current version
+    // under the same writer lock as the visit, job and calendar rows.
+    db.exec(body === undefined ? "BEGIN" : "BEGIN IMMEDIATE");
+    try {
+      const day = current();
+      const response = present(
+        view,
+        body === undefined ? day : apply(day, body),
+      );
+      db.exec("COMMIT");
+      return response;
+    } catch (error) {
+      if (db.isTransaction) db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  return {
+    read: (view) => transact(view),
+    act: (view, body) => transact(view, body ?? null),
+    close: () => db.close(),
+  };
+}

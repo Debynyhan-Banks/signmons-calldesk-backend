@@ -14,6 +14,7 @@ import { openCancelStore } from "./cancel-store.mjs";
 import { openContactStore } from "./contact-store.mjs";
 import { openInboxStore } from "./inbox-store.mjs";
 import { openReminderStore } from "./reminder-store.mjs";
+import { openDayStore } from "./day-store.mjs";
 import {
   evaluatePreview,
   isDemoCompany,
@@ -27,6 +28,8 @@ const questions = Object.fromEntries(
 );
 
 const assets = new Map([
+  ["/day.css", ["day.css", "text/css"]],
+  ["/day.js", ["day.js", "text/javascript"]],
   ["/reminder.css", ["reminder.css", "text/css"]],
   ["/reminder.js", ["reminder.js", "text/javascript"]],
   ["/inbox.css", ["inbox.css", "text/css"]],
@@ -58,7 +61,10 @@ const cedarPages = new Map([
   ["/contact-demo/cedar-air", "contact.html"],
   ["/inbox-demo/cedar-air", "inbox.html"],
   ["/reminder-demo/cedar-air", "reminder.html"],
+  ["/day-demo/cedar-air/office", "day.html"],
+  ["/day-demo/cedar-air/homeowner", "day.html"],
 ]);
+const dayRoute = /^\/api\/day-demo\/cedar-air\/(office|homeowner)$/;
 const reminderRoute = /^\/api\/reminder-demo\/cedar-air\/(basic|plus)$/;
 const recoveryRoute =
   /^\/api\/recovery-demo\/cedar-air\/(timeout|changed|save|unknown)$/;
@@ -128,6 +134,8 @@ export function createSetupServer({
   contactFile,
   inboxFile,
   reminderFile,
+  dayFile,
+  readDayCapacity,
 }) {
   const samples = new Map();
   // Only Cedar's fictional office and the matching homeowner demo share
@@ -146,11 +154,14 @@ export function createSetupServer({
   let contacts;
   let inbox;
   let reminders;
+  let day;
+  const sampleDay = () => (day ??= openDayStore(dayFile, readDayCapacity));
   const sampleReminders = () => (reminders ??= openReminderStore(reminderFile));
   const scenarios = [
     [recoveryRoute, officeRecovery, "INVALID_RECOVERY"],
     [cancelRoute, cancelVisits, "INVALID_CANCEL"],
     [reminderRoute, sampleReminders, "INVALID_REMINDER"],
+    [dayRoute, sampleDay, "INVALID_DAY"],
   ];
   function demoOffers(company) {
     // Cedar's local owner hosts the review. A demo slug never grants access
@@ -341,6 +352,7 @@ export function createSetupServer({
   server.once("close", () => contacts?.close());
   server.once("close", () => inbox?.close());
   server.once("close", () => reminders?.close());
+  server.once("close", () => day?.close());
   return server;
 }
 
@@ -355,6 +367,8 @@ if (
   mkdirSync(visitDir, { recursive: true, mode: 0o700 });
   const contactDir = new URL("../tmp/booknow-s05/", import.meta.url);
   mkdirSync(contactDir, { recursive: true, mode: 0o700 });
+  const dayDir = new URL("../tmp/booknow-s06/", import.meta.url);
+  mkdirSync(dayDir, { recursive: true, mode: 0o700 });
   const server = createSetupServer({
     store,
     context: CEDAR,
@@ -364,6 +378,7 @@ if (
     contactFile: fileURLToPath(new URL("contact.sqlite", contactDir)),
     inboxFile: fileURLToPath(new URL("inbox.sqlite", contactDir)),
     reminderFile: fileURLToPath(new URL("reminder.sqlite", contactDir)),
+    dayFile: fileURLToPath(new URL("day.sqlite", dayDir)),
   });
   server.on("close", () => store.close());
   server.listen(4189, "127.0.0.1", () =>
