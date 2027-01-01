@@ -1,6 +1,18 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S02-T06-1` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S02-T06-2` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T06.2 ready for review.** A private office can now keep multiple services with separate prices, booking rules and approval histories. The original plan has local evidence for 6/30 tasks and the Sprint 2.1 extension for 2/3 checks. Sprint 2 and T06.1–2 await owner review. APP-035 remains the sole Now ticket. T06.3 and Sprint 3 are pending. CallDesk stays parked at 4/8 with no new connected result. No scope deviation.
+
+**Review.** Open [Your services](http://127.0.0.1:4189/setup/cedar-air) with sample details. [Set up two tree assessments](booknow/README.md#sprint-21--manage-multiple-services) and change only the whole yard fee. After refresh the first stays $65 with payment at the visit. The second shows $139.50 with office review. Business details copy once and can diverge.
+
+**Evidence.** The [report and images](evidence/APP-035/t06-2.md) cover old rows, separate approvals, stale tabs, duplicate names, lost replies and rollback. The lead integrated the API and tests. Storage and UI specialists owned separate files. Independent browser QA found a same-tab link issue and verified the fix. Compare against backend `4f36690` and governance `4d4ca93`. The paired APP-035 ticket records the final backend commit.
+
+**Verification.** All 35 BookNow tests and five Chromium suites passed. The backend passed 2,746 tests in 134 suites with three opt-in tests skipped. Lint, formatting, build, schema validation, architecture, baseline, paired consistency, 33 governance tests, links and whitespace passed. The preview uses a local sample owner. No connected account, live data or production change.
+
+**Next review.** T06.1 replaced the fixed diagnostic with a choice of templates. T06.2 makes it possible to keep two offers made from the same template. T06.3 is the first unproven section. Can an office collect the right information for a specific service and show a request for an estimate without implying the work itself is booked? Verify that distinction across two services before counting the third check. No Sprint 3 activation. G12 remains 0/5.
+
+**Earlier T06.1 checkpoint**
 
 **January 1, 2027 · Sprint 2.1 trade templates ready for review.** T06.1 adds 22 example services across 11 trades to one private offer. The owner authorized the extension after the Sprint 2 review handoff. Local evidence covers one of three extension checks, separate from the original 6/30. Multiple services and intake remain pending. Sprint 2 and T06.1 await owner acceptance. Keep APP-035 Now and CallDesk parked at 4/8. No new connected result. No scope deviation.
 

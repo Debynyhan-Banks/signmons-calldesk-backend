@@ -2,6 +2,18 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 2.1 · Manage multiple services
+
+Run `node booknow/setup-preview.mjs` from the focused backend using Node 24 and open [Your services](http://127.0.0.1:4189/setup/cedar-air). Refresh older tabs. The process supplies a sample owner to anyone who can reach it. Keep the server local and use fictional details only.
+
+1. Select a service to edit or choose **Add service** to keep earlier work. Enter **Oak Valley Tree Care** and choose **Tree service** and **Tree assessment**. Call it **Single tree assessment** and describe a check of one tree. Enter $65 and 45 minutes. Select **Pay at visit** and **Crew 1**. Choose **Save draft**, acknowledge the terms and choose **Approve version**.
+2. Choose **Add service**. The new form copies the selected business details and trade. Select **Tree assessment** again. Call this one **Whole yard assessment**, describe a walk around the yard and enter $125 and 75 minutes. Choose **Office review** and **Office team**. Save and approve.
+3. Change the second fee to $139.50, save and approve again. Refresh the tab. Switch between the service cards and check each **Preview**. The first price and rule stay unchanged. Try leaving an unsaved edit, then choose **Keep editing** to retain your work.
+
+Each service keeps its own business details and approval history. Switching templates within a service replaces unsaved offer details. A name used by another draft or its current approval stays reserved until that service is renamed and reapproved. A lost save reply or stale tab requires a reload. Reloading checks the selected ID without creating another offer. If no save reached storage, return to the service list before starting again.
+
+[Review results and images](../evidence/APP-035/t06-2.md) · [Earlier template check](../evidence/APP-035/t06-1.md)
+
 ## Sprint 2.1 · Choose a trade and service
 
 Start the Node 24 setup preview with `node booknow/setup-preview.mjs`. If an older setup preview is running, stop that process first and reload the page after restarting. Use [Business setup](http://127.0.0.1:4189/setup/cedar-air) with fictional details only. Anyone who can reach this loopback demo can act as its sample owner.
@@ -10,7 +22,7 @@ Start the Node 24 setup preview with `node booknow/setup-preview.mjs`. If an old
 2. Choose **Pay at visit** and **Crew 1**, then **Save draft**. Check the homeowner preview, acknowledge the terms and **Approve version**. Reload to confirm the same offer.
 3. Change the trade to **Tree service**. Choose **Tree assessment**. The price, rule and office assignment must be empty. Change the name to **Oak Valley Tree Care**, enter $65 and 75 minutes, choose **Office review** and **Office team**, then save. The earlier approval remains intact. On a narrow screen tap **Preview**. It must say no time is reserved.
 
-The [catalog](setup-catalog.mjs) contains 22 example services across 11 trades. Each office edits **one offer at a time**. Switching templates replaces unsaved service details. Save first if you want to keep a revision. The office can adjust the duration and exclusions. No price or booking rule transfers to another service. The original Sprint 2 directions below use the Heating & cooling diagnostic.
+The [catalog](setup-catalog.mjs) contains 22 example services across 11 trades. Select an existing offer to edit, or choose **Add service** to start another. Switching templates replaces unsaved service details. Save first if you want to keep a revision. The office can adjust the duration and exclusions. No price or booking rule transfers to another service. The original Sprint 2 directions below use the Heating & cooling diagnostic.
 
 [Review evidence and screenshots](../evidence/APP-035/t06-1.md)
 
@@ -57,6 +69,7 @@ node booknow/browser-qa.mjs
 node booknow/request-browser-qa.mjs
 node booknow/setup-browser-qa.mjs
 node booknow/trade-browser-qa.mjs
+node booknow/services-browser-qa.mjs
 ```
 
 Browser QA uses a separate ephemeral server per viewport and requires an existing Playwright installation and Chromium. Set `PLAYWRIGHT_MODULE` to the absolute path to Playwright's `index.mjs` and `CHROME_PATH` to the Chrome executable if they aren't resolved by default. Optional `BOOKNOW_QA_DIR` writes diagnostic screenshots outside Git. The checked-in images are selected synthetic review evidence. See the paired governance ticket `TICKETS/APP-035.md` and `BOOKNOW_RESEARCH.md` for hypotheses, test criteria and release limits.

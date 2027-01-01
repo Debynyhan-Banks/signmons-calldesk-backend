@@ -97,11 +97,14 @@ async function openOffice(browser, errors, origin, company, width, height) {
     await press("save");
     await status("Draft saved");
   };
-  const reload = async () => {
+  const reload = async (serviceId = "primary") => {
+    const path =
+      "/api/setup/" +
+      company +
+      (serviceId === "primary" ? "" : "/services/" + serviceId);
     await Promise.all([
       page.waitForResponse(
-        (r) =>
-          r.url() === origin + "/api/setup/" + company && r.status() === 200,
+        (r) => r.url() === origin + path && r.status() === 200,
       ),
       press("reload"),
     ]);
@@ -134,10 +137,11 @@ async function openOffice(browser, errors, origin, company, width, height) {
     const service = trade.templates.find(
       (entry) => entry.id === terms.templateId,
     );
+    assert.ok(service);
     const displayed = {
       Trade: trade.label,
-      Service: service.name,
-      Description: service.description,
+      Service: terms.serviceName,
+      Description: terms.serviceDescription,
       Name: terms.businessName,
       Fee: currency.format(terms.feeCents / 100),
       Duration: terms.durationMinutes + " min",
@@ -201,6 +205,9 @@ async function checkSetup({ store, start, open }) {
   const draft = {
     tradeId: "hvac",
     templateId: "diagnostic-v1",
+    serviceName: "Heating & cooling diagnostic",
+    serviceDescription:
+      "A technician checks one system and explains the findings.",
     businessName: "Lakeview Heating & Air",
     color: "#13586d",
     zip: "53202",

@@ -121,7 +121,113 @@ h1 span {
 }
 .intro {
   color: var(--muted);
-  margin: 9px 0 24px;
+  margin-top: 8px;
+}
+.heading,
+#addService,
+#discardDialog div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.heading,
+#discardDialog div {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 0 0 22px;
+  gap: 16px;
+}
+.secondary {
+  color: var(--pine);
+  border: 1px solid var(--border);
+  background: white;
+}
+.secondary:hover:enabled {
+  background: #e6f1e8;
+}
+#serviceList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+  margin-bottom: 26px;
+}
+#serviceList button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 16px;
+  align-items: center;
+  text-align: left;
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 15px 18px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+#serviceList button:hover:enabled {
+  border-color: var(--pine);
+}
+#serviceList button[aria-pressed="true"] {
+  border-color: var(--pine);
+  box-shadow: inset 0 0 0 1px var(--pine);
+  background: #edf5ed;
+}
+#serviceList button[aria-pressed="true"] strong:before {
+  content: "✓";
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-right: 7px;
+  border-radius: 50%;
+  color: white;
+  background: var(--pine);
+  font-size: 12px;
+}
+#serviceList b,
+#serviceList span {
+  justify-self: end;
+}
+#serviceList span {
+  background: #edf1f5;
+  color: #385264;
+  font-size: 12px;
+  border-radius: 20px;
+  padding: 3px 9px;
+}
+#serviceList .approved {
+  background: #d7efdf;
+  color: #155744;
+}
+#discardDialog {
+  color: var(--ink);
+  max-width: min(440px, 92%);
+  padding: 28px;
+  border: none;
+  border-radius: 18px;
+}
+#discardDialog::backdrop {
+  background: #09251e70;
+}
+#discardDialog p {
+  color: var(--muted);
+  margin-top: 12px;
+}
+#discardDialog div {
+  margin: 24px 0 0;
+}
+#discardDialog button {
+  padding: 0 14px;
+  flex: auto;
+}
+#discardChanges {
+  color: #912e15;
+}
+#returnToOffice {
+  display: block;
+  color: var(--pine);
+  margin-top: 12px;
 }
 .switch {
   display: none;
@@ -232,11 +338,19 @@ textarea {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
 }
 #switchHelp,
+#businessHelp,
+#templateDetails,
 #templateDescription,
 #previewEmpty {
   font-size: 14px;
   color: var(--muted);
   margin-top: 9px;
+}
+#templateDetails summary {
+  color: var(--pine);
+  cursor: pointer;
+  font-weight: 600;
+  width: fit-content;
 }
 #templateDescription {
   background: #f1f6ef;
@@ -290,9 +404,14 @@ small {
 #save {
   flex: none;
 }
+#nameHelp,
 #error {
   color: #912e15;
   font-weight: 550;
+}
+#nameHelp {
+  margin-top: 6px;
+  font-size: 14px;
 }
 #error:not(:empty) {
   margin: 12px 0;
@@ -490,7 +609,30 @@ h3 {
   }
   .intro {
     font-size: 15px;
-    margin-bottom: 18px;
+  }
+  .heading {
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  #serviceList {
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  #serviceList button {
+    padding: 12px;
+    gap: 5px;
+    font-size: 15px;
+  }
+  #serviceList span {
+    padding: 3px 6px;
+  }
+  #serviceList small {
+    font-size: 12px;
+  }
+  #addService,
+  #cancelService {
+    width: 100%;
+    justify-content: center;
   }
   h2,
   legend {

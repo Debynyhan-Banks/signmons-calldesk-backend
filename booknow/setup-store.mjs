@@ -1,4 +1,4 @@
-// One private service offer per fictional business. This preview never publishes.
+// Private service drafts for fictional businesses. This preview never publishes.
 import { DatabaseSync } from "node:sqlite";
 import { getTemplate } from "./setup-catalog.mjs";
 
@@ -26,7 +26,8 @@ const legacySample = {
   calendarOwner: null,
   requestContact: null,
 };
-const sample = { ...legacySample, ...legacyDiagnostic };
+const templateSample = { ...legacySample, ...legacyDiagnostic };
+const sample = withTemplateText(templateSample);
 const zones = [
   "America/New_York",
   "America/Chicago",
@@ -36,6 +37,20 @@ const zones = [
 
 function reject(status, code) {
   throw Object.assign(new Error(code), { status, code });
+}
+
+export function isServiceId(value) {
+  return (
+    value === "primary" ||
+    (typeof value === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        value,
+      ))
+  );
+}
+
+function nameKey(value) {
+  return value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 // Same trusted context boundary as OrganizationProfileService. The server
@@ -83,10 +98,22 @@ function validTemplate({ tradeId, templateId }) {
   );
 }
 
+function withTemplateText(draft) {
+  const service = getTemplate(draft.tradeId, draft.templateId);
+  if (!service) reject(503, "SETUP_UNAVAILABLE");
+  return {
+    ...draft,
+    serviceName: service.name,
+    serviceDescription: service.description,
+  };
+}
+
 function validDraft(d) {
   return (
     exact(d, Object.keys(sample)) &&
     validTemplate(d) &&
+    text(d.serviceName, 80) &&
+    text(d.serviceDescription, 240) &&
     text(d.businessName, 60) &&
     text(d.exclusions, 160) &&
     typeof d.color === "string" &&
@@ -116,13 +143,16 @@ function complete(d) {
   );
 }
 
-function storedTerms(json, approved) {
-  const stored = JSON.parse(json);
-  // Only Sprint 2's exact record shape implied the fixed HVAC diagnostic.
-  // Never rewrite that history or infer a template for incoming edits.
-  const terms = exact(stored, Object.keys(legacySample))
-    ? { ...stored, ...legacyDiagnostic }
-    : stored;
+function storedTerms(json, approved, serviceId) {
+  let terms = JSON.parse(json);
+  // Older single-offer rows lacked either the IDs or the editable text.
+  // Interpret only their exact shapes, never rewrite the approved snapshots.
+  if (serviceId === "primary") {
+    if (exact(terms, Object.keys(legacySample)))
+      terms = { ...terms, ...legacyDiagnostic };
+    if (exact(terms, Object.keys(templateSample)))
+      terms = withTemplateText(terms);
+  }
   if (!validDraft(terms) || (approved && !complete(terms)))
     reject(503, "SETUP_UNAVAILABLE");
   return terms;
@@ -146,6 +176,16 @@ export function openSetupStore(filename) {
         approved INTEGER NOT NULL CHECK (approved IN (0, 1)),
         actor_id TEXT NOT NULL,
         PRIMARY KEY (tenant_id, revision)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS setup_service_revisions (
+        sequence INTEGER PRIMARY KEY,
+        tenant_id TEXT NOT NULL REFERENCES setup_companies(tenant_id),
+        service_id TEXT NOT NULL CHECK (service_id <> 'primary'),
+        revision INTEGER NOT NULL CHECK (revision > 0),
+        terms TEXT NOT NULL CHECK (json_valid(terms)),
+        approved INTEGER NOT NULL CHECK (approved IN (0, 1)),
+        actor_id TEXT NOT NULL,
+        UNIQUE (tenant_id, service_id, revision)
       ) STRICT;
     `);
     const company =
@@ -178,61 +218,100 @@ export function openSetupStore(filename) {
 }
 
 function prepareStore(db) {
-  // Fetch the draft and last approval from a single consistent snapshot.
-  const current = db.prepare(`
-    SELECT r.revision, r.terms, a.revision AS approvedRevision, a.terms AS approvedTerms
-    FROM setup_companies c
-    JOIN setup_revisions r ON r.tenant_id = c.tenant_id
-    LEFT JOIN setup_revisions a ON a.tenant_id = c.tenant_id
-      AND a.revision = (SELECT max(revision) FROM setup_revisions
-        WHERE tenant_id = c.tenant_id AND approved = 1)
-    WHERE c.tenant_id = ? AND c.slug = ? AND c.status = 'ACTIVE'
-    ORDER BY r.revision DESC LIMIT 1`);
-  const prior = db.prepare(`
-    SELECT r.terms FROM setup_companies c JOIN setup_revisions r ON r.tenant_id = c.tenant_id
-    WHERE c.tenant_id = ? AND c.slug = ? AND c.status = 'ACTIVE'
-      AND r.revision = ? AND r.approved = 1`);
-  const append = db.prepare(`INSERT INTO setup_revisions
+  // Keep the original table and references for the first service. Both sources
+  // share one company boundary and one read snapshot, even across connections.
+  const history = `
+    WITH office AS (
+      SELECT tenant_id FROM setup_companies
+      WHERE tenant_id = ? AND slug = ? AND status = 'ACTIVE'
+    ), history AS (
+      SELECT 'primary' AS serviceId, 0 AS sequence, revision, terms, approved
+      FROM setup_revisions JOIN office USING (tenant_id)
+      UNION ALL
+      SELECT service_id, sequence, revision, terms, approved
+      FROM setup_service_revisions JOIN office USING (tenant_id)
+    )`;
+  const current = db.prepare(`${history}, latest AS (
+      SELECT serviceId, MIN(sequence) AS firstSaved, MAX(revision) AS revision,
+        MAX(revision) FILTER (WHERE approved = 1) AS approvedRevision
+      FROM history GROUP BY serviceId
+    )
+    SELECT l.serviceId, l.revision, r.terms, l.approvedRevision, a.terms AS approvedTerms
+    FROM latest l
+    JOIN history r ON r.serviceId = l.serviceId AND r.revision = l.revision
+    LEFT JOIN history a ON a.serviceId = l.serviceId AND a.revision = l.approvedRevision
+    ORDER BY l.firstSaved`);
+  const prior = db.prepare(`${history}
+    SELECT terms FROM history WHERE serviceId = ? AND revision = ? AND approved = 1`);
+  const appendPrimary = db.prepare(`INSERT INTO setup_revisions
     (tenant_id, revision, terms, approved, actor_id) VALUES (?, ?, ?, ?, ?)`);
+  const appendService = db.prepare(`INSERT INTO setup_service_revisions
+    (tenant_id, service_id, revision, terms, approved, actor_id) VALUES (?, ?, ?, ?, ?, ?)`);
 
-  function read(context, company) {
+  function list(context, company) {
     authorize(context, company);
-    const row = current.get(context.tenantId, company);
-    if (!row) reject(404, "NOT_FOUND");
-    return {
-      company,
-      revision: row.revision,
-      draft: storedTerms(row.terms, false),
-      approved:
-        row.approvedRevision === null
-          ? null
-          : {
-              revision: row.approvedRevision,
-              terms: storedTerms(row.approvedTerms, true),
-            },
-    };
+    const rows = current.all(context.tenantId, company);
+    if (!rows.length) reject(404, "NOT_FOUND");
+    return rows.map(
+      ({ serviceId, revision, terms, approvedRevision, approvedTerms }) => {
+        if (!isServiceId(serviceId)) reject(503, "SETUP_UNAVAILABLE");
+        return {
+          company,
+          serviceId,
+          revision,
+          draft: storedTerms(terms, false, serviceId),
+          approved:
+            approvedRevision === null
+              ? null
+              : {
+                  revision: approvedRevision,
+                  terms: storedTerms(approvedTerms, true, serviceId),
+                },
+        };
+      },
+    );
   }
 
-  function readApproval(context, company, revision) {
+  function read(context, company, serviceId = "primary") {
+    const state = list(context, company).find(
+      (item) => item.serviceId === serviceId,
+    );
+    if (!state) reject(404, "NOT_FOUND");
+    return state;
+  }
+
+  function readApproval(context, company, revision, serviceId = "primary") {
     authorize(context, company);
-    if (!Number.isSafeInteger(revision) || revision < 1)
+    if (
+      !isServiceId(serviceId) ||
+      !Number.isSafeInteger(revision) ||
+      revision < 1
+    )
       reject(404, "NOT_FOUND");
-    const row = prior.get(context.tenantId, company, revision);
+    const row = prior.get(context.tenantId, company, serviceId, revision);
     if (!row) reject(404, "NOT_FOUND");
-    return { revision, terms: storedTerms(row.terms, true) };
+    return { revision, terms: storedTerms(row.terms, true, serviceId) };
   }
 
-  function write(context, company, body, approving) {
-    // Serialize all writers before checking the revision. Approval only
-    // copies the saved terms, never an alternative supplied by the caller.
+  function write(context, company, body, approving, serviceId = "primary") {
+    // Check versions and names under one writer lock. A name stays reserved
+    // while the old approved version is current, even after a draft rename.
     db.exec("BEGIN IMMEDIATE");
     try {
-      const state = read(context, company);
+      const services = list(context, company);
       const fields = approving
-        ? ["expectedRevision", "acknowledged", "tradeId", "templateId"]
-        : ["expectedRevision", "draft"];
+        ? [
+            "serviceId",
+            "expectedRevision",
+            "acknowledged",
+            "tradeId",
+            "templateId",
+          ]
+        : ["serviceId", "expectedRevision", "draft"];
       if (
         !exact(body, fields) ||
+        !isServiceId(serviceId) ||
+        serviceId !== body.serviceId ||
         !Number.isSafeInteger(body.expectedRevision) ||
         body.expectedRevision < 0 ||
         (approving
@@ -240,8 +319,14 @@ function prepareStore(db) {
           : !validDraft(body.draft))
       )
         reject(400, "INVALID_SETUP");
+      const state = services.find((item) => item.serviceId === serviceId);
       if (
-        state.revision !== body.expectedRevision ||
+        !state &&
+        (approving || body.expectedRevision !== 0 || serviceId === "primary")
+      )
+        reject(404, "NOT_FOUND");
+      if (
+        (state?.revision ?? 0) !== body.expectedRevision ||
         (approving &&
           (body.tradeId !== state.draft.tradeId ||
             body.templateId !== state.draft.templateId))
@@ -256,16 +341,32 @@ function prepareStore(db) {
         : {
             ...body.draft,
             businessName: body.draft.businessName.trim(),
+            serviceName: body.draft.serviceName.trim(),
+            serviceDescription: body.draft.serviceDescription.trim(),
             exclusions: body.draft.exclusions.trim(),
           };
-      append.run(
-        context.tenantId,
-        state.revision + 1,
+      const key = nameKey(terms.serviceName);
+      if (
+        services.some(
+          (item) =>
+            item.serviceId !== serviceId &&
+            (nameKey(item.draft.serviceName) === key ||
+              (item.approved &&
+                nameKey(item.approved.terms.serviceName) === key)),
+        )
+      )
+        reject(409, "DUPLICATE_NAME");
+
+      const values = [
+        body.expectedRevision + 1,
         JSON.stringify(terms),
         Number(approving),
         context.userId,
-      );
-      const result = read(context, company);
+      ];
+      if (serviceId === "primary")
+        appendPrimary.run(context.tenantId, ...values);
+      else appendService.run(context.tenantId, serviceId, ...values);
+      const result = read(context, company, serviceId);
       db.exec("COMMIT");
       return result;
     } catch (error) {
@@ -275,10 +376,13 @@ function prepareStore(db) {
   }
 
   return {
+    list,
     read,
     readApproval,
-    save: (context, company, body) => write(context, company, body, false),
-    approve: (context, company, body) => write(context, company, body, true),
+    save: (context, company, body, serviceId) =>
+      write(context, company, body, false, serviceId),
+    approve: (context, company, body, serviceId) =>
+      write(context, company, body, true, serviceId),
     close: () => db.close(),
   };
 }

@@ -9,8 +9,109 @@ const zones = by("timeZone");
 const trade = by("tradeId");
 const template = by("templateId");
 const api = "/api/setup/" + company;
+const serviceList = by("serviceList");
+const primary = "primary";
+const uuid =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 let trades;
 let state;
+let services = [];
+let addingFrom;
+let dirty = false;
+let activeAddress;
+
+function servicePath(id) {
+  if (id === primary) return api;
+  if (!uuid.test(id)) throw new Error("access");
+  return api + "/services/" + id;
+}
+
+function selectAddress(id) {
+  activeAddress = id;
+  history.replaceState(
+    null,
+    "",
+    location.pathname + (id === primary ? "" : "#service=" + id),
+  );
+}
+
+function money(cents) {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: cents % 100 ? 2 : 0,
+  }).format(cents / 100);
+}
+
+function displayList() {
+  by("addService").hidden = !!addingFrom;
+  by("cancelService").hidden = !addingFrom;
+  serviceList.replaceChildren(
+    ...services.map(({ serviceId, draft, revision, approved }) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.serviceId = serviceId;
+      button.setAttribute(
+        "aria-pressed",
+        String(serviceId === state.serviceId),
+      );
+      button.onclick = () => {
+        if (serviceId !== state.serviceId)
+          leaveDraft(() => request("GET", serviceId));
+      };
+      const name = document.createElement("strong");
+      name.textContent = draft.serviceName;
+      const price = document.createElement("b");
+      price.textContent = money(draft.feeCents);
+      const meta = document.createElement("small");
+      const rule =
+        { A: "Pay at visit", C: "Office review" }[draft.rule] ?? "Rule pending";
+      meta.textContent = draft.durationMinutes + " min · " + rule;
+      const badge = document.createElement("span");
+      if (approved?.revision === revision) {
+        badge.className = "approved";
+        badge.textContent = "Approved";
+      } else {
+        badge.textContent = revision ? "Draft" : "Sample";
+      }
+      button.append(name, price, meta, badge);
+      return button;
+    }),
+  );
+}
+
+function leaveDraft(action) {
+  if (!dirty) return action();
+  const dialog = by("discardDialog");
+  by("keepEditing").onclick = () => dialog.close();
+  by("discardChanges").onclick = () => {
+    dialog.close();
+    action();
+  };
+  dialog.showModal();
+}
+
+function addService() {
+  addingFrom = state.serviceId;
+  const { businessName, color, zip, timeZone, tradeId } = state.draft;
+  state = {
+    company,
+    serviceId: crypto.randomUUID(),
+    revision: 0,
+    approved: null,
+    draft: { businessName, color, zip, timeZone, tradeId, templateId: "" },
+  };
+  showPanel(true);
+  fill(state.draft);
+  changeService();
+  displayList();
+  render();
+  template.focus();
+}
+
+by("addService").onclick = () => leaveDraft(addService);
+by("cancelService").onclick = () =>
+  leaveDraft(() => request("GET", addingFrom));
 
 // Only show a service from the selected trade. A missing pair cannot
 // silently become the first option of either dropdown on a later visit.
@@ -68,6 +169,8 @@ async function loadCatalog(signal) {
 
 function changeService() {
   const service = findTemplate(trade.value, template.value);
+  by("serviceName").value = service?.name ?? "";
+  by("serviceDescription").value = service?.description ?? "";
   by("durationMinutes").value = service?.durationMinutes ?? "";
   by("exclusions").value = service?.exclusions ?? "";
   by("fee").value = "";
@@ -84,6 +187,10 @@ function readDraft() {
     timeZone: zones.value,
     tradeId: trade.value,
     templateId: template.value,
+    serviceName: by("serviceName").value.trim(),
+    serviceDescription: by("serviceDescription")
+      .value.replace(/[\r\n]+/g, " ")
+      .trim(),
     feeCents: Math.round(by("fee").valueAsNumber * 100),
     durationMinutes: by("durationMinutes").valueAsNumber,
     exclusions: by("exclusions")
@@ -96,8 +203,11 @@ function readDraft() {
 }
 
 function fill(draft) {
-  if (!findTemplate(draft.tradeId, draft.templateId))
+  if (!addingFrom && !findTemplate(draft.tradeId, draft.templateId))
     throw new Error("catalog");
+  by("templateDetails").open = false;
+  by("error").textContent = "";
+  by("nameHelp").hidden = true;
   trade.replaceChildren(
     ...trades.map((item) => new Option(item.label, item.id)),
   );
@@ -108,13 +218,15 @@ function fill(draft) {
     "color",
     "zip",
     "timeZone",
+    "serviceName",
+    "serviceDescription",
     "durationMinutes",
     "exclusions",
     ...Object.values(ruleOwner),
   ]) {
     by(id).value = draft[id] ?? "";
   }
-  by("fee").value = (draft.feeCents / 100).toFixed(2);
+  by("fee").value = addingFrom ? "" : (draft.feeCents / 100).toFixed(2);
   by("pay").checked = draft.rule === "A";
   by("review").checked = draft.rule === "C";
 }
@@ -134,8 +246,10 @@ function paint(draft, service) {
   by("previewEmpty").hidden = !!service;
   by("showPreview").disabled = !service;
   by("previewTrade").textContent = trade.selectedOptions[0].textContent;
-  by("previewService").textContent = service?.name ?? "";
-  by("previewDescription").textContent = service?.description ?? "";
+  by("previewService").textContent =
+    draft.serviceName || "Service name pending";
+  by("previewDescription").textContent =
+    draft.serviceDescription || "Description pending";
   if (!service) return;
   preview.style.setProperty("--brand", draft.color);
   preview.style.setProperty("--on-brand", foreground(draft.color.slice(1)));
@@ -145,11 +259,7 @@ function paint(draft, service) {
     : "ZIP pending";
   by("previewZone").textContent = zones.selectedOptions[0].textContent;
   by("previewFee").textContent = by("fee").validity.valid
-    ? new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: "USD",
-        minimumFractionDigits: draft.feeCents % 100 ? 2 : 0,
-      }).format(draft.feeCents / 100)
+    ? money(draft.feeCents)
     : "Fee pending";
   by("previewDuration").textContent = by("durationMinutes").validity.valid
     ? draft.durationMinutes + " min"
@@ -197,6 +307,7 @@ function render() {
   const draft = readDraft();
   const service = findTemplate(draft.tradeId, draft.templateId);
   by("serviceTerms").disabled = by("booking").disabled = !service;
+  by("templateDetails").hidden = !service;
   by("templateDescription").textContent =
     service?.description ??
     "Choose a service to set your price and booking rule.";
@@ -205,11 +316,16 @@ function render() {
     by(id).parentElement.hidden = hidden;
     if (hidden) by(id).value = "";
   }
-  for (const id of ["businessName", "exclusions"]) {
+  for (const id of [
+    "businessName",
+    "serviceName",
+    "serviceDescription",
+    "exclusions",
+  ]) {
     by(id).setCustomValidity(draft[id] ? "" : "Enter more than spaces.");
   }
   paint(draft, service);
-  const dirty =
+  dirty =
     !by("editor").checkValidity() ||
     Object.keys(draft).some((key) => state.draft[key] !== draft[key]);
   const approved = state.approved?.revision === state.revision;
@@ -220,8 +336,11 @@ function render() {
         ? "Version approved"
         : "Draft saved";
   by("status").textContent =
-    (dirty ? "Unsaved changes" : version) +
-    (state.revision ? " · v" + state.revision : "");
+    (addingFrom
+      ? "New service · Unsaved"
+      : dirty
+        ? "Unsaved changes"
+        : version) + (state.revision ? " · v" + state.revision : "");
   by("save").disabled = !service || (state.revision !== 0 && !dirty);
   acknowledge.checked = false;
   const help = approvalHelp(draft, dirty, approved);
@@ -233,29 +352,62 @@ function render() {
   by("approve").disabled = true;
 }
 
+function busy(value) {
+  serviceList.disabled = value;
+  by("addService").disabled = value;
+  by("cancelService").disabled = value;
+  by("fields").disabled = value;
+}
+
 function lock() {
-  by("fields").disabled = true;
+  busy(true);
   by("save").disabled = true;
   acknowledge.disabled = true;
   by("approve").disabled = true;
 }
 
-async function request(method) {
+async function loadServices(signal) {
+  const response = await fetch(api + "/services", { signal });
+  if ([403, 404].includes(response.status)) throw new Error("access");
+  if (!response.ok) throw new Error("unavailable");
+  const { services: list } = await response.json();
+  if (
+    !Array.isArray(list) ||
+    !list.length ||
+    new Set(list.map((item) => item.serviceId)).size !== list.length ||
+    list.some(
+      (item) =>
+        item.company !== company ||
+        !Number.isSafeInteger(item.revision) ||
+        (item.serviceId !== primary && !uuid.test(item.serviceId)),
+    )
+  )
+    throw new Error("access");
+  return list;
+}
+
+async function request(method, serviceId = state.serviceId) {
   lock();
   by("error").textContent = "";
+  by("nameHelp").hidden = true;
   by("reload").hidden = true;
   const approving = method === "POST";
   const writing = method !== "GET";
   if (writing) by("status").textContent = approving ? "Approving…" : "Saving…";
   try {
+    const path = servicePath(serviceId);
+    // Record the exact target before writing so a lost create reply can
+    // be checked with a single read instead of submitting a second service.
+    selectAddress(serviceId);
     const signal = AbortSignal.timeout(8000);
-    const [response] = await Promise.all([
-      fetch(api + (approving ? "/approve" : ""), {
+    const [response, list] = await Promise.all([
+      fetch(path + (approving ? "/approve" : ""), {
         method,
         signal,
         ...(writing && {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            serviceId,
             expectedRevision: state.revision,
             ...(approving
               ? {
@@ -267,13 +419,28 @@ async function request(method) {
           }),
         }),
       }),
-      writing ? undefined : loadCatalog(signal),
+      writing ? undefined : loadServices(signal),
+      trades ? undefined : loadCatalog(signal),
     ]);
     if (!response.ok) {
-      if (response.status === 409) throw new Error("stale");
-      if ([400, 422].includes(response.status) && writing) {
-        by("fields").disabled = false;
+      const conflict = response.status === 409;
+      const duplicate =
+        conflict && (await response.json()).code === "DUPLICATE_NAME";
+      if (conflict && !duplicate) throw new Error("stale");
+      if ((duplicate || [400, 422].includes(response.status)) && writing) {
+        if (addingFrom) selectAddress(addingFrom);
+        busy(false);
         render();
+        if (duplicate) {
+          by("error").textContent =
+            "That name is already in use. Choose a different service name.";
+          by("nameHelp").textContent =
+            "A draft or approved service already uses this name.";
+          by("nameHelp").hidden = false;
+          by("serviceName").focus();
+          by("serviceName").select();
+          return;
+        }
         by("error").textContent =
           "Check the service fields and booking terms before trying again.";
         return;
@@ -282,11 +449,35 @@ async function request(method) {
       throw new Error("unavailable");
     }
     const next = await response.json();
-    if (next.company !== company) throw new Error("access");
-    state = next;
+    if (
+      next.company !== company ||
+      next.serviceId !== serviceId ||
+      !Number.isSafeInteger(next.revision)
+    )
+      throw new Error("access");
+    if (list) services = list;
+    const index = services.findIndex((item) => item.serviceId === serviceId);
+    // Both reads return complete records. An edit can land between them.
+    // Use the newer snapshot for both the card and the editor.
+    if (index === -1) {
+      if (!writing || !addingFrom) throw new Error("access");
+      services.push(next);
+      state = next;
+    } else {
+      if (next.revision >= services[index].revision) services[index] = next;
+      state = services[index];
+    }
+    addingFrom = null;
     fill(state.draft);
-    by("fields").disabled = false;
+    displayList();
+    busy(false);
     render();
+    if (!writing) {
+      showPanel(true);
+      by("serviceList")
+        .querySelector('[aria-pressed="true"]')
+        .focus({ preventScroll: true });
+    }
   } catch (error) {
     lock();
     by("status").textContent = "";
@@ -297,12 +488,17 @@ async function request(method) {
     showPanel(true);
     if (error.message === "access" || error.message === "catalog") {
       by("editor").reset();
+      serviceList.replaceChildren();
       trade.replaceChildren();
       template.replaceChildren();
       by("templateDescription").textContent = "";
     }
     if (error.message === "access") {
-      by("error").textContent = "This company’s setup is unavailable.";
+      by("error").textContent = "This service is unavailable for this company.";
+      if (serviceId !== primary) {
+        by("returnToOffice").href = location.pathname;
+        by("returnToOffice").hidden = false;
+      }
     } else {
       by("error").textContent =
         error.message === "stale"
@@ -320,6 +516,7 @@ by("fields").oninput = (event) => {
   if (event.target === trade) listTemplates("");
   if (event.target === trade || event.target === template) changeService();
   by("error").textContent = "";
+  by("nameHelp").hidden = true;
   render();
 };
 by("editor").onsubmit = (event) => {
@@ -344,4 +541,18 @@ function showPanel(editing) {
 by("edit").onclick = () => showPanel(true);
 by("showPreview").onclick = () => showPanel(false);
 
-request("GET");
+const addressId = () =>
+  location.hash ? location.hash.slice(1).replace(/^service=/, "") : primary;
+window.onhashchange = () => {
+  // Same-tab links go through the same unsaved-change guard as the cards.
+  const requested = addressId();
+  if (!state || serviceList.disabled || by("discardDialog").open) {
+    if (activeAddress) selectAddress(activeAddress);
+    return;
+  }
+  const current = addingFrom ?? state.serviceId;
+  selectAddress(current);
+  if (requested !== current || addingFrom)
+    leaveDraft(() => request("GET", requested));
+};
+request("GET", addressId());

@@ -42,6 +42,11 @@ async function selectTemplate(office, id) {
     service.durationMinutes,
   );
   assert.equal(await field("exclusions").inputValue(), service.exclusions);
+  assert.equal(await field("serviceName").inputValue(), service.name);
+  assert.equal(
+    await field("serviceDescription").inputValue(),
+    service.description,
+  );
   for (const [key, value] of Object.entries({
     templateDescription: service.description,
     previewService: service.name,

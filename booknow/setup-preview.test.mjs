@@ -8,6 +8,10 @@ import { CEDAR, MAPLE, openSetupStore } from "./setup-store.mjs";
 
 const route = "/api/setup/cedar-air";
 const hvac = { tradeId: "hvac", templateId: "diagnostic-v1" };
+const primary = "primary";
+const second = "b0881999-cbd7-4dba-9c26-7e10a451fecd";
+const services = route + "/services";
+const detail = services + "/" + second;
 
 async function office(t, store, context) {
   const server = createSetupServer({ store, context }).listen(0, "127.0.0.1");
@@ -49,10 +53,15 @@ test("A private offer can be reopened, approved and edited without changing earl
     calendarOwner: "crew-1",
     feeCents: 12550,
   };
-  const save = { expectedRevision: 0, draft };
+  const save = { serviceId: primary, expectedRevision: 0, draft };
   const saved = await call(route, "PUT", save);
   assert.equal(saved.data.revision, 1);
-  const approval = { expectedRevision: 1, acknowledged: true, ...hvac };
+  const approval = {
+    serviceId: primary,
+    expectedRevision: 1,
+    acknowledged: true,
+    ...hvac,
+  };
   assert.equal(
     (
       await call(route + "/approve", "POST", {
@@ -72,6 +81,7 @@ test("A private offer can be reopened, approved and edited without changing earl
   assert.equal((await call(route + "/approve", "POST", approval)).status, 409);
   const edited = { ...draft, rule: "C", calendarOwner: null };
   const partial = await call(route, "PUT", {
+    serviceId: primary,
     expectedRevision: 2,
     draft: edited,
   });
@@ -98,10 +108,16 @@ test("Office identity is server-owned for the page, API, approvals and historica
   const read = await office(t, store, CEDAR);
   const { draft } = (await read(route)).data;
   const save = {
+    serviceId: primary,
     expectedRevision: 0,
     draft: { ...draft, rule: "C", requestContact: "office" },
   };
-  const approve = { expectedRevision: 1, acknowledged: true, ...hvac };
+  const approve = {
+    serviceId: primary,
+    expectedRevision: 1,
+    acknowledged: true,
+    ...hvac,
+  };
   assert.equal((await read(route, "PUT", save)).status, 200);
   assert.equal((await read(route + "/approve", "POST", approve)).status, 200);
 
@@ -117,6 +133,11 @@ test("Office identity is server-owned for the page, API, approvals and historica
       ["/setup/cedar-air"],
       [route],
       [route + "/catalog"],
+      [services],
+      [detail],
+      [detail, "PUT", { ...save, serviceId: second }],
+      [detail + "/approve", "POST", { ...approve, serviceId: second }],
+      [detail + "/approvals/2"],
       [route, "PUT", save],
       [route + "/approve", "POST", approve],
       [route + "/approvals/2"],
@@ -156,7 +177,7 @@ test("A direct link opens the office shell without exposing the API to another s
 test("Only loopback, same-origin JSON writes to known resources reach storage", async (t) => {
   const call = await office(t, fixture(t), CEDAR);
   const { data, origin } = await call(route);
-  const save = { expectedRevision: 0, draft: data.draft };
+  const save = { serviceId: primary, expectedRevision: 0, draft: data.draft };
   for (const path of [
     route + "?tenantId=maple-air",
     "/setup-store.mjs",
@@ -243,6 +264,8 @@ test("Every private catalog choice can be saved and approved under its own trade
       const draft = {
         ...state.draft,
         ...pair,
+        serviceName: template.name,
+        serviceDescription: template.description,
         durationMinutes: template.durationMinutes,
         exclusions: template.exclusions,
         feeCents: 12500,
@@ -250,6 +273,7 @@ test("Every private catalog choice can be saved and approved under its own trade
         requestContact: "office",
       };
       const saved = await call(route, "PUT", {
+        serviceId: primary,
         expectedRevision: state.revision,
         draft,
       });
@@ -258,6 +282,7 @@ test("Every private catalog choice can be saved and approved under its own trade
       assert.deepEqual(saved.data.approved, state.approved);
       const result = await call(route + "/approve", "POST", {
         ...pair,
+        serviceId: primary,
         expectedRevision: saved.data.revision,
         acknowledged: true,
       });
@@ -283,6 +308,7 @@ test("An old client or a mismatched template cannot replace or approve a differe
   const draft = (await call(route)).data.draft;
   const pest = { tradeId: "pest-control", templateId: "pest-inspection-v1" };
   const saved = await call(route, "PUT", {
+    serviceId: primary,
     expectedRevision: 0,
     draft: { ...draft, ...pest, rule: "C", requestContact: "office" },
   });
@@ -296,11 +322,21 @@ test("An old client or a mismatched template cannot replace or approve a differe
     { ...draft, description: "unreviewed" },
   ]) {
     assert.equal(
-      (await call(route, "PUT", { expectedRevision: 1, draft: edit })).status,
+      (
+        await call(route, "PUT", {
+          serviceId: primary,
+          expectedRevision: 1,
+          draft: edit,
+        })
+      ).status,
       400,
     );
   }
-  const confirmation = { expectedRevision: 1, acknowledged: true };
+  const confirmation = {
+    serviceId: primary,
+    expectedRevision: 1,
+    acknowledged: true,
+  };
   for (const [pair, status] of [
     [{}, 400],
     [hvac, 409],
@@ -313,6 +349,144 @@ test("An old client or a mismatched template cannot replace or approve a differe
     );
   }
   assert.deepEqual((await call(route)).data, saved.data);
+});
+
+test("Two offers can share a template and revision without sharing price, rule or approval", async (t) => {
+  const store = fixture(t);
+  const call = await office(t, store, CEDAR);
+  const other = await office(t, store, MAPLE);
+  const original = (await call(route)).data;
+  assert.equal(original.serviceId, primary);
+  assert.deepEqual((await call(services)).data, { services: [original] });
+  const regular = {
+    ...original.draft,
+    serviceName: "Weekday visit",
+    serviceDescription: "One unit during business hours.",
+    rule: "A",
+    calendarOwner: "crew-1",
+    feeCents: 9500,
+  };
+  const priority = {
+    ...original.draft,
+    serviceName: "After-hours visit",
+    serviceDescription: "The office will confirm a time.",
+    rule: "C",
+    requestContact: "office",
+    feeCents: 14950,
+  };
+  const save = (serviceId, draft, expectedRevision = 0) => ({
+    serviceId,
+    draft,
+    expectedRevision,
+  });
+  const accept = (serviceId, expectedRevision = 1) => ({
+    ...hvac,
+    serviceId,
+    expectedRevision,
+    acknowledged: true,
+  });
+  const item = save(second, priority);
+  assert.equal((await call(route, "PUT", save(primary, regular))).status, 200);
+  assert.equal((await call(detail, "PUT", item)).status, 200);
+  assert.equal((await call(detail, "PUT", item)).status, 409);
+  assert.equal(
+    (await call(detail + "/approve", "POST", accept(primary))).status,
+    400,
+  );
+  assert.equal(
+    (await call(route + "/approve", "POST", accept(second))).status,
+    400,
+  );
+  const a = (await call(route + "/approve", "POST", accept(primary))).data;
+  const b = (await call(detail + "/approve", "POST", accept(second))).data;
+  assert.equal(a.revision, 2);
+  assert.equal(b.revision, 2);
+  assert.deepEqual((await call(services)).data.services, [a, b]);
+  const adjusted = {
+    ...priority,
+    feeCents: 17500,
+    serviceName: "Weekend assessment",
+  };
+  const edited = await call(detail, "PUT", save(second, adjusted, 2));
+  assert.equal(edited.data.revision, 3);
+  assert.deepEqual(edited.data.approved, b.approved);
+  assert.deepEqual((await call(route)).data, a);
+  assert.equal(
+    (await call(detail + "/approve", "POST", accept(second, 2))).status,
+    409,
+  );
+  const latest = await call(detail + "/approve", "POST", accept(second, 3));
+  assert.deepEqual(latest.data.approved, { revision: 4, terms: adjusted });
+  assert.deepEqual((await call(detail + "/approvals/2")).data, {
+    revision: 2,
+    terms: priority,
+  });
+  assert.deepEqual((await call(route + "/approvals/2")).data, {
+    revision: 2,
+    terms: regular,
+  });
+  assert.equal((await call(route + "/approvals/4")).status, 404);
+  assert.deepEqual((await call(services)).data.services, [a, latest.data]);
+  const foreign = "/api/setup/maple-air/services";
+  assert.equal((await other(foreign)).data.services.length, 1);
+  assert.equal((await other(foreign + "/" + second)).status, 404);
+  assert.equal(
+    (await other(foreign + "/" + second + "/approvals/2")).status,
+    404,
+  );
+  assert.equal((await other(services)).status, 404);
+});
+
+test("Create is bound to a new service ID and a unique service name", async (t) => {
+  const call = await office(t, fixture(t), CEDAR);
+  const original = (await call(route)).data;
+  const input = {
+    expectedRevision: 0,
+    serviceId: second,
+    draft: { ...original.draft, serviceName: "Custom service" },
+  };
+  assert.equal((await call(services, "POST", input)).status, 405);
+  for (const id of [
+    "primary",
+    "bogus",
+    "abc",
+    second.toUpperCase(),
+    second + "?company=maple-air",
+    second + "/catalog",
+  ]) {
+    assert.equal((await call(services + "/" + id, "PUT", input)).status, 404);
+  }
+  for (const [path, body] of [
+    [route, input],
+    [detail, { ...input, serviceId: primary }],
+    [route, { expectedRevision: 0, draft: original.draft }],
+    [detail, { ...input, draft: { ...input.draft, serviceName: "  " } }],
+    [
+      detail,
+      {
+        ...input,
+        draft: { ...input.draft, serviceDescription: "x".repeat(241) },
+      },
+    ],
+  ])
+    assert.equal((await call(path, "PUT", body)).status, 400);
+  assert.equal(
+    (await call(detail, "PUT", input, { origin: "https://invalid.example" }))
+      .status,
+    403,
+  );
+  const duplicate = await call(detail, "PUT", {
+    ...input,
+    draft: {
+      ...input.draft,
+      serviceName: original.draft.serviceName.toUpperCase(),
+    },
+  });
+  assert.equal(duplicate.status, 409);
+  assert.deepEqual(duplicate.data, { code: "DUPLICATE_NAME" });
+  assert.deepEqual((await call(services)).data.services, [original]);
+  assert.equal((await call(detail, "PUT", input)).status, 200);
+  assert.equal((await call(services)).data.services.length, 2);
 });
 
 test("Unexpected storage failures disclose no internal details or offer", async (t) => {

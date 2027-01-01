@@ -3,15 +3,18 @@ import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CEDAR, openSetupStore } from "./setup-store.mjs";
+import { CEDAR, isServiceId, openSetupStore } from "./setup-store.mjs";
 import { trades } from "./setup-catalog.mjs";
 
 const assets = new Map([
   ["/setup.css", ["setup.css", "text/css"]],
   ["/setup.js", ["setup.js", "text/javascript"]],
 ]);
-const api =
-  /^\/api\/setup\/([a-z-]+)(?:\/(approve|catalog)|\/approvals\/([1-9][0-9]*))?$/;
+// The original offer keeps its existing address. Extra offers have exactly
+// one address each, including their approval actions and immutable history.
+const collection = /^\/api\/setup\/([a-z-]+)\/(catalog|services)$/;
+const offer =
+  /^\/api\/setup\/([a-z-]+)(?:\/services\/([a-f0-9-]+))?(?:\/(approve)|\/approvals\/([1-9][0-9]*))?$/;
 
 function json(res, status, value) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
@@ -83,19 +86,22 @@ export function createSetupServer({ store, context }) {
         store.read(context, page[1]);
         return await asset(res, "setup.html", "text/html");
       }
-      const match = api.exec(req.url);
-      if (!match) return json(res, 404, { code: "NOT_FOUND" });
-      const [, company, action, revision] = match;
-      if (action === "catalog") {
+      const index = collection.exec(req.url);
+      if (index) {
         if (!get) return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
-        store.read(context, company);
+        if (index[2] === "services")
+          return json(res, 200, { services: store.list(context, index[1]) });
+        store.read(context, index[1]);
         return json(res, 200, { trades });
       }
-      const approve = action === "approve";
+      const match = offer.exec(req.url);
+      if (!match) return json(res, 404, { code: "NOT_FOUND" });
+      const [, company, serviceId = "primary", approve, revision] = match;
+      if (!isServiceId(serviceId)) return json(res, 404, { code: "NOT_FOUND" });
       if (get && !approve) {
         const result = revision
-          ? store.readApproval(context, company, Number(revision))
-          : store.read(context, company);
+          ? store.readApproval(context, company, Number(revision), serviceId)
+          : store.read(context, company, serviceId);
         return json(res, 200, result);
       }
       if (revision || req.method !== (approve ? "POST" : "PUT"))
@@ -103,8 +109,8 @@ export function createSetupServer({ store, context }) {
       const body = await input(req);
       if (!body) return json(res, 400, { code: "INVALID_SETUP" });
       const result = approve
-        ? store.approve(context, company, body)
-        : store.save(context, company, body);
+        ? store.approve(context, company, body, serviceId)
+        : store.save(context, company, body, serviceId);
       return json(res, 200, result);
     } catch (error) {
       if ([400, 403, 404, 409, 422].includes(error?.status))
