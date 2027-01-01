@@ -1,4 +1,4 @@
-// Synthetic, process-local BookNow preview. Nothing here creates a calendar event.
+// Synthetic BookNow preview. Only the separate request demo persists any data.
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer as httpServer } from "node:http";
@@ -89,9 +89,10 @@ async function readInput(req, fields) {
       Object.keys(body).length !== fields.length ||
       raw.split(":").length !== fields.length + 1 ||
       !fields.every((key) => typeof body[key] === "string") ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-        body.intent,
-      )
+      (fields.includes("intent") &&
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+          body.intent,
+        ))
     )
       return null;
     return body;
@@ -100,7 +101,27 @@ async function readInput(req, fields) {
   }
 }
 
-export function createServer({ now = () => new Date() } = {}) {
+const requestAssets = new Map([
+  ["/requests", ["request.html", "text/html"]],
+  ["/request.css", ["request.css", "text/css"]],
+  ["/request.js", ["request.js", "text/javascript"]],
+  ["/booknow.css", ["booknow.css", "text/css"]],
+]);
+const requestApi = "/api/requests";
+const requestInputs = new Map([
+  [requestApi, ["intent", "service", "zip", "source"]],
+  [requestApi + "/rule", ["service", "rule"]],
+  [requestApi + "/status", ["intent"]],
+]);
+
+export function createServer({
+  now = () => new Date(),
+  requestStore,
+  merchant = "cedar-air",
+} = {}) {
+  // Fixture identity is fixed for the server lifetime, never read from a request.
+  const office = requestStore?.forMerchant(merchant);
+  if (!office && merchant !== "cedar-air") throw new Error("Unknown preview");
   const previewId = randomBytes(5).toString("hex").toUpperCase();
   const intents = new Map();
   const occupied = new Set();
@@ -139,17 +160,48 @@ export function createServer({ now = () => new Date() } = {}) {
         return fail("FORBIDDEN", 403);
       }
       const path = req.url.split("?")[0];
+      if (office && path.startsWith(requestApi)) {
+        if (req.url !== path || !requestInputs.has(path))
+          return fail("NOT_FOUND", 404);
+        if (req.method === "GET" && path === requestApi) {
+          return json({
+            merchant,
+            rule: office.getRule(),
+            requests: office.list(),
+          });
+        }
+        if (req.method !== "POST") return fail("METHOD_NOT_ALLOWED", 405);
+        const input = await readInput(req, requestInputs.get(path));
+        if (!input) return fail("INVALID_REQUEST");
+        try {
+          if (path === requestApi + "/rule")
+            return json({ rule: office.saveRule(input) });
+          if (path === requestApi + "/status")
+            return json({ request: office.find(input.intent) });
+          return json({ request: office.submit(input) });
+        } catch (error) {
+          if (error.code === "INVALID_REQUEST") return fail(error.code);
+          if (["INTENT_CONFLICT", "RULE_REQUIRED"].includes(error.code))
+            return fail(error.code, 409);
+          return fail("PREVIEW_UNAVAILABLE", 503);
+        }
+      }
+      // The two demos never share routes or state. Request mode cannot book.
+      const files = office ? requestAssets : assets;
       if (req.method === "GET") {
         if (path === "/") {
-          res.writeHead(302, { Location: "/book/cedar-air" });
+          res.writeHead(302, {
+            Location: office ? "/requests" : "/book/cedar-air",
+          });
           return res.end();
         }
-        if (assets.has(path)) {
-          const [file, type] = assets.get(path);
+        if (files.has(path)) {
+          const [file, type] = files.get(path);
           const bytes = await readFile(new URL(file, import.meta.url));
           res.writeHead(200, { "Content-Type": type + "; charset=utf-8" });
           return res.end(bytes);
         }
+        if (office) return fail("NOT_FOUND", 404);
         if (path === api + "/availability")
           return json({ services, zips, days: days() });
         if (path === api + "/office") {
@@ -161,6 +213,7 @@ export function createServer({ now = () => new Date() } = {}) {
         }
         return fail("NOT_FOUND", 404);
       }
+      if (office) return fail("NOT_FOUND", 404);
       if (req.method !== "POST") return fail("METHOD_NOT_ALLOWED", 405);
       const cancel = path === api + "/cancel";
       const lookup = path === api + "/status";

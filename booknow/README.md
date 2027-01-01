@@ -2,6 +2,16 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 1 · Reopen a request after restart
+
+Run `node booknow/request-preview.mjs` with Node 24. This separate [local preview](http://127.0.0.1:4188/requests) uses Node’s built-in SQLite module, which may print an experimental warning. Use only the fictional data. Never expose either demo.
+
+1. Choose **Save rule** for the seasonal tune-up if the office has not already enabled requests. Choose **Send request**. Match the reference in the office inbox and check **Awaiting review**. The simulated phone check sends nothing.
+2. Choose **Replay same request**. Refresh the page in the same tab. Look for the same reference once and the message **Request received. No time is reserved.**
+3. To test a restart manually, stop the request process with Ctrl+C and run the same command again. Reload that tab. The rule and receipt survive. A new tab can start a separate request. If a response is lost, choose **Refresh** before trying again.
+
+The two demos use separate ports and routes. Only the request demo writes to the ignored local file `tmp/booknow-s01/requests.sqlite`. It persists across restarts until the fixture is removed. For a clean slate, stop the request process and move that demo folder aside. Tests use disposable directories. A server is bound to one fictional company. The office has no real sign-in and shares the local preview with the simulated household. Neither a calendar nor a customer account is connected.
+
 ## Rehearse an after-hours booking
 
 1. Open [Cedar & Air](http://127.0.0.1:4187/book/cedar-air?source=google) in a fresh tab. This is a fictional Cleveland merchant. The link simulates a Google referral. A link using `?source=website` simulates a website referral. Other values fall back to direct. A draft retains its first source.
@@ -22,6 +32,7 @@ node --test booknow/*.test.mjs
 node_modules/.bin/eslint --config booknow/eslint.config.mjs booknow/
 node_modules/.bin/prettier --check booknow/
 node booknow/browser-qa.mjs
+node booknow/request-browser-qa.mjs
 ```
 
 Browser QA uses a separate ephemeral server per viewport and requires an existing Playwright installation and Chromium. Set `PLAYWRIGHT_MODULE` to the absolute path to Playwright's `index.mjs` and `CHROME_PATH` to the Chrome executable if they aren't resolved by default. Optional `BOOKNOW_QA_DIR` writes diagnostic screenshots outside Git. The checked-in images are selected synthetic review evidence. See the paired governance ticket `TICKETS/APP-035.md` and `BOOKNOW_RESEARCH.md` for hypotheses, test criteria and release limits.

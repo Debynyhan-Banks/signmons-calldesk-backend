@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Service requests | Signmons BookNow</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/booknow.css" />
+    <link rel="stylesheet" href="/request.css" />
+    <script src="/request.js" defer></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <svg width="50" height="50" viewBox="0 0 50 50" aria-hidden="true">
+          <path
+            fill="#176650"
+            d="m25 1 15 19h-8l12 13h-9l13 13H2l13-13H6l12-13h-8z"
+          />
+          <path
+            fill="none"
+            stroke="#faf9f3"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            d="M25 48V16m0 11-7-6m7 17L13 28m12 5 11-10"
+          />
+        </svg>
+        <div>
+          <span id="merchant">BookNow</span><small>HEATING &amp; COOLING</small>
+        </div>
+      </div>
+      <span class="demo">Local demo</span>
+    </header>
+    <main>
+      <section class="banner" aria-labelledby="service">
+        <div>
+          <div class="location">
+            Cleveland, Ohio &nbsp; · &nbsp; Demo ZIP 44113
+          </div>
+          <h1 id="service">Seasonal tune-up<span>.</span></h1>
+          <p>See how the office reviews a request before scheduling a visit.</p>
+        </div>
+        <svg class="hills" viewBox="0 0 420 180" aria-hidden="true">
+          <defs>
+            <path
+              id="fir"
+              d="M0 0l-16 34h7l-15 29h9l-16 29h27v18h8V92h27L15 63h9L9 34h7Z"
+            />
+          </defs>
+          <circle cx="230" cy="84" r="61" fill="#f4cc71" />
+          <path
+            d="M160 41q7 0 11 7 3-6 10-7m-58 14q9 0 15 9 4-9 14-9"
+            stroke="#b4d2af"
+            fill="none"
+            stroke-width="2.5"
+            stroke-linecap="round"
+          />
+          <path d="M0 180Q103 40 218 102Q320 175 420 48V180Z" fill="#54866e" />
+          <path d="M58 180Q277 101 345 83T420 67V180Z" fill="#8fb180" />
+          <g fill="#286052">
+            <use href="#fir" transform="translate(122 60) scale(.8)" />
+            <use href="#fir" transform="translate(301 32) scale(1.1)" />
+          </g>
+          <path d="M155 102l43-38h58l28 43v46H155Z" fill="#c0cc97" />
+          <path d="M152 107l44-43 40 43v45h-84Z" fill="#fff0bf" />
+          <path d="M137 108l57-52h67l38 52h-63l-42-38-43 38Z" fill="#102f2b" />
+          <path d="M182 146v-33h24v33" fill="#d77a51" />
+          <path
+            d="M157 111h14v17h-14zm59 0h14v17h-14zm32 0h26v17h-26z"
+            fill="#37614e"
+          />
+          <path d="M0 180Q120 118 235 145T420 111V180Z" fill="#376d51" />
+          <g fill="#103b33">
+            <use href="#fir" transform="translate(73 56) scale(1.2)" />
+            <use href="#fir" transform="translate(361 3) scale(1.5)" />
+            <use href="#fir" transform="translate(402 76) scale(.9)" />
+            <path d="M0 180Q63 137 157 180Q300 165 420 107V180Z" />
+          </g>
+        </svg>
+      </section>
+      <section class="panel" aria-labelledby="office-rule">
+        <div class="step">01 &nbsp; Office setup</div>
+        <h2 id="office-rule">Set the service rule</h2>
+        <p>
+          The office must agree on a time with the homeowner before booking.
+        </p>
+        <strong class="detail">C · Request office approval</strong>
+        <button class="primary" id="save-rule" disabled>Save rule</button>
+      </section>
+      <section class="panel" aria-labelledby="homeowner">
+        <div class="step">02 &nbsp; Homeowner preview</div>
+        <h2 id="homeowner">Request a visit</h2>
+        <p id="prompt">
+          Use the sample household in 44113. No appointment or payment is made.
+        </p>
+        <strong class="detail" id="simulation"
+          >Simulated phone check · No text sent</strong
+        >
+        <div id="receipt" role="status" hidden>
+          <strong>Request received. No time is reserved.</strong>
+          <span id="reference"></span>
+        </div>
+        <button class="primary" id="send-request" disabled>Send request</button>
+      </section>
+      <section id="inbox" aria-labelledby="inbox-label">
+        <div class="row">
+          <h2 id="inbox-label">Office inbox <span id="count"></span></h2>
+          <button class="link" id="refresh" disabled>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path d="M20 10a8 8 0 1 0-.5 6M20 4v6h-6" />
+            </svg>
+            Refresh
+          </button>
+        </div>
+        <p role="status" id="feedback">Opening this company’s requests…</p>
+        <p role="alert" id="message"></p>
+        <ul id="requests"></ul>
+        <noscript>This local preview needs JavaScript.</noscript>
+      </section>
+    </main>
+    <footer>
+      <div>Powered by <strong>Signmons</strong> BookNow</div>
+      <span>Private preview · Fictional records only</span>
+    </footer>
+  </body>
+</html>

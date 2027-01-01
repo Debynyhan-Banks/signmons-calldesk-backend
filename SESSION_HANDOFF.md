@@ -1,6 +1,12 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S01` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · Sprint 1 ready for owner review.** Debynyhan Banks accepted the 1A prototype at `70a2b98` and authorized Sprint 1 local development. All three sprint tasks have local evidence. One rule and request survive retry and restart, stay separate by company and reserve no time. Scheduling compatibility was assessed. The next proposed task is company-scoped office access, pending review. No Sprint 2 work, external access or release. Keep APP-035 Now and CallDesk parked at 4/8. No scope deviation.
+
+**Checks and review.** [Sprint 1 evidence](evidence/APP-035/sprint-01.md) includes code references, screenshots, limitations and test results. `node booknow/request-preview.mjs` opens the separate request demo on 127.0.0.1:4188. Save rule C, send one request and replay it. Reload in the same tab after restart. One reference remains and the office shows Awaiting review. Lead integrated the HTTP routes, browser QA and evidence. Two specialists built storage and the page. Independent QA checked the combined work. Twelve request and booking tests, both desktop and touch flows, backend build, lint, schema and architecture passed. 2,746 Jest tests passed and three database tests stayed skipped. No live verification, calendar, authentication or customer data. The scheduler still excludes tune-ups. Review Sprint 1 before any further work.
+
+**Earlier January 1 checkpoint history**
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
 
@@ -1233,7 +1239,7 @@ Evidence and exact review commands: evidence/APP-013/readiness-report.md and ema
 
 ## Next Actions
 
-1. Check the paired feature branch, current APP-035 card and verified evidence. Review the local BookNow journey before any wider pilot work.
+1. Check the paired feature branch, APP-035 Sprint 1 evidence and owner review. Keep the next office access task pending until authorized.
 2. Keep all provider actions and the pending APP-013 inspection on hold. No production action, queue promotion or acceptance by inference.
 
 ## Paused CallDesk instructions
