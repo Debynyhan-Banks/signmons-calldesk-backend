@@ -1,6 +1,18 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S06-T17` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S06-T18` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T18 ready for review. Live pilot on hold.** Debynyhan Banks said “i reviewed and appprove proceed to the next section” after T17. T17 accepted. Tests row 24 required a documented proceed or hold decision. The assessment is complete. Sprint 6 has local evidence for 3/3 sections and awaits owner review. BookNow has evidence for 18/30 original tasks and 3/3 separate multi-trade checks. APP-035 remains the sole Now ticket. CallDesk remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
+
+**Review.** Read the seven checks in the pilot assessment. Compare the paused sample day with the two separate booking results. Verify the recovery result and the missing external evidence. In the planner, compare Work row 24 with Decisions row 12. T18 records the review. G06 remains open and real use stays on hold. No account, customer contact or live setup is needed.
+
+**Evidence.** [Pilot assessment](evidence/APP-035/t18.md) · [Pause and recovery](evidence/APP-035/t18-operations.md) · [Provider connections](evidence/APP-035/t18-connections.md). Operations tested pause and recovery. Integration traced the calendar and messaging paths. Independent QA reran both browser journeys and the pause comparison, then checked the assessment against Tests row 24. The lead repeated the comparison and recovery drill, ran full checks and owns the decision record, scorecard, sprint planner and paired handoffs. Starting points were backend `f0049f2` and governance `171e209`.
+
+**Fresh checks.** 170 BookNow tests, 17 Chrome suites, 2,746 backend tests in 134 suites and 33 governance tests passed. Three optional database tests were skipped. Build, schema validation, lint, formatting, architecture, baselines, paired documentation, links and whitespace passed. The compiled comparison agreed on 5,940 eligibility cases and 16 time checks. The cross-demo pause check exposed an operational gap. No connected result.
+
+**Handoff.** Stop for T18 and Sprint 6 owner review. Engineering should prove one durable company pause across both booking paths before real use. Keep existing bookings and unscheduled requests intact. The next planned task is Sprint 7 T19, binding a test calendar to the right business and authorized role. Neither T19 nor a separate pause repair has started. No change to the 30-task plan. The original estimates were 4–6 weeks for an assisted candidate and 8–10 weeks for repeatable setup. Connected dependencies and approvals leave launch timing unknown. Google G12 remains 0/5 verified examples. No live access, contact, appointments, spending or deployment. To undo this review, revert only the two T18 documentation commits together, preserve the external hold and recheck both pointers against T17. No runtime rollback is needed.
+
+**Earlier T17 checkpoint**
 
 **January 1, 2027 · T17 ready for review.** Debynyhan Banks said “i revieweed and approve proceed with the next section” after T16. T16 accepted. Both Cedar services now use their approved setup terms through confirmation and cancellation. Each test visit matched one job and one local calendar event after retries and restart. Sprint 6 is 2/3 locally verified. The original BookNow plan has evidence for 17/30 tasks. The separate multi-trade extension is 3/3. APP-035 remains the sole Now ticket. CallDesk stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
 
