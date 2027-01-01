@@ -1,0 +1,96 @@
+/* Keep the Cedar controls and office view aligned with the recovery screen. */
+#tracking {
+  flex: none;
+  text-align: right;
+}
+#status {
+  line-height: 1.25;
+}
+[data-state="CANCELLED"] #status {
+  color: #374c47;
+  background: #e9efee;
+}
+#officeMessage {
+  color: var(--ink);
+}
+#cancel,
+#replace {
+  width: 100%;
+  margin-top: 16px;
+  min-height: 48px;
+  font-size: 16px;
+}
+#decision,
+#receipt {
+  margin-top: 16px;
+}
+#replacement {
+  display: block;
+  color: var(--pine);
+  font-size: 21px;
+  letter-spacing: 0.02em;
+}
+#question {
+  margin: 0 0 5px;
+  font-size: 19px;
+}
+#warning {
+  color: var(--ink);
+}
+.choices {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+#keep {
+  font-size: 16px;
+}
+#confirm {
+  background: #aa3825;
+}
+#confirm:enabled:hover {
+  background: #802416;
+}
+#replace {
+  margin-top: 0;
+  color: white;
+  background: var(--pine);
+  border-color: transparent;
+}
+#replace:enabled:hover {
+  background: var(--ink);
+}
+#replace:disabled {
+  color: #4b6157;
+  background: #dce7dd;
+}
+@media (max-width: 665px) {
+  #cases {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .toolbar button {
+    line-height: 1.2;
+  }
+  #status {
+    padding: 6px 10px;
+  }
+  #reference {
+    font-size: 16px;
+  }
+}
+@media (max-width: 400px) {
+  .choices {
+    grid-template-columns: 1fr;
+  }
+  #keep {
+    min-height: 48px;
+  }
+  #cases {
+    padding: 3px;
+  }
+  #status {
+    padding-inline: 7px;
+  }
+}

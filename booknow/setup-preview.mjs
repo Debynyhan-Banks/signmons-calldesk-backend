@@ -10,6 +10,7 @@ import { sampleSchedule } from "./openings.mjs";
 import { openCapacityStore } from "./capacity-store.mjs";
 import { openVisitStore } from "./visit-store.mjs";
 import { openRecoveryStore } from "./recovery-store.mjs";
+import { openCancelStore } from "./cancel-store.mjs";
 import {
   evaluatePreview,
   isDemoCompany,
@@ -23,6 +24,8 @@ const questions = Object.fromEntries(
 );
 
 const assets = new Map([
+  ["/cancel.css", ["cancel.css", "text/css"]],
+  ["/cancel.js", ["cancel.js", "text/javascript"]],
   ["/recovery.css", ["recovery.css", "text/css"]],
   ["/recovery.js", ["recovery.js", "text/javascript"]],
   ["/visit.css", ["visit.css", "text/css"]],
@@ -41,6 +44,7 @@ const capacityRoute = /^\/api\/capacity-demo\/cedar-air\/(overlap|limit)$/;
 const visitPage = /^\/visit-demo\/cedar-air(?:\/office)?$/;
 const recoveryRoute =
   /^\/api\/recovery-demo\/cedar-air\/(timeout|changed|save|unknown)$/;
+const cancelRoute = /^\/api\/cancel-demo\/cedar-air\/(open|lost|busy)$/;
 const visitRoute =
   /^\/api\/visit-demo\/cedar-air(?:\/(office|confirm|status))?$/;
 const eligibility =
@@ -102,6 +106,7 @@ export function createSetupServer({
   readSchedule,
   visitFile,
   recoveryFile,
+  cancelFile,
 }) {
   const samples = new Map();
   // Only Cedar's fictional office and the matching homeowner demo share
@@ -115,6 +120,8 @@ export function createSetupServer({
   const testVisits = () => (visits ??= openVisitStore(visitFile));
   let recovery;
   const officeRecovery = () => (recovery ??= openRecoveryStore(recoveryFile));
+  let cancellations;
+  const cancelVisits = () => (cancellations ??= openCancelStore(cancelFile));
   function demoOffers(company) {
     // Cedar's local owner hosts the review. A demo slug never grants access
     // to another office, and cached examples still require the owner check.
@@ -143,8 +150,9 @@ export function createSetupServer({
       );
     const visit = get && visitPage.test(req.url);
     const recoveryPage = get && req.url === "/recovery-demo/cedar-air";
+    const cancelPage = get && req.url === "/cancel-demo/cedar-air";
     const navigation =
-      (page || visit || recoveryPage) &&
+      (page || visit || recoveryPage || cancelPage) &&
       req.headers["sec-fetch-mode"] === "navigate" &&
       req.headers["sec-fetch-dest"] === "document";
     if (
@@ -159,24 +167,30 @@ export function createSetupServer({
     try {
       if (get && assets.has(req.url))
         return await asset(res, ...assets.get(req.url));
-      if (visit || recoveryPage) {
+      if (visit || recoveryPage || cancelPage) {
         store.read(context, "cedar-air");
-        return await asset(
-          res,
-          visit ? "visit.html" : "recovery.html",
-          "text/html",
-        );
+        const file = visit
+          ? "visit.html"
+          : recoveryPage
+            ? "recovery.html"
+            : "cancel.html";
+        return await asset(res, file, "text/html");
       }
       const recoveryMatch = recoveryRoute.exec(req.url);
-      if (recoveryMatch) {
+      const cancelMatch = cancelRoute.exec(req.url);
+      if (recoveryMatch || cancelMatch) {
         if (!get && req.method !== "POST")
           return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
         const body = get ? null : await input(req);
         store.read(context, "cedar-air");
-        const scenario = recoveryMatch[1];
-        if (get) return json(res, 200, officeRecovery().read(scenario));
-        if (!body) return json(res, 400, { code: "INVALID_RECOVERY" });
-        return json(res, 200, officeRecovery().act(scenario, body));
+        const scenario = (recoveryMatch ?? cancelMatch)[1];
+        const sample = recoveryMatch ? officeRecovery : cancelVisits;
+        if (get) return json(res, 200, sample().read(scenario));
+        if (!body)
+          return json(res, 400, {
+            code: recoveryMatch ? "INVALID_RECOVERY" : "INVALID_CANCEL",
+          });
+        return json(res, 200, sample().act(scenario, body));
       }
       const visitMatch = visitRoute.exec(req.url);
       if (visitMatch) {
@@ -287,6 +301,7 @@ export function createSetupServer({
   server.once("close", () => capacity?.close());
   server.once("close", () => visits?.close());
   server.once("close", () => recovery?.close());
+  server.once("close", () => cancellations?.close());
   return server;
 }
 
@@ -304,6 +319,7 @@ if (
     context: CEDAR,
     visitFile: fileURLToPath(new URL("test-visit.sqlite", visitDir)),
     recoveryFile: fileURLToPath(new URL("recovery.sqlite", visitDir)),
+    cancelFile: fileURLToPath(new URL("cancel.sqlite", visitDir)),
   });
   server.on("close", () => store.close());
   server.listen(4189, "127.0.0.1", () =>

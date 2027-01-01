@@ -2,6 +2,18 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 4 · Cancel and restore time
+
+With Node 24 run `node booknow/setup-preview.mjs`. Open the [Cedar & Air cancellation demo](http://127.0.0.1:4189/cancel-demo/cedar-air) or choose **Cancel a Cedar & Air test visit** in [setup](http://127.0.0.1:4189/setup/cedar-air). Each case starts with a separate fictional 9:30–10:30 a.m. Eastern diagnostic plus 30 minutes of travel. The homeowner decision and the office view share this review page.
+
+| Case                   | How to try it                                                                                                                                                                                                                                                       | Expected result                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Time restored · Feb 16 | Open two tabs. Choose **Cancel visit** and **Keep visit**. In both tabs choose **Cancel visit**. In the first, choose **Yes, cancel visit**. Agree to the $99 example fee and choose **Book replacement**. Now confirm the original cancellation in the second tab. | After refresh both tabs show the same replacement with a new reference. Only one cancellation attempt.  |
+| Lost reply · Feb 23    | Choose **Cancel visit**, then **Yes, cancel visit**. Select **Refresh** or reload. Then select **Check calendar**.                                                                                                                                                  | The time stays held until the calendar confirms cancellation. The office checks availability again.     |
+| New conflict · Mar 2   | Confirm cancellation.                                                                                                                                                                                                                                               | The original is canceled. Other work overlaps the last minute of travel, so the time stays unavailable. |
+
+Results persist across restarts in the ignored `tmp/booknow-s04/cancel.sqlite` and `cancel.sqlite.calendar` files. Keep them together. The earlier visit and pending recovery examples have separate dates and files. A replacement is a new test booking. Only the original reference can be canceled here. No real appointment, message, verification, payment or calendar access.
+
 ## Sprint 4 · Recover missing replies
 
 With Node 24, run `node booknow/setup-preview.mjs` and open the [Cedar & Air recovery demo](http://127.0.0.1:4189/recovery-demo/cedar-air) or select **Check a pending Cedar & Air visit** from [setup](http://127.0.0.1:4189/setup/cedar-air). This is a local office exercise. Each tab of the demo represents an independent Tuesday. All use a $99 diagnostic from 9:30 to 10:30 a.m. Eastern plus 30 minutes of travel. No real appointment, verification, payment or notification.
@@ -146,6 +158,7 @@ node booknow/openings-browser-qa.mjs
 node booknow/capacity-browser-qa.mjs
 node booknow/visit-browser-qa.mjs
 node booknow/recovery-browser-qa.mjs
+node booknow/cancel-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

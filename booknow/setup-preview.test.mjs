@@ -29,6 +29,7 @@ const pestDemo = "/api/eligibility-demo/clover-pest";
 const capacity = "/api/capacity-demo/cedar-air/";
 const visit = "/api/visit-demo/cedar-air";
 const recovery = "/api/recovery-demo/cedar-air/";
+const cancellation = "/api/cancel-demo/cedar-air/";
 const confirmVisit = (intent) => ({ intent, revision: 2, accepted: true });
 const startRecovery = () => ({
   action: "start",
@@ -173,6 +174,13 @@ test("Office identity is server-owned for the page, API, approvals and historica
       ["/visit-demo/cedar-air"],
       ["/visit-demo/cedar-air/office"],
       ["/recovery-demo/cedar-air"],
+      ["/cancel-demo/cedar-air"],
+      [cancellation + "open"],
+      [
+        cancellation + "lost",
+        "POST",
+        { action: "cancel", reference: "BN-00000001" },
+      ],
       [recovery + "timeout"],
       [recovery + "save", "POST", startRecovery()],
       [
@@ -254,6 +262,8 @@ test("A direct link opens the office shell without exposing the API to another s
   assert.equal(await navigate(visit + "/office"), 403);
   assert.equal(await navigate("/recovery-demo/cedar-air"), 200);
   assert.equal(await navigate(recovery + "timeout"), 403);
+  assert.equal(await navigate("/cancel-demo/cedar-air"), 200);
+  assert.equal(await navigate(cancellation + "open"), 403);
   assert.equal(await navigate(eligibility), 403);
   assert.equal(await navigate("/setup/maple-air"), 404);
   assert.equal(await navigate(route), 403);
@@ -665,7 +675,8 @@ async function visitHost(file) {
     import { CEDAR, openSetupStore } from ${JSON.stringify(setup.href)};
     const store=openSetupStore(":memory:");
     const server=createSetupServer({store,context:CEDAR,
-      visitFile:process.argv[1],recoveryFile:process.argv[1]+".recovery"});
+      visitFile:process.argv[1],recoveryFile:process.argv[1]+".recovery",
+      cancelFile:process.argv[1]+".cancel"});
     process.once("disconnect",()=>server.close(()=>store.close()));
     server.listen(0,"127.0.0.1",()=>process.send(server.address().port));`;
   const child = spawn(
@@ -806,8 +817,8 @@ test("Independent HTTP processes compete, restart and replay one matching visit,
   }
 });
 
-test("Each recovery day uses Cedar eligibility and protects travel after the visit", () => {
-  for (const invalid of [0, 1.5, 6, "2"])
+test("Each visit, recovery and cancellation day checks eligibility and travel", () => {
+  for (const invalid of [0, 1.5, 9, "2"])
     assert.throws(() => visitSample(invalid));
   for (const [index, date] of [
     "01-12",
@@ -815,6 +826,9 @@ test("Each recovery day uses Cedar eligibility and protects travel after the vis
     "01-26",
     "02-02",
     "02-09",
+    "02-16",
+    "02-23",
+    "03-02",
   ].entries()) {
     const { visit: offer, crew, available } = visitSample(index + 1);
     const base = "2027-" + date + "T";
@@ -915,7 +929,10 @@ test("The recovery API accepts only reviewed sample visits and checks for their 
 });
 
 function recoveryRows(file, scenario) {
-  const path = file + ".recovery";
+  return scenarioRows(file + ".recovery", scenario);
+}
+
+function scenarioRows(path, scenario) {
   const read = (name, tables) => {
     const db = new DatabaseSync(name, { readOnly: true });
     try {
@@ -1110,6 +1127,252 @@ test("Late work during travel keeps an otherwise matching visit pending across r
     [1, 0, 1],
   );
   assert.equal(rows.bookings[0].state, "PENDING");
+});
+
+const replaceVisit = (reference) => ({
+  action: "replace",
+  reference,
+  ...confirmVisit(randomUUID()),
+});
+
+test("A Cedar cancellation applies to one original reference only", async (t) => {
+  const setup = fixture(t);
+  const call = await office(t, setup, CEDAR);
+  const path = cancellation + "open";
+  const before = setup.list(CEDAR, "cedar-air");
+  const other = await call(recovery + "timeout", "POST", startRecovery());
+  const prior = await call(
+    visit + "/confirm",
+    "POST",
+    confirmVisit(randomUUID()),
+  );
+  const first = await call(path);
+  const { reference } = first.data;
+  const cancel = { action: "cancel", reference };
+  const replacement = replaceVisit(reference);
+  for (const wrong of [
+    "/cancel-demo/maple-air",
+    "/api/cancel-demo/oak-valley/open",
+    cancellation + "other",
+    path + "?reference=" + reference,
+    "/cancel-store.mjs",
+    "/tmp/booknow-s04/cancel.sqlite",
+  ])
+    assert.equal((await call(wrong)).status, 404);
+  assert.equal((await call(path, "DELETE")).status, 405);
+  assert.equal(
+    (await call(path, "POST", cancel, { origin: "https://example.invalid" }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await call(path, "POST", cancel, { "content-type": "text/plain" })).status,
+    400,
+  );
+  for (const body of [
+    "{",
+    null,
+    [],
+    {},
+    { action: "reset", reference },
+    { action: "cancel" },
+    { ...cancel, reference: [reference] },
+    { ...cancel, company: "maple-air" },
+    { ...cancel, scenario: "lost" },
+    { ...cancel, available: true },
+    { ...cancel, eventId: randomUUID() },
+    { ...replacement, feeCents: 1 },
+    { ...replacement, accepted: false },
+    { ...replacement, accepted: "true" },
+    { ...replacement, intent: 7 },
+    { ...replacement, revision: "2" },
+  ]) {
+    const response = await call(path, "POST", body);
+    assert.equal(response.status, 400);
+    assert.deepEqual(response.data, { code: "INVALID_CANCEL" });
+  }
+  for (const wrong of [
+    other.data.reference,
+    prior.data.receipt.reference,
+    (await call(cancellation + "busy")).data.reference,
+  ]) {
+    assert.equal(
+      (await call(path, "POST", { ...cancel, reference: wrong })).status,
+      409,
+    );
+  }
+  assert.equal((await call(path, "POST", replacement)).status, 409);
+  assert.deepEqual(await call(path), first);
+  assert.equal((await call(path, "POST", cancel)).data.state, "CANCELLED");
+  const stale = await call(path, "POST", { ...replacement, revision: 1 });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.data.code, "REVIEW_CHANGED");
+  assert.equal((await call(path)).data.available, true);
+  assert.deepEqual((await call(recovery + "timeout")).data, other.data);
+  assert.deepEqual(
+    (await call(visit + "/office")).data.records.booking,
+    prior.data.receipt,
+  );
+  assert.deepEqual(setup.list(CEDAR, "cedar-air"), before);
+});
+
+test("Competing offices cancel once, share one opening and cannot cancel its replacement", async (t) => {
+  const { file, open, stop } = visitProcesses(t);
+  const dbPath = file + ".cancel";
+  const path = cancellation + "open";
+  const hosts = [await open(), await open()];
+  const [{ data: first }, { data: second }] = await Promise.all(
+    hosts.map((h) => h.call(path)),
+  );
+  assert.deepEqual(first, second);
+  assert.equal(first.state, "CONFIRMED");
+  const { reference } = first;
+  const cancel = { action: "cancel", reference };
+  const before = scenarioRows(dbPath, "open");
+  const untouched = scenarioRows(dbPath, "lost");
+  const audit = new DatabaseSync(dbPath + ".calendar");
+  try {
+    audit.exec(`CREATE TABLE transitions (reference TEXT, prior TEXT, current TEXT);
+      CREATE TRIGGER observe AFTER UPDATE OF state ON calendar_events BEGIN
+      INSERT INTO transitions VALUES(NEW.reference, OLD.state, NEW.state); END;`);
+  } finally {
+    audit.close();
+  }
+  const results = await Promise.all(
+    hosts.map((h) => h.call(path, "POST", cancel)),
+  );
+  assert(results.some((r) => r.data.state === "CANCELLED"));
+  for (const r of results) {
+    assert.equal(r.status, 200);
+    assert.equal(r.data.reference, reference);
+    assert.equal(r.data.attempts, 1);
+    assert(["CANCELLED", "PENDING"].includes(r.data.state));
+  }
+  await stop();
+  const readers = [await open(), await open()];
+  for (const h of readers)
+    assert.deepEqual((await h.call(path)).data, {
+      ...first,
+      state: "CANCELLED",
+      available: true,
+      attempts: 1,
+    });
+  const intents = readers.map(() => replaceVisit(reference));
+  const bookings = await Promise.all(
+    readers.map((h, i) => h.call(path, "POST", intents[i])),
+  );
+  const winner = bookings.findIndex((r) => r.status === 200);
+  assert.notEqual(winner, -1);
+  assert.equal(bookings[1 - winner].status, 409);
+  assert.equal(bookings[1 - winner].data.code, "OCCUPIED");
+  const saved = bookings[winner].data;
+  assert.match(saved.replacement, /^BN-[0-9A-F]{8}$/);
+  assert.notEqual(saved.replacement, reference);
+  assert.deepEqual(saved, {
+    ...first,
+    state: "REPLACED",
+    available: false,
+    attempts: 1,
+    replacement: saved.replacement,
+  });
+  const after = scenarioRows(dbPath, "open");
+  for (const table of ["bookings", "jobs", "events"]) {
+    assert.equal(after[table].length, 2);
+    const original = after[table].find((r) => r.reference === reference);
+    const active = after[table].find((r) => r.reference === saved.replacement);
+    assert.deepEqual(
+      { ...original },
+      {
+        ...before[table][0],
+        state: "CANCELLED",
+        ...(table === "bookings" ? { attempts: 1 } : {}),
+      },
+    );
+    assert.equal(active.state, "CONFIRMED");
+    for (const [key, value] of Object.entries(first.visit))
+      assert.equal(active[key], value);
+    for (const key of ["eventId", "jobId"]) {
+      assert.notEqual(active[key], original[key]);
+      assert.equal(
+        active[key],
+        after.bookings.find((r) => r.reference === saved.replacement)[key],
+      );
+    }
+  }
+  await stop();
+  const { call } = await open();
+  for (const replay of [
+    cancel,
+    { ...cancel, action: "check" },
+    intents[winner],
+  ]) {
+    assert.deepEqual((await call(path, "POST", replay)).data, saved);
+  }
+  assert.equal(
+    (await call(path, "POST", { ...cancel, reference: saved.replacement }))
+      .status,
+    409,
+  );
+  assert.deepEqual((await call(path)).data, saved);
+  assert.deepEqual(scenarioRows(dbPath, "open"), after);
+  assert.deepEqual(scenarioRows(dbPath, "lost"), untouched);
+  const calendar = new DatabaseSync(dbPath + ".calendar", { readOnly: true });
+  try {
+    const records = calendar.prepare("SELECT * FROM transitions").all();
+    assert.deepEqual(
+      records.map((row) => ({ ...row })),
+      [{ reference, prior: "CONFIRMED", current: "CANCELLED" }],
+    );
+  } finally {
+    calendar.close();
+  }
+});
+
+test("A lost cancellation reply holds through restart. New travel work prevents reopening", async (t) => {
+  const { file, open, stop } = visitProcesses(t);
+  const path = cancellation + "lost";
+  const office = await open();
+  const { data: first } = await office.call(path);
+  const { reference } = first;
+  const cancel = { action: "cancel", reference };
+  const expected = { ...first, state: "PENDING", attempts: 1 };
+  assert.deepEqual((await office.call(path, "POST", cancel)).data, expected);
+  const pending = scenarioRows(file + ".cancel", "lost");
+  assert.equal(pending.jobs[0].state, "CONFIRMED");
+  assert.equal(pending.events[0].state, "CANCELLED");
+  assert.equal(pending.bookings[0].state, "PENDING");
+  await stop();
+  const { call } = await open();
+  assert.deepEqual((await call(path)).data, expected);
+  assert.deepEqual((await call(path, "POST", cancel)).data, expected);
+  assert.equal((await call(path, "POST", replaceVisit(reference))).status, 409);
+  assert.deepEqual(scenarioRows(file + ".cancel", "lost"), pending);
+  const check = { action: "check", reference };
+  const restored = { ...expected, state: "CANCELLED", available: true };
+  assert.deepEqual((await call(path, "POST", check)).data, restored);
+  const busy = cancellation + "busy";
+  const { data: next } = await call(busy);
+  const conflict = await call(busy, "POST", {
+    action: "cancel",
+    reference: next.reference,
+  });
+  assert.deepEqual(conflict.data, {
+    ...next,
+    state: "CANCELLED",
+    attempts: 1,
+    available: false,
+  });
+  const { busy: blocks } = scenarioRows(file + ".cancel", "busy");
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].start, "2027-03-02T15:59:00.000Z");
+  assert.equal(
+    (await call(busy, "POST", replaceVisit(next.reference))).status,
+    409,
+  );
+  await stop();
+  const final = await open();
+  assert.deepEqual((await final.call(busy)).data, conflict.data);
+  assert.deepEqual((await final.call(path)).data, restored);
 });
 
 test("The Cedar office and homeowner demo share the same crew day without changing private services", async (t) => {
