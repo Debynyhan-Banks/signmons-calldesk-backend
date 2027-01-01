@@ -226,6 +226,7 @@ h1 span {
 }
 #checkEligibility,
 #inboxDemo,
+#reminderDemo,
 #contactDemo,
 #cancelDemo,
 #recoveryDemo,
@@ -238,6 +239,7 @@ h1 span {
 }
 #checkEligibility:not([hidden]),
 #inboxDemo:not([hidden]),
+#reminderDemo:not([hidden]),
 #contactDemo:not([hidden]),
 #cancelDemo:not([hidden]),
 #recoveryDemo:not([hidden]),

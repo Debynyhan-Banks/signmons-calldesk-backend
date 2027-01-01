@@ -13,6 +13,7 @@ import { openRecoveryStore } from "./recovery-store.mjs";
 import { openCancelStore } from "./cancel-store.mjs";
 import { openContactStore } from "./contact-store.mjs";
 import { openInboxStore } from "./inbox-store.mjs";
+import { openReminderStore } from "./reminder-store.mjs";
 import {
   evaluatePreview,
   isDemoCompany,
@@ -26,6 +27,8 @@ const questions = Object.fromEntries(
 );
 
 const assets = new Map([
+  ["/reminder.css", ["reminder.css", "text/css"]],
+  ["/reminder.js", ["reminder.js", "text/javascript"]],
   ["/inbox.css", ["inbox.css", "text/css"]],
   ["/inbox.js", ["inbox.js", "text/javascript"]],
   ["/contact.css", ["contact.css", "text/css"]],
@@ -54,7 +57,9 @@ const cedarPages = new Map([
   ["/cancel-demo/cedar-air", "cancel.html"],
   ["/contact-demo/cedar-air", "contact.html"],
   ["/inbox-demo/cedar-air", "inbox.html"],
+  ["/reminder-demo/cedar-air", "reminder.html"],
 ]);
+const reminderRoute = /^\/api\/reminder-demo\/cedar-air\/(basic|plus)$/;
 const recoveryRoute =
   /^\/api\/recovery-demo\/cedar-air\/(timeout|changed|save|unknown)$/;
 const cancelRoute = /^\/api\/cancel-demo\/cedar-air\/(open|lost|busy)$/;
@@ -122,6 +127,7 @@ export function createSetupServer({
   cancelFile,
   contactFile,
   inboxFile,
+  reminderFile,
 }) {
   const samples = new Map();
   // Only Cedar's fictional office and the matching homeowner demo share
@@ -139,6 +145,13 @@ export function createSetupServer({
   const cancelVisits = () => (cancellations ??= openCancelStore(cancelFile));
   let contacts;
   let inbox;
+  let reminders;
+  const sampleReminders = () => (reminders ??= openReminderStore(reminderFile));
+  const scenarios = [
+    [recoveryRoute, officeRecovery, "INVALID_RECOVERY"],
+    [cancelRoute, cancelVisits, "INVALID_CANCEL"],
+    [reminderRoute, sampleReminders, "INVALID_REMINDER"],
+  ];
   function demoOffers(company) {
     // Cedar's local owner hosts the review. A demo slug never grants access
     // to another office, and cached examples still require the owner check.
@@ -204,20 +217,15 @@ export function createSetupServer({
         contacts ??= openContactStore(contactFile);
         return json(res, 200, contacts.act(body));
       }
-      const recoveryMatch = recoveryRoute.exec(req.url);
-      const cancelMatch = cancelRoute.exec(req.url);
-      if (recoveryMatch || cancelMatch) {
+      for (const [route, sample, code] of scenarios) {
+        const scenario = route.exec(req.url)?.[1];
+        if (!scenario) continue;
         if (!get && req.method !== "POST")
           return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
         const body = get ? null : await input(req);
         store.read(context, "cedar-air");
-        const scenario = (recoveryMatch ?? cancelMatch)[1];
-        const sample = recoveryMatch ? officeRecovery : cancelVisits;
         if (get) return json(res, 200, sample().read(scenario));
-        if (!body)
-          return json(res, 400, {
-            code: recoveryMatch ? "INVALID_RECOVERY" : "INVALID_CANCEL",
-          });
+        if (!body) return json(res, 400, { code });
         return json(res, 200, sample().act(scenario, body));
       }
       const visitMatch = visitRoute.exec(req.url);
@@ -332,6 +340,7 @@ export function createSetupServer({
   server.once("close", () => cancellations?.close());
   server.once("close", () => contacts?.close());
   server.once("close", () => inbox?.close());
+  server.once("close", () => reminders?.close());
   return server;
 }
 
@@ -354,6 +363,7 @@ if (
     cancelFile: fileURLToPath(new URL("cancel.sqlite", visitDir)),
     contactFile: fileURLToPath(new URL("contact.sqlite", contactDir)),
     inboxFile: fileURLToPath(new URL("inbox.sqlite", contactDir)),
+    reminderFile: fileURLToPath(new URL("reminder.sqlite", contactDir)),
   });
   server.on("close", () => store.close());
   server.listen(4189, "127.0.0.1", () =>

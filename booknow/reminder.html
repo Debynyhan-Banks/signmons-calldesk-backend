@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Visit reminders | Cedar &amp; Air</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/visit.css" />
+    <link rel="stylesheet" href="/reminder.css" />
+    <script defer src="/reminder.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+          <rect width="42" height="42" rx="13" fill="#176650" />
+          <path
+            d="M9 16h10a4 4 0 1 0-4-4M7 21h22a4 4 0 1 0-4-4M12 26h10a4 4 0 1 1-4 4"
+            fill="none"
+            stroke="white"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          />
+        </svg>
+        Cedar &amp; Air
+      </div>
+      <span class="badge">Local demo</span>
+    </header>
+    <main id="main" aria-busy="true">
+      <div class="banner">
+        <h1>Visit reminders</h1>
+        <p>Sample visits only. No messages are sent.</p>
+        <svg viewBox="0 0 450 148" aria-hidden="true">
+          <defs>
+            <path
+              id="fir"
+              d="M0 0-12 27h6L-19 53h9L-27 81h24v18h6V81h24L10 53h9L6 27h6Z"
+            />
+          </defs>
+          <circle cx="240" cy="81" r="66" fill="#ffce78" />
+          <path
+            d="M0 148Q82 68 168 100T333 64Q385 24 450 34V148"
+            fill="#89b898"
+          />
+          <path d="M25 148Q123 94 193 118T450 68V148" fill="#457e61" />
+          <path
+            d="M82 64q9-6 16 1q5-9 15-8m-23-12q6-4 12 1q5-7 11-6"
+            fill="none"
+            stroke="#fff2cb"
+            stroke-width="2.5"
+            stroke-linecap="round"
+          />
+          <use
+            href="#fir"
+            fill="#215141"
+            transform="translate(156 66) scale(.7)"
+          />
+          <use href="#fir" fill="#215141" transform="translate(371 39)" />
+          <use
+            href="#fir"
+            fill="#0e4036"
+            transform="translate(407 12) scale(1.3)"
+          />
+          <use href="#fir" fill="#0e4036" transform="translate(441 61)" />
+          <use
+            href="#fir"
+            fill="#0e4036"
+            transform="translate(120 86) scale(.65)"
+          />
+          <path d="M0 148Q143 108 280 121T450 107V148" fill="#0e4036" />
+          <g
+            stroke="#103d33"
+            stroke-width="5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <rect
+              x="185"
+              y="49"
+              width="121"
+              height="82"
+              rx="11"
+              fill="#fff6d8"
+            />
+            <path d="M189 125l43-35m70 35-43-35" fill="none" />
+            <path d="M188 55l51 41q7 5 14 0l49-41" fill="#ffe1a2" />
+            <circle cx="303" cy="57" r="30" fill="#fff8e9" />
+            <path d="M303 39v18l12 6" fill="none" />
+          </g>
+          <path
+            d="M344 32l12-7m-20-3 7-12m7 35 12-1"
+            fill="none"
+            stroke="#fff2cb"
+            stroke-width="4"
+            stroke-linecap="round"
+          />
+        </svg>
+      </div>
+      <noscript
+        ><p class="notice">
+          Enable JavaScript to try these examples.
+        </p></noscript
+      >
+      <div id="samples" role="group" aria-label="Sample visits">
+        <div class="plans">
+          <button id="basic" type="button" aria-pressed="true" disabled>
+            Basic
+          </button>
+          <button id="plus" type="button" aria-pressed="false" disabled>
+            Plus
+          </button>
+        </div>
+        <p>Each plan has its own sample visit.</p>
+      </div>
+      <p id="loading" role="status">Checking reminders…</p>
+      <p id="error" class="notice" role="alert" tabindex="-1" hidden></p>
+      <p id="result" role="status" tabindex="-1" hidden></p>
+      <div id="summary" hidden>
+        <section aria-labelledby="preferenceTitle">
+          <div class="heading">
+            <h2 id="preferenceTitle">Your visit</h2>
+            <span id="booking">Booked</span>
+          </div>
+          <p class="subtitle">
+            Heating &amp; cooling diagnostic · <span id="reference"></span>
+          </p>
+          <div class="detail">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="16" rx="3" />
+              <path d="M7 3v4m10-4v4M3 10h18M8 15l3 3 5-5" />
+            </svg>
+            <div>
+              <strong id="date"></strong>
+              <p id="time"></p>
+            </div>
+          </div>
+          <form id="preferences" autocomplete="off">
+            <fieldset>
+              <legend>Remind me 24 hours before</legend>
+              <label>
+                <input type="checkbox" id="email" autocomplete="off" />
+                <span>Email me a reminder</span>
+              </label>
+              <label id="sms" hidden>
+                <input
+                  type="checkbox"
+                  id="text"
+                  aria-describedby="permission"
+                  autocomplete="off"
+                />
+                <span>Text me a reminder</span>
+              </label>
+            </fieldset>
+            <p id="permission"></p>
+            <p id="noResend" hidden>
+              Changing preferences won’t repeat a failed or unanswered reminder
+              for this time.
+            </p>
+            <p class="tip">
+              Uncheck a choice and save to stop that reminder. Your visit stays
+              booked.
+            </p>
+            <div class="buttons">
+              <button id="save" type="submit" disabled>Save preferences</button>
+              <button id="discard" type="button" hidden>Discard changes</button>
+            </div>
+            <p id="unsaved" role="status" hidden>
+              Save or discard your changes to continue.
+            </p>
+          </form>
+        </section>
+        <section class="terms" aria-labelledby="office">
+          <h2 id="office">Office preview</h2>
+          <p>Simulate an outcome for a scheduled reminder.</p>
+          <div id="followUp" hidden>
+            <strong>Office follow-up</strong>
+            <p></p>
+          </div>
+          <p id="none" hidden>No reminders scheduled.</p>
+          <ul id="reminders" aria-label="Sample reminders"></ul>
+          <template id="row">
+            <li>
+              <div class="heading"><strong></strong><span></span></div>
+              <p></p>
+              <div class="buttons">
+                <button class="fail" type="button">Delivery failed</button>
+                <button class="noReply" type="button">No reply</button>
+              </div>
+            </li>
+          </template>
+          <div class="note">
+            <button id="move" type="button">Simulate reschedule</button>
+            <p id="moveHint"></p>
+          </div>
+        </section>
+      </div>
+      <nav aria-label="Sample visit" hidden id="actions">
+        <button type="button" id="refresh">Refresh</button>
+        <button type="button" id="reset">New example</button>
+      </nav>
+    </main>
+    <footer>
+      <span>Signmons <b>BookNow</b></span>
+      <span>Fictional appointments · No charges</span>
+    </footer>
+  </body>
+</html>

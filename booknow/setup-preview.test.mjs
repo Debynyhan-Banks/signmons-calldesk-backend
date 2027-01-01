@@ -32,6 +32,7 @@ const recovery = "/api/recovery-demo/cedar-air/";
 const cancellation = "/api/cancel-demo/cedar-air/";
 const contact = "/api/contact-demo/cedar-air";
 const inbox = "/api/inbox-demo/cedar-air";
+const reminder = "/api/reminder-demo/cedar-air/";
 const confirmVisit = (intent) => ({ intent, revision: 2, accepted: true });
 const startRecovery = () => ({
   action: "start",
@@ -179,6 +180,9 @@ test("Office identity is server-owned for the page, API, approvals and historica
       ["/cancel-demo/cedar-air"],
       ["/contact-demo/cedar-air"],
       ["/inbox-demo/cedar-air"],
+      ["/reminder-demo/cedar-air"],
+      [reminder + "basic"],
+      [reminder + "plus", "POST", { action: "reset", version: randomUUID() }],
       [inbox],
       [inbox, "POST", { action: "approve", id: "RQ-101" }],
       [inbox, "POST", { action: "confirm", id: "RQ-101" }],
@@ -276,6 +280,8 @@ test("A direct link opens the office shell without exposing the API to another s
   assert.equal(await navigate(contact), 403);
   assert.equal(await navigate("/inbox-demo/cedar-air"), 200);
   assert.equal(await navigate(inbox), 403);
+  assert.equal(await navigate("/reminder-demo/cedar-air"), 200);
+  assert.equal(await navigate(reminder + "basic"), 403);
   assert.equal(await navigate(cancellation + "open"), 403);
   assert.equal(await navigate(eligibility), 403);
   assert.equal(await navigate("/setup/maple-air"), 404);
@@ -690,7 +696,7 @@ async function visitHost(file) {
     const server=createSetupServer({store,context:CEDAR,
       visitFile:process.argv[1],recoveryFile:process.argv[1]+".recovery",
       cancelFile:process.argv[1]+".cancel",contactFile:process.argv[1]+".contact",
-      inboxFile:process.argv[1]+".inbox"});
+      inboxFile:process.argv[1]+".inbox",reminderFile:process.argv[1]+".reminder"});
     process.once("disconnect",()=>server.close(()=>store.close()));
     server.listen(0,"127.0.0.1",()=>process.send(server.address().port));`;
   const child = spawn(
@@ -1388,6 +1394,220 @@ test("A lost cancellation reply holds through restart. New travel work prevents 
   const final = await open();
   assert.deepEqual((await final.call(busy)).data, conflict.data);
   assert.deepEqual((await final.call(path)).data, restored);
+});
+
+test("Reminder choices stay within the selected Cedar example and never change booking records", async (t) => {
+  const setup = fixture(t);
+  const call = await office(t, setup, CEDAR);
+  const before = setup.list(CEDAR, "cedar-air");
+  for (const path of [
+    "/reminder-demo/maple-air",
+    "/api/reminder-demo/maple-air/basic",
+    reminder,
+    reminder + "basic?plan=plus",
+    reminder + "other",
+    "/reminder-store.mjs",
+    "/tmp/booknow-s05/reminder.sqlite",
+  ])
+    assert.equal((await call(path)).status, 404);
+  const basic = reminder + "basic",
+    plus = reminder + "plus";
+  const first = (await call(basic)).data;
+  const other = (await call(plus)).data;
+  assert.notEqual(first.reference, other.reference);
+  for (const item of [first, other]) {
+    assert.equal(item.status, "BOOKED");
+    assert.equal(item.text, false);
+    assert.equal(item.email, true);
+    assert.equal(item.followUp, "NONE");
+    assert.deepEqual(item.reminders, [
+      {
+        channel: "email",
+        state: "SCHEDULED",
+        due: new Date(Date.parse(item.start) - 86400000).toISOString(),
+      },
+    ]);
+  }
+  const change = {
+    action: "save",
+    version: first.version,
+    email: false,
+    text: false,
+  };
+  assert.equal((await call(basic, "PUT", change)).status, 405);
+  assert.equal(
+    (await call(basic, "POST", change, { origin: "https://example.invalid" }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await call(basic, "POST", change, { "content-type": "text/plain" }))
+      .status,
+    400,
+  );
+  for (const bad of [
+    "{",
+    { ...change, text: true },
+    { ...change, plan: "plus" },
+    { ...change, contact: "sample" },
+    { ...change, company: "maple-air" },
+    { ...change, reference: other.reference },
+    { ...change, action: "send" },
+  ])
+    assert.deepEqual((await call(basic, "POST", bad)).data, {
+      code: "INVALID_REMINDER",
+    });
+  assert.deepEqual((await call(plus, "POST", change)).data, { code: "STALE" });
+  assert.deepEqual((await call(basic)).data, first);
+  const saved = (await call(basic, "POST", change)).data;
+  assert.equal(saved.reminders[0].state, "STOPPED");
+  assert.equal(saved.reference, first.reference);
+  assert.deepEqual((await call(plus)).data, other);
+  assert.deepEqual(setup.list(CEDAR, "cedar-air"), before);
+  assert.equal((await call(visit)).data.available, true);
+  assert.equal(
+    (await call(contact, "POST", contactActions().status)).data.state,
+    "READY",
+  );
+  assert(
+    (await call(inbox)).data.requests.every(
+      (row) => row.status === "REQUESTED",
+    ),
+  );
+});
+
+function reminderRows(file) {
+  const db = new DatabaseSync(file + ".reminder", { readOnly: true });
+  try {
+    const rows = db
+      .prepare(
+        "SELECT channel,due,state FROM reminders WHERE plan='plus' ORDER BY due,channel",
+      )
+      .all();
+    const record = db
+      .prepare(
+        "SELECT reference,version,email,text,moved FROM reminder_visits WHERE plan='plus'",
+      )
+      .get();
+    return { record: { ...record }, rows: rows.map((row) => ({ ...row })) };
+  } finally {
+    db.close();
+  }
+}
+
+test("Two reminder processes cannot restore opted-out texts or apply an old result to a moved visit", async (t) => {
+  const { file, open, stop } = visitProcesses(t);
+  const [a, b] = await Promise.all([open(), open()]);
+  const path = reminder + "plus";
+  const read = async (host) => (await host.call(path)).data;
+  const post = (host, body) => host.call(path, "POST", body);
+  const stale = async (host, body) => {
+    const result = await post(host, body);
+    assert.equal(result.status, 409);
+    assert.deepEqual(result.data, { code: "STALE" });
+  };
+  const initial = await read(a);
+  const optIn = {
+    action: "save",
+    version: initial.version,
+    email: true,
+    text: true,
+  };
+  const accepted = (await post(a, optIn)).data;
+  assert.deepEqual(await read(b), accepted);
+  const oldText = {
+    action: "noReply",
+    version: accepted.version,
+    channel: "text",
+    due: accepted.reminders[1].due,
+  };
+  const stopped = (
+    await post(b, { ...optIn, version: accepted.version, text: false })
+  ).data;
+  await stale(a, optIn);
+  await stale(a, { ...optIn, version: accepted.version, email: false });
+  await stale(a, oldText);
+  await stale(a, { ...oldText, version: stopped.version });
+  assert.deepEqual(await read(a), stopped);
+  assert.deepEqual(
+    stopped.reminders.map((r) => r.state),
+    ["SCHEDULED", "STOPPED"],
+  );
+  const move = { action: "move", version: stopped.version };
+  const raced = await Promise.all([post(a, move), post(b, move)]);
+  assert.deepEqual(raced.map((r) => r.status).sort(), [200, 409]);
+  const moved = raced.find((r) => r.status === 200).data;
+  assert.equal(moved.reference, initial.reference);
+  assert.equal(moved.status, "BOOKED");
+  assert.equal(moved.start, "2027-02-02T14:30:00.000Z");
+  assert.deepEqual(moved.reminders, [
+    { channel: "email", due: "2027-01-25T14:30:00.000Z", state: "STOPPED" },
+    { channel: "text", due: "2027-01-25T14:30:00.000Z", state: "STOPPED" },
+    { channel: "email", due: "2027-02-01T14:30:00.000Z", state: "SCHEDULED" },
+  ]);
+  await stale(b, { ...oldText, channel: "email", version: moved.version });
+  const noReply = {
+    ...oldText,
+    channel: "email",
+    version: moved.version,
+    due: moved.reminders[2].due,
+  };
+  const flagged = (await post(a, noReply)).data;
+  assert.equal(flagged.followUp, "NO_REPLY");
+  assert.equal(flagged.status, "BOOKED");
+  assert.equal(flagged.reference, initial.reference);
+  await stop();
+  const expected = {
+    record: {
+      reference: flagged.reference,
+      version: flagged.version,
+      email: 1,
+      text: 0,
+      moved: 1,
+    },
+    rows: flagged.reminders,
+  };
+  assert.deepEqual(reminderRows(file), expected);
+  const host = await open();
+  assert.deepEqual(await read(host), flagged);
+  await stale(host, noReply);
+  assert.deepEqual(reminderRows(file), expected);
+});
+
+test("Competing reminder outcomes persist once and an older tab cannot edit a replacement example", async (t) => {
+  const { open, stop } = visitProcesses(t);
+  const [a, b] = await Promise.all([open(), open()]);
+  const path = reminder + "basic";
+  const initial = (await a.call(path)).data;
+  const event = {
+    version: initial.version,
+    channel: "email",
+    due: initial.reminders[0].due,
+  };
+  const outcomes = await Promise.all([
+    a.call(path, "POST", { ...event, action: "fail" }),
+    b.call(path, "POST", { ...event, action: "noReply" }),
+  ]);
+  assert.deepEqual(outcomes.map((r) => r.status).sort(), [200, 409]);
+  const winner = outcomes.findIndex((r) => r.status === 200);
+  const state = outcomes[winner].data;
+  assert.equal(state.followUp, winner === 0 ? "FAILED" : "NO_REPLY");
+  assert.equal(state.reminders[0].state, state.followUp);
+  assert.equal(state.reference, initial.reference);
+  assert.equal(state.status, "BOOKED");
+  await stop();
+  const { call } = await open();
+  assert.deepEqual((await call(path)).data, state);
+  const reset = { action: "reset", version: state.version };
+  const fresh = (await call(path, "POST", reset)).data;
+  assert.notEqual(fresh.reference, state.reference);
+  assert.equal(fresh.followUp, "NONE");
+  assert.equal((await call(path, "POST", reset)).status, 409);
+  assert.equal(
+    (await call(path, "POST", { ...event, action: "fail" })).status,
+    409,
+  );
+  assert.deepEqual((await call(path)).data, fresh);
 });
 
 test("Office review uses the approved tune-up and includes the last minute of travel", () => {

@@ -1,0 +1,224 @@
+/* Share the Cedar brand with the booking receipt. */
+#samples,
+.plans,
+.heading,
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#samples {
+  padding: 14px var(--gutter);
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.plans {
+  background: var(--tint);
+  padding: 4px;
+  border-radius: 12px;
+  gap: 2px;
+}
+.plans button {
+  border: none;
+  background: transparent;
+  padding-inline: 27px;
+}
+.plans button[aria-pressed="true"],
+#save {
+  background: var(--pine);
+  color: white;
+  border-color: transparent;
+}
+button:disabled,
+#save:disabled {
+  background: #dce7dd;
+  color: #4b6157;
+}
+#save:enabled:hover {
+  background: var(--ink);
+}
+#summary {
+  grid-template-columns: 1fr 1fr;
+}
+.heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.heading span {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--pine);
+  background: #dceee2;
+  padding: 5px 10px;
+  border-radius: 18px;
+}
+#booking::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--pine);
+  vertical-align: 2px;
+}
+.subtitle {
+  margin-top: 7px;
+}
+#reference {
+  display: inline;
+  font-size: inherit;
+  font-weight: 600;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+form {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+legend {
+  font-size: 18px;
+  font-weight: 650;
+  margin-bottom: 5px;
+  padding: 0;
+}
+label {
+  padding: 10px 0;
+  align-items: center;
+  font-size: 16px;
+}
+#permission,
+#noResend,
+.tip,
+#unsaved {
+  font-size: 14px;
+  margin-top: 7px;
+}
+#unsaved {
+  color: #704107;
+}
+.buttons {
+  flex-wrap: wrap;
+  margin-top: 15px;
+}
+.buttons button {
+  flex: 1 1 auto;
+  padding-inline: 10px;
+}
+form button {
+  min-height: 48px;
+}
+#reminders {
+  gap: 12px;
+}
+#reminders li,
+#followUp {
+  display: block;
+  background: white;
+  border: 1px solid var(--line);
+  border-left: 4px solid #80ae8d;
+  padding: 13px 16px;
+  border-radius: 5px 12px 12px 5px;
+}
+li .heading strong {
+  color: var(--ink);
+  font-size: 16px;
+}
+li p,
+#moveHint {
+  margin-top: 5px;
+}
+li .buttons {
+  margin-top: 11px;
+}
+#reminders [data-state="STOPPED"] {
+  border-left-color: #91a29c;
+}
+[data-state="STOPPED"] span {
+  color: #4a5b55;
+  background: #edf1ef;
+}
+#followUp,
+[data-state="NO_REPLY"] span,
+[data-state="FAILED"] span {
+  color: #704107;
+  background: #fff0ce;
+}
+#followUp {
+  border-color: #efd7a4;
+  border-left-color: #bf7830;
+  margin-bottom: 12px;
+}
+#followUp p {
+  color: inherit;
+  margin-top: 4px;
+}
+#move {
+  width: 100%;
+}
+#moveHint {
+  font-size: 14px;
+}
+#result {
+  padding: 12px var(--gutter);
+  background: #dceee2;
+  color: var(--ink);
+}
+#result:focus-visible,
+#error:focus-visible {
+  outline-offset: -4px;
+}
+#result,
+#error {
+  scroll-margin-top: 15px;
+}
+@media (max-width: 840px) {
+  #summary {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 610px) {
+  .banner svg {
+    width: 45%;
+    right: 0;
+  }
+  .banner p {
+    max-width: 55%;
+  }
+  #samples {
+    display: block;
+    padding-block: 10px;
+  }
+  .plans button {
+    flex: 1;
+  }
+  #samples p {
+    margin-top: 6px;
+    font-size: 14px;
+  }
+  .subtitle {
+    font-size: 14px;
+  }
+}
+@media (max-width: 385px) {
+  .brand {
+    font-size: 20px;
+  }
+  #reminders li {
+    padding: 10px;
+  }
+  .buttons {
+    gap: 7px;
+  }
+  .buttons button {
+    font-size: 14px;
+    padding-inline: 7px;
+  }
+}

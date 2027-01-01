@@ -2,6 +2,16 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 5 · Test reminder changes
+
+Run `node booknow/setup-preview.mjs` with Node 24. Choose **Test Cedar & Air visit reminders** in [setup](http://127.0.0.1:4189/setup/cedar-air). The two independent fictional visits start with prior permission for email reminders. Phone verification alone never enables texts. Basic covers email reminders. Plus can also add a text for this visit.
+
+**Review.** Open [Cedar & Air visit reminders](http://127.0.0.1:4189/reminder-demo/cedar-air). On **Basic**, select **Delivery failed** for email. Check that the office sees a follow-up and the visit stays booked. Switch to **Plus**. Check **Text me a reminder**, then **Save preferences** and **Simulate reschedule**. The old reminders should stop. Uncheck texts, save and choose **No reply** on the new email. Select **Refresh**. Expect the same booking reference, a follow-up and no active reminders. **New example** resets only the selected sample.
+
+**Try a stale change.** Open Plus in two tabs on a fresh sample. In one tab save a text opt-in, then turn it off and save again. Try to enable texts in the older tab. It must ask you to refresh. After refreshing, the text reminder should still be stopped.
+
+The ignored `tmp/booknow-s05/reminder.sqlite` persists both examples across restarts. One reminder per permitted channel is due 24 hours before a visit. Changes simulate the result of a completed move. The original booking examples remain separate. A failed or unanswered reminder stays in the history without an automatic retry. No contact details, timers, dispatch, calendar changes, fees or real customer records. [T15 evidence](../evidence/APP-035/t15.md).
+
 ## Sprint 5 · Route office requests
 
 Run `node booknow/setup-preview.mjs` with Node 24. Choose **Open the Cedar & Air request inbox** from [setup](http://127.0.0.1:4189/setup/cedar-air). Two fictional households have already passed a simulated phone check. You play the office and the customer in this local exercise.
@@ -181,6 +191,7 @@ node booknow/recovery-browser-qa.mjs
 node booknow/cancel-browser-qa.mjs
 node booknow/contact-browser-qa.mjs
 node booknow/inbox-browser-qa.mjs
+node booknow/reminder-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.
