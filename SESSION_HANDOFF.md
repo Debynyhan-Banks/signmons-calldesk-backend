@@ -1,6 +1,18 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S04-T10` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S04-T11` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T11 ready for review.** Debynyhan Banks said “I reviewed it proceed with sprint 4 section 2”. The Cedar & Air office recovered a lost calendar reply and a failed final save without adding a second event. A newly busy time stayed unavailable. An unresolved lookup kept the visit pending and its time held. Sprint 4 has 2/3 sections verified locally. The original plan is at 11/30 and the separate multi-trade extension is 3/3. APP-035 is the sole Now ticket. CallDesk remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
+
+**Review.** Open the [Cedar & Air recovery demo](http://127.0.0.1:4189/recovery-demo/cedar-air). For each fresh example, agree to the sample $99 fee and select **Start test visit**. For **Lost reply**, note the reference. **Refresh** keeps it pending. **Check calendar** confirms the same reference with one attempt to add the event. **Save failed** also confirms after a check. **Time taken** is unavailable with zero attempts. In **No match yet**, check twice and reload. The time stays held with no confirmation. Used examples retain their results.
+
+**Evidence.** [Recovery evidence](evidence/APP-035/t11.md) · [Guide](booknow/README.md#sprint-4--recover-missing-replies). The backend specialist built the reservation and calendar stores. The frontend specialist delivered the office view and homeowner preview. Independent QA tested competing tabs, missing responses and restarts. The lead integrated shared visit rules and HTTP routes, compared physical records after concurrent requests and restarts, and updated governance and the planner. The starting commits were backend `98f2759` and governance `22c0529`.
+
+**Checks.** 99 BookNow tests, 11 Chrome suites, 33 governance tests and 2,746 backend tests across 134 suites passed. Three optional database tests were skipped. Build, lint, formatting, schema validation, architecture, both baselines, documentation, links and whitespace passed. The scheduler comparison covered 5,940 eligibility cases and 16 overlaps. SHA-256 checks confirmed the saved office setup and T10 visit stayed unchanged.
+
+**Handoff.** Stop for owner review. No local blocker. T12 remains unstarted. Verify that cancellation frees the right time only after the result is known and that a repeated cancellation leaves a replacement visit intact. T11 uses an independent local calendar substitute. Unknown results can hold time indefinitely. No live provider, customer, message, payment, appointment or deployment. Google G12 remains 0/5. Keep the provisional 4–6 week forecast for an assisted pilot and 8–10 weeks for repeatable setup. External recovery remains unverified. For rollback, stop the preview, preserve the setup and visit files including both recovery databases, revert only the paired T11 commits and restart T10 with copies of the earlier fixtures.
+
+**Earlier T10 checkpoint**
 
 **January 1, 2027 · T10 ready for review.** Debynyhan Banks said “Great proceed” after the Sprint 3 handoff named Sprint 4 booking integrity. One Cedar & Air test booking produced one job and one local calendar entry. Competing tabs, a retry and a process restart preserved one reference, time and fee. Sprint 4 is 1/3. The original plan has 10/30 tasks verified locally and the separate multi-trade extension is 3/3. APP-035 remains the sole Now ticket. CallDesk stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
 

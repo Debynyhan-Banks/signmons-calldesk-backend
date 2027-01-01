@@ -225,6 +225,7 @@ h1 span {
   color: #912e15;
 }
 #checkEligibility,
+#recoveryDemo,
 #visitDemo,
 #capacityDemo {
   width: fit-content;
@@ -233,6 +234,7 @@ h1 span {
   text-underline-offset: 3px;
 }
 #checkEligibility:not([hidden]),
+#recoveryDemo:not([hidden]),
 #visitDemo:not([hidden]),
 #capacityDemo:not([hidden]),
 #returnToOffice {

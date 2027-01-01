@@ -9,6 +9,7 @@ import { getQuestions } from "./setup-questions.mjs";
 import { sampleSchedule } from "./openings.mjs";
 import { openCapacityStore } from "./capacity-store.mjs";
 import { openVisitStore } from "./visit-store.mjs";
+import { openRecoveryStore } from "./recovery-store.mjs";
 import {
   evaluatePreview,
   isDemoCompany,
@@ -22,6 +23,8 @@ const questions = Object.fromEntries(
 );
 
 const assets = new Map([
+  ["/recovery.css", ["recovery.css", "text/css"]],
+  ["/recovery.js", ["recovery.js", "text/javascript"]],
   ["/visit.css", ["visit.css", "text/css"]],
   ["/visit.js", ["visit.js", "text/javascript"]],
   ["/capacity.css", ["capacity.css", "text/css"]],
@@ -36,6 +39,8 @@ const assets = new Map([
 const collection = /^\/api\/setup\/([a-z-]+)\/(catalog|services)$/;
 const capacityRoute = /^\/api\/capacity-demo\/cedar-air\/(overlap|limit)$/;
 const visitPage = /^\/visit-demo\/cedar-air(?:\/office)?$/;
+const recoveryRoute =
+  /^\/api\/recovery-demo\/cedar-air\/(timeout|changed|save|unknown)$/;
 const visitRoute =
   /^\/api\/visit-demo\/cedar-air(?:\/(office|confirm|status))?$/;
 const eligibility =
@@ -91,7 +96,13 @@ function validVisitRequest(body, action) {
   );
 }
 
-export function createSetupServer({ store, context, readSchedule, visitFile }) {
+export function createSetupServer({
+  store,
+  context,
+  readSchedule,
+  visitFile,
+  recoveryFile,
+}) {
   const samples = new Map();
   // Only Cedar's fictional office and the matching homeowner demo share
   // these days. Private offers and all saved setup data stay independent.
@@ -102,6 +113,8 @@ export function createSetupServer({ store, context, readSchedule, visitFile }) {
   // reset must never reopen a confirmed time or remove a durable record.
   let visits;
   const testVisits = () => (visits ??= openVisitStore(visitFile));
+  let recovery;
+  const officeRecovery = () => (recovery ??= openRecoveryStore(recoveryFile));
   function demoOffers(company) {
     // Cedar's local owner hosts the review. A demo slug never grants access
     // to another office, and cached examples still require the owner check.
@@ -129,8 +142,9 @@ export function createSetupServer({ store, context, readSchedule, visitFile }) {
         req.url,
       );
     const visit = get && visitPage.test(req.url);
+    const recoveryPage = get && req.url === "/recovery-demo/cedar-air";
     const navigation =
-      (page || visit) &&
+      (page || visit || recoveryPage) &&
       req.headers["sec-fetch-mode"] === "navigate" &&
       req.headers["sec-fetch-dest"] === "document";
     if (
@@ -145,9 +159,24 @@ export function createSetupServer({ store, context, readSchedule, visitFile }) {
     try {
       if (get && assets.has(req.url))
         return await asset(res, ...assets.get(req.url));
-      if (visit) {
+      if (visit || recoveryPage) {
         store.read(context, "cedar-air");
-        return await asset(res, "visit.html", "text/html");
+        return await asset(
+          res,
+          visit ? "visit.html" : "recovery.html",
+          "text/html",
+        );
+      }
+      const recoveryMatch = recoveryRoute.exec(req.url);
+      if (recoveryMatch) {
+        if (!get && req.method !== "POST")
+          return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
+        const body = get ? null : await input(req);
+        store.read(context, "cedar-air");
+        const scenario = recoveryMatch[1];
+        if (get) return json(res, 200, officeRecovery().read(scenario));
+        if (!body) return json(res, 400, { code: "INVALID_RECOVERY" });
+        return json(res, 200, officeRecovery().act(scenario, body));
       }
       const visitMatch = visitRoute.exec(req.url);
       if (visitMatch) {
@@ -257,6 +286,7 @@ export function createSetupServer({ store, context, readSchedule, visitFile }) {
   });
   server.once("close", () => capacity?.close());
   server.once("close", () => visits?.close());
+  server.once("close", () => recovery?.close());
   return server;
 }
 
@@ -273,6 +303,7 @@ if (
     store,
     context: CEDAR,
     visitFile: fileURLToPath(new URL("test-visit.sqlite", visitDir)),
+    recoveryFile: fileURLToPath(new URL("recovery.sqlite", visitDir)),
   });
   server.on("close", () => store.close());
   server.listen(4189, "127.0.0.1", () =>

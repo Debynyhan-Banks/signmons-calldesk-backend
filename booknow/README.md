@@ -2,6 +2,21 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 4 · Recover missing replies
+
+With Node 24, run `node booknow/setup-preview.mjs` and open the [Cedar & Air recovery demo](http://127.0.0.1:4189/recovery-demo/cedar-air) or select **Check a pending Cedar & Air visit** from [setup](http://127.0.0.1:4189/setup/cedar-air). This is a local office exercise. Each tab of the demo represents an independent Tuesday. All use a $99 diagnostic from 9:30 to 10:30 a.m. Eastern plus 30 minutes of travel. No real appointment, verification, payment or notification.
+
+For a fresh example, check the sample fee agreement and select **Start test visit**. **Refresh** only reads the saved state. **Check calendar** looks up the original event and can finish a matching pending visit. It never adds a second event.
+
+| Example                   | After starting | What to verify                                                                                                           |
+| ------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Lost reply · January 19   | Pending        | Note the reference. Reload, then check the calendar. Expect confirmation with the same reference and one create attempt. |
+| Time taken · January 26   | Unavailable    | The office’s new conflict prevents a booking. No hold for this visit and zero create attempts.                           |
+| Save failed · February 2  | Pending        | The calendar saved one event. Check it to complete one matching job.                                                     |
+| No match yet · February 9 | Pending        | Check twice and reload. The time stays held. No job or confirmation.                                                     |
+
+Each case persists in `tmp/booknow-s04/recovery.sqlite` and its separate `.calendar` file. If someone has already used an example, review its current state. The [browser suite](recovery-browser-qa.mjs) runs fresh cases in a temporary directory. Keep the preview private. See [results and screenshots](../evidence/APP-035/t11.md).
+
 ## Sprint 4 · Confirm a test visit
 
 Run `node booknow/setup-preview.mjs` with Node 24 in the focused backend. Refresh old tabs. The [Cedar & Air test visit](http://127.0.0.1:4189/visit-demo/cedar-air) is a private loopback demo. It uses a fixed sample household and a different Tuesday from the capacity exercise. There is no real phone check, text, calendar connection, dispatch or payment.
@@ -130,6 +145,7 @@ node booknow/eligibility-browser-qa.mjs
 node booknow/openings-browser-qa.mjs
 node booknow/capacity-browser-qa.mjs
 node booknow/visit-browser-qa.mjs
+node booknow/recovery-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

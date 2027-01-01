@@ -2,18 +2,8 @@
 // this local transaction. An external calendar would not share that guarantee.
 import { randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { sampleApprovals } from "./eligibility-preview.mjs";
-import { checkEligibility } from "./eligibility.mjs";
-import { calculateOpenings, sampleSchedule } from "./openings.mjs";
+import { visitSample } from "./visit-sample.mjs";
 
-const company = "cedar-air";
-const home = {
-  zip: "44113",
-  addressId: "cedar-home",
-  propertyType: "RESIDENTIAL",
-  urgency: "STANDARD",
-  system: "HEATING",
-};
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -28,34 +18,6 @@ function validateIntent(intent) {
 
 function requireMatch(condition) {
   if (!condition) throw new Error("Unverified sample visit");
-}
-
-function after(iso, minutes) {
-  return new Date(Date.parse(iso) + minutes * 60_000).toISOString();
-}
-
-// Move the whole sample by one week, still in Eastern standard time. These
-// records never consume time in the independent Sprint 3 capacity exercise.
-function crewDay(records) {
-  const day = sampleSchedule();
-  const nextWeek = (value) => after(value, 7 * 24 * 60);
-  day.now = nextWeek(day.now);
-  day.date = day.now.slice(0, 10);
-  for (const key of ["officeWork", "calendarBusy", "protectedTime", "requests"])
-    for (const item of day[key]) {
-      item.start = nextWeek(item.start);
-      item.end = nextWeek(item.end);
-    }
-  if (records) {
-    const { job, event } = records;
-    day.calendarBusy.push({ start: event.start, end: event.end });
-    day.officeWork.push({
-      source: "online",
-      start: job.start,
-      end: after(job.end, day.travelMinutes),
-    });
-  }
-  return day;
 }
 
 // Persist a separate snapshot in each record so divergence is detectable.
@@ -106,29 +68,8 @@ export function openVisitStore(filename = ":memory:") {
 }
 
 function prepareStore(db) {
-  const approval = sampleApprovals(company).find(
-    (row) => row.company === company && row.serviceId === "primary",
-  )?.approved;
-  const { revision, terms } = approval;
-  const {
-    businessName,
-    serviceName,
-    feeCents,
-    timeZone,
-    calendarOwner,
-    durationMinutes,
-  } = terms;
-  const start = "2027-01-12T14:30:00.000Z";
-  const visit = {
-    company,
-    businessName,
-    serviceName,
-    revision,
-    feeCents,
-    start,
-    end: after(start, durationMinutes),
-    timeZone,
-  };
+  const { visit, crew: calendarOwner, available } = visitSample(1);
+  const { revision } = visit;
 
   const bookings = db.prepare("SELECT * FROM bookings LIMIT 2");
   const jobs = db.prepare("SELECT * FROM jobs LIMIT 2");
@@ -175,19 +116,6 @@ function prepareStore(db) {
       job: { ...receipt(job), jobId: job.jobId },
       event: { ...receipt(event), jobId: event.jobId, eventId: event.eventId },
     };
-  }
-
-  function available(records) {
-    requireMatch(checkEligibility({ company, terms, ...home }) === "ELIGIBLE");
-    const { openings } = calculateOpenings(crewDay(records), {
-      company,
-      calendarOwner,
-      timeZone,
-      durationMinutes,
-    });
-    return openings.some(
-      (slot) => slot.start === start && slot.end === visit.end,
-    );
   }
 
   // The writer lock precedes the availability check. Readers also need a

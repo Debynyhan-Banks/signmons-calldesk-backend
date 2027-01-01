@@ -1,0 +1,244 @@
+/* Shared Cedar theme, banner and controls are in visit.css. */
+.toolbar,
+#cases,
+#refresh,
+.top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.toolbar,
+.top {
+  justify-content: space-between;
+}
+.toolbar {
+  padding: 15px var(--gutter);
+  border-bottom: 1px solid var(--line);
+}
+#cases {
+  background: var(--tint);
+  border-radius: 12px;
+  gap: 3px;
+  padding: 4px;
+}
+#cases button,
+#refresh {
+  background: transparent;
+  border-color: transparent;
+}
+#cases button:enabled:hover,
+#refresh:enabled:hover {
+  background: #dfebe0;
+}
+#cases [aria-pressed="true"],
+#start,
+#check {
+  color: white;
+  background: var(--pine);
+  border-color: transparent;
+}
+#cases [aria-pressed="true"]:enabled:hover,
+#start:enabled:hover,
+#check:enabled:hover {
+  background: var(--ink);
+}
+#start,
+#check {
+  width: 100%;
+  font-size: 16px;
+  min-height: 48px;
+}
+#start:disabled {
+  color: #4b6157;
+  background: #dce7dd;
+}
+#panel {
+  display: grid;
+  grid-template-columns: 53% 47%;
+}
+.activity {
+  border-left: 1px solid var(--line);
+  background: var(--tint);
+}
+#status {
+  display: inline-block;
+  background: #e0eee4;
+  border-radius: 20px;
+  padding: 5px 11px;
+  color: var(--pine);
+  font-size: 14px;
+}
+[data-state="PENDING"] #status {
+  background: #ffedca;
+  color: #754205;
+}
+[data-state="UNAVAILABLE"] #status {
+  background: #fce4d7;
+  color: #8c3610;
+}
+#tracking {
+  font-size: 14px;
+  color: var(--muted);
+}
+#reference {
+  color: var(--ink);
+  font-size: clamp(17px, 4.8vw, 21px);
+  margin-bottom: 0;
+  letter-spacing: 0.02em;
+}
+#service {
+  margin: 15px 0 10px;
+}
+#time {
+  margin-top: 2px;
+}
+.terms-line {
+  margin-top: 8px;
+}
+#fee {
+  color: var(--ink);
+}
+#message {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 16px;
+  color: var(--ink);
+  font-size: 16px;
+}
+#review,
+#check {
+  margin-top: 16px;
+}
+.counters {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 4px;
+  font-size: 15px;
+  margin-top: 10px;
+}
+.counters dt,
+.counters dd {
+  padding: 10px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.counters dt {
+  font-weight: 400;
+}
+.counters dd {
+  font-weight: 700;
+  text-align: right;
+  color: var(--pine);
+}
+.preview {
+  margin-top: 20px;
+  padding: 15px 17px;
+  background: white;
+  border-radius: 5px 12px 12px 5px;
+  border-left: 4px solid #80b194;
+}
+[data-state="PENDING"] .preview {
+  border-left-color: #d5902f;
+}
+.preview h3 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+#customer {
+  color: var(--ink);
+}
+#identifiers dl {
+  grid-template-columns: 1fr;
+  gap: 3px;
+}
+#identifiers dd {
+  margin-bottom: 8px;
+}
+#identifiers dd:last-child {
+  margin-bottom: 0;
+}
+@media (max-width: 840px) {
+  #panel {
+    grid-template-columns: 1fr;
+  }
+  .activity {
+    border-top: 1px solid var(--line);
+    border-left: none;
+  }
+  .toolbar button {
+    padding-inline: 10px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 665px) {
+  .toolbar {
+    gap: 6px;
+    padding: 10px 12px;
+  }
+  #cases {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    flex: 1;
+    gap: 2px;
+  }
+  .toolbar button {
+    padding-inline: 4px;
+  }
+  #refresh {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .banner {
+    overflow: hidden;
+  }
+  .banner svg {
+    right: 0;
+  }
+  #service {
+    margin-top: 12px;
+    margin-bottom: 9px;
+  }
+  #time,
+  .terms-line {
+    font-size: 14px;
+  }
+  #message {
+    font-size: 15px;
+    margin-top: 13px;
+    padding-top: 13px;
+  }
+  #check,
+  #review {
+    margin-top: 12px;
+  }
+  .activity h2 {
+    font-size: 19px;
+  }
+  .counters {
+    margin-top: 6px;
+    font-size: 14px;
+  }
+  .counters dt,
+  .counters dd {
+    padding: 8px 0;
+  }
+  .preview {
+    margin-top: 15px;
+    padding: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .toolbar {
+    padding: 8px;
+    gap: 3px;
+  }
+  .toolbar button,
+  #status,
+  #tracking {
+    font-size: 13px;
+  }
+  #cases button {
+    padding-inline: 2px;
+  }
+}

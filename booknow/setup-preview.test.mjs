@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createSetupServer } from "./setup-preview.mjs";
 import { sampleSchedule } from "./openings.mjs";
+import { visitSample } from "./visit-sample.mjs";
 import { openRequestStore } from "./request-store.mjs";
 import { getTemplate } from "./setup-catalog.mjs";
 import { getQuestions } from "./setup-questions.mjs";
@@ -27,7 +28,12 @@ const treeDemo = "/api/eligibility-demo/oak-valley";
 const pestDemo = "/api/eligibility-demo/clover-pest";
 const capacity = "/api/capacity-demo/cedar-air/";
 const visit = "/api/visit-demo/cedar-air";
+const recovery = "/api/recovery-demo/cedar-air/";
 const confirmVisit = (intent) => ({ intent, revision: 2, accepted: true });
+const startRecovery = () => ({
+  action: "start",
+  ...confirmVisit(randomUUID()),
+});
 const house = {
   serviceId: primary,
   revision: 2,
@@ -166,6 +172,14 @@ test("Office identity is server-owned for the page, API, approvals and historica
       ["/capacity-demo/cedar-air"],
       ["/visit-demo/cedar-air"],
       ["/visit-demo/cedar-air/office"],
+      ["/recovery-demo/cedar-air"],
+      [recovery + "timeout"],
+      [recovery + "save", "POST", startRecovery()],
+      [
+        recovery + "unknown",
+        "POST",
+        { action: "check", reference: "BN-01234567" },
+      ],
       [visit],
       [visit + "/office"],
       [visit + "/status", "POST", { intent: randomUUID() }],
@@ -238,6 +252,8 @@ test("A direct link opens the office shell without exposing the API to another s
   assert.equal(await navigate("/visit-demo/cedar-air"), 200);
   assert.equal(await navigate("/visit-demo/cedar-air/office"), 200);
   assert.equal(await navigate(visit + "/office"), 403);
+  assert.equal(await navigate("/recovery-demo/cedar-air"), 200);
+  assert.equal(await navigate(recovery + "timeout"), 403);
   assert.equal(await navigate(eligibility), 403);
   assert.equal(await navigate("/setup/maple-air"), 404);
   assert.equal(await navigate(route), 403);
@@ -641,14 +657,15 @@ test("Only consent to the reviewed visit can create a booking in the Cedar sampl
 });
 
 // Launch the real setup HTTP handler in separate Node processes. Each process
-// has its own setup fixture and only shares the disposable visit database.
+// has its own setup fixture and shares only disposable sample databases.
 async function visitHost(file) {
   const preview = new URL("./setup-preview.mjs", import.meta.url);
   const setup = new URL("./setup-store.mjs", import.meta.url);
   const program = `import { createSetupServer } from ${JSON.stringify(preview.href)};
     import { CEDAR, openSetupStore } from ${JSON.stringify(setup.href)};
     const store=openSetupStore(":memory:");
-    const server=createSetupServer({store,context:CEDAR,visitFile:process.argv[1]});
+    const server=createSetupServer({store,context:CEDAR,
+      visitFile:process.argv[1],recoveryFile:process.argv[1]+".recovery"});
     process.once("disconnect",()=>server.close(()=>store.close()));
     server.listen(0,"127.0.0.1",()=>process.send(server.address().port));`;
   const child = spawn(
@@ -675,7 +692,7 @@ async function visitHost(file) {
   };
 }
 
-test("Independent HTTP processes compete, restart and replay one matching visit, job and event", async (t) => {
+function visitProcesses(t) {
   const dir = mkdtempSync(join(tmpdir(), "booknow-visit-host-"));
   const file = join(dir, "visit.sqlite");
   const running = [];
@@ -686,10 +703,24 @@ test("Independent HTTP processes compete, restart and replay one matching visit,
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  const left = await visitHost(file);
-  running.push(left);
-  const right = await visitHost(file);
-  running.push(right);
+  return {
+    file,
+    async open() {
+      const host = await visitHost(file);
+      running.push(host);
+      return host;
+    },
+    async stop() {
+      await Promise.all(running.map((host) => host.close()));
+      running.length = 0;
+    },
+  };
+}
+
+test("Independent HTTP processes compete, restart and replay one matching visit, job and event", async (t) => {
+  const { file, open, stop } = visitProcesses(t);
+  const left = await open();
+  const right = await open();
   const hosts = [left, right],
     intents = [randomUUID(), randomUUID()];
   const terms = (await left.call(visit)).data;
@@ -716,10 +747,8 @@ test("Independent HTTP processes compete, restart and replay one matching visit,
     event: { ...receipt, jobId, eventId },
   });
   assert.deepEqual(receipt, { ...terms.visit, reference: receipt.reference });
-  await Promise.all(hosts.map((host) => host.close()));
-  running.length = 0;
-  const restarted = await visitHost(file);
-  running.push(restarted);
+  await stop();
+  const restarted = await open();
   const { call } = restarted;
   assert.deepEqual(
     (await call(visit + "/status", "POST", { intent: intents[winner] })).data,
@@ -775,6 +804,312 @@ test("Independent HTTP processes compete, restart and replay one matching visit,
   } finally {
     check.close();
   }
+});
+
+test("Each recovery day uses Cedar eligibility and protects travel after the visit", () => {
+  for (const invalid of [0, 1.5, 6, "2"])
+    assert.throws(() => visitSample(invalid));
+  for (const [index, date] of [
+    "01-12",
+    "01-19",
+    "01-26",
+    "02-02",
+    "02-09",
+  ].entries()) {
+    const { visit: offer, crew, available } = visitSample(index + 1);
+    const base = "2027-" + date + "T";
+    assert.equal(offer.start, base + "14:30:00.000Z");
+    assert.equal(offer.end, base + "15:30:00.000Z");
+    assert.equal(crew, "crew-1");
+    assert.equal(offer.feeCents, 9900);
+    assert(available(null));
+    const busy = (start) => [
+      { start: base + start + ":00.000Z", end: base + "16:15:00.000Z" },
+    ];
+    assert(!available(null, busy("15:59")));
+    assert(available(null, busy("16:00")));
+    assert(!available({ job: offer, event: offer }));
+  }
+});
+
+test("The recovery API accepts only reviewed sample visits and checks for their own references", async (t) => {
+  const store = fixture(t);
+  const call = await office(t, store, CEDAR);
+  const path = recovery + "timeout",
+    body = startRecovery();
+  const saved = store.list(CEDAR, "cedar-air");
+  const prior = (await call(visit)).data;
+  const fresh = (await call(path)).data;
+  assert.equal(fresh.state, "READY");
+  for (const url of [
+    "/recovery-demo/maple-air",
+    "/api/recovery-demo/oak-valley/save",
+    recovery + "other",
+    path + "?force=true",
+    "/recovery-store.mjs",
+    "/tmp/booknow-s04/recovery.sqlite.calendar",
+  ])
+    assert.equal((await call(url)).status, 404);
+  assert.equal((await call(path, "PUT", body)).status, 405);
+  assert.equal(
+    (await call(path, "POST", body, { origin: "https://example.invalid" }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await call(path, "POST", body, { "content-type": "text/plain" })).status,
+    400,
+  );
+  for (const data of [
+    "{",
+    null,
+    [],
+    {},
+    { action: "reset" },
+    { action: "check" },
+    { action: "check", reference: "pending" },
+    { ...body, action: "cancel" },
+    { ...body, accepted: false },
+    { ...body, accepted: 1 },
+    { ...body, revision: "2" },
+    { ...body, intent: "invalid" },
+    { ...body, feeCents: 10 },
+    { ...body, company: "maple-air" },
+    { ...body, scenario: "changed" },
+    { ...body, phone: "sample" },
+    { ...body, state: "CONFIRMED" },
+    { ...body, jobId: randomUUID() },
+    { ...body, eventId: randomUUID() },
+  ]) {
+    const invalid = await call(path, "POST", data);
+    assert.equal(invalid.status, 400);
+    assert.deepEqual(invalid.data, { code: "INVALID_RECOVERY" });
+  }
+  assert.equal(
+    (await call(path, "POST", { ...body, revision: 1 })).status,
+    409,
+  );
+  assert.deepEqual((await call(path)).data, fresh);
+  const { data: pending } = await call(path, "POST", body);
+  assert.equal(pending.state, "PENDING");
+  const check = { action: "check", reference: pending.reference };
+  assert.equal((await call(recovery + "save", "POST", check)).status, 409);
+  assert.equal(
+    (await call(path, "POST", { ...check, accepted: true })).status,
+    400,
+  );
+  assert.equal(
+    (
+      await call(path, "POST", {
+        ...check,
+        reference:
+          pending.reference === "BN-00000000" ? "BN-00000001" : "BN-00000000",
+      })
+    ).status,
+    409,
+  );
+  assert.deepEqual((await call(path)).data, pending);
+  assert.deepEqual((await call(visit)).data, prior);
+  assert.deepEqual((await call(visit + "/office")).data, { records: null });
+  assert.deepEqual(store.list(CEDAR, "cedar-air"), saved);
+});
+
+function recoveryRows(file, scenario) {
+  const path = file + ".recovery";
+  const read = (name, tables) => {
+    const db = new DatabaseSync(name, { readOnly: true });
+    try {
+      return tables.map((table) =>
+        db.prepare(`SELECT * FROM ${table} WHERE scenario=?`).all(scenario),
+      );
+    } finally {
+      db.close();
+    }
+  };
+  const [bookings, jobs] = read(path, ["bookings", "jobs"]);
+  const [events, busy] = read(path + ".calendar", [
+    "calendar_events",
+    "calendar_busy",
+  ]);
+  return { bookings, jobs, events, busy };
+}
+
+test("Calendar and office commit independently. Restart and competing checks never insert twice", async (t) => {
+  const { open, file, stop } = visitProcesses(t);
+  const hosts = [await open(), await open()];
+  const { call } = hosts[0];
+  const pending = new Map();
+  await call(recovery + "timeout");
+  // An independent observer counts actual insert attempts, even when a
+  // second call would otherwise disappear behind the table's unique key.
+  const audit = new DatabaseSync(file + ".recovery.calendar");
+  try {
+    audit.exec(`CREATE TABLE observed_writes (scenario TEXT NOT NULL);
+      CREATE TRIGGER observe BEFORE INSERT ON calendar_events BEGIN
+        INSERT INTO observed_writes VALUES (NEW.scenario);
+        SELECT RAISE(IGNORE) WHERE EXISTS (
+          SELECT 1 FROM calendar_events WHERE scenario=NEW.scenario
+        );
+      END;`);
+  } finally {
+    audit.close();
+  }
+  for (const day of ["timeout", "save", "unknown", "changed"]) {
+    const path = recovery + day;
+    for (const host of hosts)
+      assert.equal((await host.call(path)).data.state, "READY");
+    const actions = [startRecovery(), startRecovery()];
+    const results = await Promise.all(
+      hosts.map((h, i) => h.call(path, "POST", actions[i])),
+    );
+    const rows = recoveryRows(file, day);
+    if (day === "changed") {
+      for (const r of results) {
+        assert.equal(r.status, 200);
+        assert.equal(r.data.state, "UNAVAILABLE");
+        assert.equal(r.data.held, false);
+        assert.equal(r.data.reference, null);
+      }
+      assert.equal(rows.busy.length, 1);
+      assert.deepEqual(
+        [rows.bookings.length, rows.jobs.length, rows.events.length],
+        [0, 0, 0],
+      );
+      assert.equal((await call(path)).data.state, "UNAVAILABLE");
+      assert.equal((await call(path)).data.attempts, 0);
+      continue;
+    }
+    const winner = results.findIndex((r) => r.status === 200);
+    assert.notEqual(winner, -1);
+    assert.equal(results[1 - winner].status, 409);
+    assert.deepEqual(results[1 - winner].data, { code: "OCCUPIED" });
+    const before = results[winner].data;
+    assert.deepEqual(before, {
+      scenario: day,
+      visit: before.visit,
+      state: "PENDING",
+      held: true,
+      attempts: 1,
+      checks: 0,
+      reference: before.reference,
+      jobId: null,
+      eventId: null,
+    });
+    assert.match(before.reference, /^BN-[0-9A-F]{8}$/);
+    assert.deepEqual(
+      [rows.bookings.length, rows.jobs.length, rows.events.length],
+      [1, 0, 1],
+    );
+    assert.equal(rows.bookings[0].state, "PENDING");
+    assert.equal(rows.events[0].reference, before.reference);
+    assert.deepEqual((await call(path, "POST", actions[winner])).data, before);
+    pending.set(day, { before, body: actions[winner], event: rows.events[0] });
+  }
+  await stop();
+  const readers = [await open(), await open()];
+  for (const [day, { before, body, event }] of pending) {
+    const path = recovery + day;
+    for (const h of readers)
+      assert.deepEqual((await h.call(path)).data, before);
+    assert.equal(
+      (await readers[0].call(path, "POST", startRecovery())).status,
+      409,
+    );
+    const checks = await Promise.all(
+      readers.map((h) =>
+        h.call(path, "POST", { action: "check", reference: before.reference }),
+      ),
+    );
+    for (const r of checks) assert.equal(r.status, 200);
+    const { data: after } = await readers[0].call(path);
+    const rows = recoveryRows(file, day);
+    assert.equal(rows.bookings.length, 1);
+    assert.deepEqual(rows.events, [event]);
+    assert.equal(after.attempts, 1);
+    assert.equal(after.reference, before.reference);
+    assert.equal(after.held, true);
+    if (day === "unknown") {
+      assert.deepEqual(after, { ...before, checks: 2 });
+      assert.equal(rows.jobs.length, 0);
+      assert.equal(rows.bookings[0].state, "PENDING");
+    } else {
+      assert.deepEqual(after, {
+        ...before,
+        state: "CONFIRMED",
+        checks: 1,
+        jobId: event.jobId,
+        eventId: event.eventId,
+      });
+      assert.equal(rows.jobs.length, 1);
+      for (const k of [
+        "reference",
+        "jobId",
+        "eventId",
+        "company",
+        "feeCents",
+        "start",
+        "end",
+      ])
+        assert.equal(rows.jobs[0][k], event[k]);
+    }
+    assert.deepEqual((await readers[1].call(path, "POST", body)).data, after);
+    assert.equal(
+      (await readers[0].call(path, "POST", startRecovery())).status,
+      409,
+    );
+  }
+  await stop();
+  const final = await open();
+  assert.equal(
+    (await final.call(recovery + "changed")).data.state,
+    "UNAVAILABLE",
+  );
+  assert.equal((await final.call(recovery + "unknown")).data.state, "PENDING");
+  for (const day of ["timeout", "save"])
+    assert.equal((await final.call(recovery + day)).data.state, "CONFIRMED");
+  const calendar = new DatabaseSync(file + ".recovery.calendar", {
+    readOnly: true,
+  });
+  try {
+    const observed = calendar
+      .prepare("SELECT scenario FROM observed_writes ORDER BY scenario")
+      .all();
+    assert.deepEqual(
+      observed.map((row) => row.scenario),
+      ["save", "timeout", "unknown"],
+    );
+  } finally {
+    calendar.close();
+  }
+});
+
+test("Late work during travel keeps an otherwise matching visit pending across restart", async (t) => {
+  const { open, file, stop } = visitProcesses(t);
+  const { call } = await open();
+  const path = recovery + "timeout",
+    start = startRecovery();
+  const { data: pending } = await call(path, "POST", start);
+  const check = { action: "check", reference: pending.reference };
+  const db = new DatabaseSync(file + ".recovery.calendar");
+  try {
+    db.prepare(
+      "INSERT INTO calendar_busy (scenario, start, end) VALUES (?, ?, ?)",
+    ).run("timeout", "2027-01-19T15:59:00.000Z", "2027-01-19T16:15:00.000Z");
+  } finally {
+    db.close();
+  }
+  const { data: held } = await call(path, "POST", check);
+  assert.deepEqual(held, { ...pending, checks: 1 });
+  await stop();
+  const restarted = await open();
+  assert.deepEqual((await restarted.call(path)).data, held);
+  assert.deepEqual((await restarted.call(path, "POST", start)).data, held);
+  const rows = recoveryRows(file, "timeout");
+  assert.deepEqual(
+    [rows.bookings.length, rows.jobs.length, rows.events.length],
+    [1, 0, 1],
+  );
+  assert.equal(rows.bookings[0].state, "PENDING");
 });
 
 test("The Cedar office and homeowner demo share the same crew day without changing private services", async (t) => {
