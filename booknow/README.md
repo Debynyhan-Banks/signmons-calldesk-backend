@@ -2,6 +2,21 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 10 · Rehearse operational failures
+
+Open the [calendar recovery drill](http://127.0.0.1:4202/operations.html). If closed, run `node booknow/operations-preview.mjs` with Node 24 from the focused backend root. No account, code or contact information is required. The local launcher creates a fresh pair of fictional offices. All tabs on this device share the same exercise.
+
+1. Select **Switch to Cedar overflow**. Check the alert. New bookings still show **Open**. Cedar’s confirmed visit stays on Cedar service visits.
+2. Select **Pause Cedar bookings**. Choose **Escalate to backup** to simulate a missed reply, then **Acknowledge as backup**. Look for both steps in the support trail. No message leaves the demo.
+3. Select **Restore Cedar service visits**. Expect the original default calendar with bookings still **Paused**. Select **Verify both offices**. Check Cedar’s one confirmed visit and Maple’s approved request with no time reserved.
+4. Select **Resume Cedar bookings**. Look for **Open** and seven entries ending in a resolved alert. Choose **Refresh** to check the same result again.
+
+If the page loses a reply, **Refresh** reads the saved state without repeating the change. If verification keeps failing, stop the exercise. Never manually reopen the sample behind the page. This drill checks the offices on each request. It has no background monitoring, real support routing or hosted recovery.
+
+Close the tabs and press Ctrl+C in the launcher to discard the run. Restart for a fresh drill. A forced exit may leave its own `tmp/full-journey-*` directory. Keep it separate from the other demos. Use fictional records only and keep the unauthenticated preview on loopback.
+
+[Evidence and screenshots](../evidence/APP-035/t29.md) · [Local checks](#local-checks). Run `node --test booknow/operations*.test.mjs` for the office and controller checks. Use `BOOKNOW_OPS_SHOTS=1 node booknow/operations-browser-qa.mjs` for fresh local screenshots.
+
 ## Sprint 10 · Repeat the full journey
 
 From the focused backend root with Node 24, run `node booknow/full-journey-preview.mjs` if the [two-office walkthrough](http://127.0.0.1:4201/full-journey.html) is closed. Each start creates two fictional offices and one shared setup in a new temporary directory. Follow the six links on this page. They open new tabs on this run’s ports. Keep the page open to return to the instructions. The code is **246810**. No phone or Google account is needed.
@@ -354,6 +369,7 @@ node booknow/usability-browser-qa.mjs
 node booknow/accessibility-browser-qa.mjs
 node booknow/guided-access-browser-qa.mjs
 node booknow/full-journey-browser-qa.mjs
+node booknow/operations-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

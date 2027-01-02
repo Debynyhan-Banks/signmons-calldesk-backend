@@ -1,8 +1,16 @@
 # Signmons Backend Execution Board
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S10-T28` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S10-T29` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
+
+**January 1, 2027 · T29 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after T28 and the proposal for Sprint 10.2. T28 accepted. In a local rehearsal Cedar paused new bookings, escalated a missed reply, restored its calendar and reopened after checking both offices. Its original visit and Maple’s unscheduled request stayed intact. T29 awaits owner review. No scope deviation.
+
+**Progress.** Sprint 10 has 2/3 tasks verified locally. BookNow has 29/30 planned tasks verified locally (97% by count) and 3/3 separate multi-trade checks. Stop before T30. The pilot and external actions stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Operator rehearsal](http://127.0.0.1:4202/operations.html) · [Evidence](evidence/APP-035/t29.md) · [Review steps](booknow/README.md#sprint-10--rehearse-operational-failures) · [Calendar alert](evidence/APP-035/t29-alert-1440.png) · [Recovery](evidence/APP-035/t29-resolved-390.png)
+
+**Earlier T28 checkpoint**
 
 **January 1, 2027 · T28 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after T27 and the proposal for Sprint 10. T27 and Sprint 9 accepted. In one local walkthrough, Maple kept an approved request without a reservation while Cedar booked, moved and canceled one visit. Each office saw its own records. T28 awaits owner review. No scope deviation.
 
@@ -1147,8 +1155,8 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 
 ## Now
 
-- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`, `SCR-BN-021`, `SCR-BN-022`)
-  - Sprint 9 accepted. Sprint 10 T28 verified locally. Stop for owner review before T29. Pilot and external actions on hold.
+- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`, `SCR-BN-021`, `SCR-BN-022`, `SCR-BN-023`)
+  - Sprint 10 T28 accepted. T29 verified locally. Stop for owner review before T30. Pilot and external actions on hold.
 
 ## Next
 
