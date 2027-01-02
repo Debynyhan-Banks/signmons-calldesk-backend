@@ -75,6 +75,16 @@ node --test booknow/eternity-booking.test.mjs booknow/eternity-booking-demo.test
 
 This is one fictional isolated in-memory workflow, never a public booking route or dispatch provider. The private exact office-bound read-only projection supplies the known fictional Jan 5 opening. The actual local confirmation rechecks fresh capacity and selection under the writer transaction, commits matching synthetic booking, job and calendar mirror through the existing visit ledger, and recovers the original receipt after a discarded response. A rival or alternate overlapping request is refused. Mirror ACTIVE is separate from pending dispatcher acceptance; only an explicit simulated operator action confirms. A cancellation uses one exact simulated mirror attempt and holds the time until readback/reconciliation. It then reads capacity afresh without allowing a second booking in the exhausted sample. No actual Google events, private credentials, real customer or merchant terms. Live Booking DISABLED. Existing Cedar/Dispatch/runtime paths remain unchanged.
 
+## G03 · Review the guarded availability-only reader
+
+The internal TypeScript reader and guard are not connected to OAuth or the public/local booking fixture. Review their mocked entry point without credentials, provider access, a live calendar or events:
+
+```sh
+npm test -- --runInBand --runTestsByPath src/scheduling/google-calendar-freebusy-reader.spec.ts src/scheduling/booknow-availability-check.spec.ts
+```
+
+The mock guard requires a separately reviewed exact secondary target, current office selection, connection-bound verified identity and exact four-scope grant evidence supplied only by a future trusted caller. It first checks fresh metadata and then performs exactly one availability-only POST via injected transport. The documented [FreeBusy API](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) returns busy intervals for a bounded query. Checked empty is different from unverified capacity. Wrong target/window, per-calendar errors, unexpected groups, missing busy field, stale binding or timeout fail closed; neither raw response nor calendar/account identifiers or event contents are returned. The 24-hour maximum and two bounded reads are local evidence, not a promise of connected scheduling. No actual access or provider scope change occurred. Existing metadata OAuth remains unchanged; future consent and verified actual transport require a separate approval before the exact read and cleanup. G03 remains open; live booking disabled.
+
 ## G03 · Check the office connection
 
 Start with the [desktop sign-in page](../evidence/APP-035/g03-connect-desktop.png) and the simulated mobile results for a [match](../evidence/APP-035/g03-connect-match.png) and a [changed selection](../evidence/APP-035/g03-connect-stale.png). A match verifies calendar details for one check. It never enables booking. Review the [evidence and limits](../evidence/APP-035/g03-connect.md).
