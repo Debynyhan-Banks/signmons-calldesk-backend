@@ -2,6 +2,20 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 9 · Prepare the usability review
+
+To review the materials only, run `node booknow/usability-preview.mjs --review` from the focused backend with Node 24. Open the [review kit](http://127.0.0.1:4200/usability-review.html). Select a role to see its brief alone. **Back to review kit** restores the overview. Use **Moderator guide** for the prompts, handoffs and scoring rules. Print the overview for three separate role cards and a blank sheet, or open one card to print just that page. The guide prints separately. The materials also open offline from [usability-review.html](usability-review.html) with the adjacent HTML and CSS files.
+
+For a fictional walkthrough, run `node booknow/usability-preview.mjs` without the flag. It prints five loopback addresses on temporary ports. Copy the complete URLs directly into fresh tabs. Use the original links for every new tab, including the website source. The booking page removes the query from the address bar.
+
+- **A homeowner** has its own schedule. Follow the guide to correct the service ZIP and use a separate clean browser profile to take the time being reviewed.
+- **B receipt** and **B office** share a second schedule. Duplicate the receipt tab at review before either confirmation. Confirm both, compare the reference, cancel from the first receipt and check the reopened time in a fresh tab.
+- **C owner** starts blank. Check the private blue $129 diagnostic through the office match. This example never opens the saved 4199 setup. Run C before B when rehearsing both business roles.
+
+Leave the sheet empty. There is no results endpoint. Close the tabs and stop the launcher with Ctrl+C between attempts. The in-memory schedules disappear and normal shutdown removes this run’s temporary owner directory. A forced exit can leave a `tmp/usability-test-*` directory. Inspect that specific directory before removing it. A new launch always uses a new one.
+
+Run `node --test booknow/usability-preview.test.mjs` and `node booknow/usability-browser-qa.mjs` with the [local checks](#local-checks) environment. Set `BOOKNOW_USABILITY_SHOTS=1` for fictional screenshots. [Rehearsal evidence](../evidence/APP-035/t26.md). No recruitment, participant timing, publication or pilot action.
+
 ## Sprint 9 · Guide the first private booking
 
 Run `node booknow/guided-preview.mjs` from the focused backend with Node 24. [Open guided setup](http://127.0.0.1:4199/guided-demo/cedar-air). The local process stands in for a signed-in owner. Use fictional information only. All tabs share one private trial. It has no publishing or customer contact feature.
@@ -314,6 +328,7 @@ node booknow/reschedule-browser-qa.mjs
 node booknow/external-browser-qa.mjs
 node booknow/concurrent-browser-qa.mjs
 node booknow/guided-browser-qa.mjs
+node booknow/usability-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

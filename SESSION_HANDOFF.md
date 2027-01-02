@@ -1,6 +1,14 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S09-T25` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S09-T26` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T26 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after T25 and the proposal to prepare the usability review. T25 accepted. A moderator can now open or print one role brief at a time, keep answers separate and use a blank observation sheet. The team rehearsed all three tasks with fictional data. No people were recruited, timed or scored. T26 awaits owner review. No scope deviation.
+
+**Progress.** Sprint 9 has 2/3 tasks verified locally. BookNow has 26/30 planned tasks verified locally (87% by count) and 3/3 separate multi-trade checks. Stop before T27. All participant measures remain unmeasured. The pilot and external actions stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Evidence](evidence/APP-035/t26.md) · [Review steps](booknow/README.md#sprint-9--prepare-the-usability-review) · [Kit](evidence/APP-035/usability-kit-1440.png) · [Contractor brief](evidence/APP-035/usability-owner-card-390.png) · [Blank sheet](evidence/APP-035/usability-notes-card-1440.png)
+
+**Earlier T25 checkpoint**
 
 **January 1, 2027 · T25 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after the T24 result and proposal for Sprint 9 guided setup. T24 and Sprint 8 accepted. A fictional owner can save an incomplete service, restart, approve a private test and match one booking to the office job and calendar entry. A missing confirmation reply was recovered by reading the saved visit. A one-cent discrepancy blocked the match. T25 awaits owner review. No scope deviation.
 

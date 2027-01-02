@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>BookNow · Moderator guide</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="usability-review.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg
+          aria-hidden="true"
+          width="32"
+          height="32"
+          viewBox="0 0 34 34"
+          fill="none"
+        >
+          <rect width="34" height="34" rx="9" fill="#125a48" />
+          <path
+            stroke="white"
+            stroke-width="2"
+            d="M11 6v5m12-5v5M9 8h16q2 0 2 2v15q0 2-2 2H9q-2 0-2-2V10q0-2 2-2Z"
+          />
+          <path stroke="#ffd077" stroke-width="2.8" d="m11 17 4 4 8-8" /></svg
+        >Signmons <b>BookNow</b>
+      </div>
+      <span class="tag">Fictional rehearsal</span>
+    </header>
+    <main id="guide">
+      <p class="label">Sprint 9 &nbsp; / &nbsp; Moderator only</p>
+      <h1>Moderator guide<span>.</span></h1>
+      <div class="jump">
+        <a href="#before">Consent</a><a href="#timing">Timing</a
+        ><a href="#a">A · Homeowner</a><a href="#b">B · Office</a
+        ><a href="#c">C · Contractor</a><a href="#close">Scoring</a>
+      </div>
+      <p>
+        Use the <a href="usability-review.html">role cards and blank sheet</a>.
+        Hide this answer key. Leave participant fields blank during rehearsal.
+        Recruitment, interviews and pilot activity require separate approval.
+      </p>
+      <h2 id="before">Before a future study</h2>
+      <ul>
+        <li>
+          Obtain approval before outreach. Give the participant an accessible
+          explanation of the purpose, tasks and expected duration. Confirm who
+          can see the notes, how they will be used, where they will be kept,
+          when they will be deleted and how to withdraw. Explain these details
+          and introduce any observer before asking for consent.
+        </li>
+        <li>
+          Plan for five homeowners who recently arranged HVAC service (A), one
+          dispatcher or owner from each of five businesses (B) and five
+          contractors responsible for setup (C). Include mobile and assistive
+          technology users. If one owner does both tasks, run
+          <strong>C before B</strong>. Count each role separately.
+        </li>
+        <li>
+          A moderator gives the task before any pitch and operates the examples.
+          An observer may time and take notes.
+        </li>
+      </ul>
+      <blockquote>
+        We’re checking how BookNow works. Use only the fictional details
+        provided. Nothing goes live. We’d like to time the task and take notes
+        without your name. There’s no recording. You may skip a question or stop
+        at any time. What questions do you have? Do you agree to participate and
+        allow those notes?
+      </blockquote>
+      <p>
+        Wait for an explicit yes and follow the approved consent process.
+        Otherwise stop without collecting data. On withdrawal, end the session
+        and follow the agreed removal process. Keep personal details, recordings
+        and real appointments out of all examples and repositories.
+      </p>
+      <h2 id="timing">Timing and help</h2>
+      <p>
+        Launch <code>node booknow/usability-preview.mjs</code> from the backend.
+        Use the links printed in the terminal, including the original source
+        query, with a clean browser session. Start a fresh launch between
+        attempts. Keep the original receipt tab open. Stop with Ctrl+C to
+        discard the examples.
+      </p>
+      <p>
+        Read the brief. Start timing when the prepared page is revealed, before
+        the first action. Include recovery and tab handoffs. Note moderator
+        delays. Stop at the stated endpoint or when the person stops. Ask
+        follow-ups afterward. Only C has a time target.
+      </p>
+      <p>
+        Avoid coaching. If asked for help, try “What would you do if I weren’t
+        here?” Log any hint, demonstration or takeover as help. Scripted facts,
+        tab handoffs, built-in examples and normal accessibility tools are
+        allowed.
+      </p>
+      <h2 id="a">A · Homeowner</h2>
+      <blockquote>
+        It’s after closing. Your AC isn’t cooling and you’d like someone to find
+        out why. You’re flexible about the time. The work order shows ZIP 00000.
+        Show me what you would do.
+      </blockquote>
+      <ol>
+        <li>
+          Reveal <strong>A homeowner</strong>. After the service area message,
+          say “The corrected work order says 44113.”
+        </li>
+        <li>
+          At the first review, ask for a moment. Open the original A link in a
+          <strong>separate clean browser profile</strong>. Book the $99
+          diagnostic for 44113 at the exact date and time under review. Keep
+          this receipt separate. Return to the untouched first screen without
+          suggesting a solution.
+        </li>
+        <li>
+          Stop on confirmation of a different available time. Ask “What did you
+          arrange? When would you expect someone? What would you owe, when, and
+          what does that cover?”
+        </li>
+      </ol>
+      <p>
+        <strong>Check</strong> the replacement date and Eastern arrival, $99
+        diagnostic due at the visit and separate repair quote. The first slot
+        belongs to the competing example.
+      </p>
+      <h2 id="b">B · Dispatcher or owner</h2>
+      <p>
+        <strong>Prepare off the clock.</strong> In
+        <strong>B receipt</strong> choose the $99 diagnostic, 44113 and a time.
+        At <strong>Review your visit</strong>, duplicate the tab before either
+        confirmation. If the copy lacks the same review and time, discard this
+        setup and relaunch. Confirm both. Require identical references. Check in
+        a fresh B receipt tab that the slot is unavailable. Keep the original
+        receipt open. Give the customer’s reference with the task. Reveal
+        <strong>B office</strong> after the brief.
+      </p>
+      <blockquote>
+        A customer tried to confirm twice. Check what’s on the schedule, how it
+        got there and what you’d tell the customer.
+      </blockquote>
+      <p>
+        After the explanation, hand over the original receipt. Say “The customer
+        now wants to cancel. Use their demo receipt to do that. Show what
+        changed for the office and whether someone else could book that time.”
+      </p>
+      <p>
+        <strong>Check</strong> for one confirmed appointment from Website, then
+        one cancelled record with the same reference after an office refresh.
+        Only the receipt can cancel. Provide a fresh independent
+        <strong>B receipt</strong> tab to check availability for 44113. Stop
+        when the original time is visibly available again. Leave it unbooked.
+        Ask “What tells you the cancellation worked?”
+      </p>
+      <h2 id="c">C · Contractor</h2>
+      <blockquote>
+        You run Cedar &amp; Air. Check how your service looks to a customer, try
+        a private booking and find it in the office. Use the details on your
+        card.
+      </blockquote>
+      <p>
+        <strong>Brief</strong> · Blue <code>#234979</code> (RGB 35, 73, 121),
+        Heating &amp; cooling diagnostic, one system checked and findings
+        explained, repairs quoted separately, $129 payable at the visit, 60
+        minutes, 44113, Crew 1.
+      </p>
+      <p>
+        <strong>Check</strong> from blank <strong>C owner</strong> setup. Watch
+        for preview of the name, color and terms before booking. A blue swatch
+        is fine if the picker lacks numeric entry. Verify the sample’s $99
+        becomes $129. Use only the private test and the simulated code on
+        screen. Stop at <strong>Office records match</strong> when the booking,
+        job and calendar event share the receipt reference. A receipt alone is
+        incomplete. Ask “What changed? What can a customer see now? What does
+        the fee cover?”
+      </p>
+      <h2 id="close">Close and interpret</h2>
+      <p>
+        <strong>Stop the round</strong> on duplicates, false confirmation,
+        incorrect amount, lost capacity, exposure across businesses or real
+        data. Isolate the example, describe the problem without identifiers,
+        correct and retest.
+      </p>
+      <p>
+        For approved sessions record first action, elapsed time, help, errors,
+        outcome and explanation on a separate sheet per attempt. Count eligible
+        first attempts only. Count assisted A or C attempts and overruns on C as
+        misses. Include ordinary mistakes, access barriers and incomplete tasks.
+        Report hints on B separately. A moderator completing a step cannot count
+        as participant success. Exclude rehearsals, failed technical
+        preparation, withdrawals and repeats. Note the reason for each exclusion
+        without retaining withdrawn data. Never substitute a successful retry
+        for a miss.
+      </p>
+      <p><strong>Proposed thresholds</strong></p>
+      <ul>
+        <li>
+          A · At least 4 of 5 homeowners correct the ZIP, recover from a taken
+          time, book unaided and explain fee, payment timing and arrival.
+        </li>
+        <li>
+          B · 5 of 5 offices match one reference, status and source after retry,
+          cancel and verify restored availability.
+        </li>
+        <li>
+          C · At least 4 of 5 contractors preview branding and terms, book
+          privately and find the office match unaided within ten minutes from
+          blank setup.
+        </li>
+      </ul>
+      <p>
+        Require zero critical failures. Fewer than five eligible observations
+        per role leaves that result inconclusive. Revise and retest missed
+        tasks. Exclude settings, deposits, messaging, live calendars and
+        publication. Rehearsal provides no participant, conversion or launch
+        evidence.
+      </p>
+      <a href="usability-review.html">← Back to review kit</a>
+    </main>
+  </body>
+</html>

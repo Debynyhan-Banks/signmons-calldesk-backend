@@ -1,8 +1,16 @@
 # Signmons Backend Execution Board
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S09-T25` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S09-T26` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
+
+**January 1, 2027 · T26 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after T25 and the proposal to prepare the usability review. T25 accepted. A moderator can now open or print one role brief at a time, keep answers separate and use a blank observation sheet. The team rehearsed all three tasks with fictional data. No people were recruited, timed or scored. T26 awaits owner review. No scope deviation.
+
+**Progress.** Sprint 9 has 2/3 tasks verified locally. BookNow has 26/30 planned tasks verified locally (87% by count) and 3/3 separate multi-trade checks. Stop before T27. All participant measures remain unmeasured. The pilot and external actions stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Evidence](evidence/APP-035/t26.md) · [Review steps](booknow/README.md#sprint-9--prepare-the-usability-review) · [Kit](evidence/APP-035/usability-kit-1440.png) · [Contractor brief](evidence/APP-035/usability-owner-card-390.png) · [Blank sheet](evidence/APP-035/usability-notes-card-1440.png)
+
+**Earlier T25 checkpoint**
 
 **January 1, 2027 · T25 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after the T24 result and proposal for Sprint 9 guided setup. T24 and Sprint 8 accepted. A fictional owner can save an incomplete service, restart, approve a private test and match one booking to the office job and calendar entry. A missing confirmation reply was recovered by reading the saved visit. A one-cent discrepancy blocked the match. T25 awaits owner review. No scope deviation.
 
@@ -1123,8 +1131,8 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 
 ## Now
 
-- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`)
-  - Sprint 8 accepted. Sprint 9 T25 verified locally. Stop for review before T26. Real pilot on hold.
+- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`, `SCR-BN-021`)
+  - Sprint 9 T25 accepted. T26 rehearsal verified locally. Stop for review before T27. Pilot and participant contact on hold.
 
 ## Next
 
