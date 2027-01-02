@@ -1,9 +1,10 @@
-// One local approval, household and crew day per file. Both views share
+// One local approval, household and appointment per file. Both views share
 // one review path. A cancellation retains the original rows and identifiers.
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { createVisitLedger } from "./visit-store.mjs";
+import { prepareReschedule } from "./reschedule-store.mjs";
 
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -15,6 +16,19 @@ const actions = new Map([
   ["request", ["REQUESTED", "revision"]],
   ["approve", ["APPROVED", "requestId"]],
   ["confirm", ["BOOKED", "revision", "accepted"]],
+  [
+    "move",
+    [
+      "BOOKED",
+      "revision",
+      "accepted",
+      "code",
+      "reference",
+      "start",
+      "officeVersion",
+      "calendarVersion",
+    ],
+  ],
   ["cancel", ["CANCELLED", "reference"]],
 ]);
 
@@ -26,7 +40,7 @@ function ensure(ok) {
   if (!ok) throw new Error("Unverified journey");
 }
 
-function validate(view, body, path) {
+function validate(view, body, path, moves) {
   const { action, version } = body ?? {};
   const [target, ...extra] = actions.get(action) ?? [];
   const keys = ["action", "version", ...extra];
@@ -42,12 +56,19 @@ function validate(view, body, path) {
     !uuid.test(version) ||
     (extra.includes("revision") &&
       (!Number.isSafeInteger(body.revision) || body.revision < 1)) ||
-    (action === "verify" &&
+    (extra.includes("code") &&
       (typeof body.code !== "string" || !/^[0-9]{6}$/.test(body.code))) ||
     (action === "approve" &&
       (typeof body.requestId !== "string" || !request.test(body.requestId))) ||
-    (action === "confirm" && body.accepted !== true) ||
-    (action === "cancel" &&
+    (extra.includes("accepted") && body.accepted !== true) ||
+    (action === "move" &&
+      (!moves ||
+        typeof body.start !== "string" ||
+        typeof body.officeVersion !== "string" ||
+        !uuid.test(body.officeVersion) ||
+        typeof body.calendarVersion !== "string" ||
+        !uuid.test(body.calendarVersion))) ||
+    (extra.includes("reference") &&
       (typeof body.reference !== "string" || !reference.test(body.reference)))
   )
     reject();
@@ -87,7 +108,7 @@ export function openJourneyStore(filename = ":memory:", fixture) {
       crew === "crew-1",
   );
   // Approval and household agreement must refer to the same saved request.
-  const snapshot = (requestId, officeVersion, calendarVersion) =>
+  const snapshot = (requestId, officeVersion, calendarVersion, moved) =>
     JSON.stringify({
       rule,
       serviceId,
@@ -99,6 +120,8 @@ export function openJourneyStore(filename = ":memory:", fixture) {
       requestId,
       officeVersion,
       calendarVersion,
+      alternative: fixture.reschedule?.visit,
+      moved,
     });
   const db = new DatabaseSync(filename);
   try {
@@ -112,6 +135,7 @@ export function openJourneyStore(filename = ":memory:", fixture) {
     if (names.length)
       ensure(
         ["journey", ...tables].every((name) => names.includes(name)) &&
+          names.includes("visit_reminders") === Boolean(fixture.reschedule) &&
           names.includes("calendar_destination") === Boolean(fixture.calendar),
       );
     const ledger = createVisitLedger(db, fixture);
@@ -146,7 +170,10 @@ export function openJourneyStore(filename = ":memory:", fixture) {
         "INSERT INTO journey (id,serviceId,revision,snapshot,state,version,history) VALUES (1,?,?,?,'READY',?,'[]')",
       ).run(serviceId, visit.revision, snapshot(null), randomUUID());
     }
-    const store = prepare(db, ledger, fixture, snapshot);
+    const moves =
+      fixture.reschedule &&
+      prepareReschedule(db, fixture, tables, !names.length);
+    const store = prepare(db, ledger, fixture, snapshot, moves);
     db.exec("COMMIT");
     return store;
   } catch (error) {
@@ -156,7 +183,7 @@ export function openJourneyStore(filename = ":memory:", fixture) {
   }
 }
 
-function prepare(db, ledger, fixture, snapshot) {
+function prepare(db, ledger, fixture, snapshot, moves) {
   const { visit, rule, serviceId, color, exclusions, isCurrent } = fixture;
   const review = rule === "A" ? "VERIFIED" : "APPROVED";
   const path = [
@@ -196,7 +223,7 @@ function prepare(db, ledger, fixture, snapshot) {
     const row = get.get();
     ensure(row);
     const { version, state, requestId, reference, jobId, eventId } = row;
-    const { officeVersion, calendarVersion } = JSON.parse(row.snapshot);
+    const { officeVersion, calendarVersion, moved } = JSON.parse(row.snapshot);
     ensure(
       row.serviceId === serviceId &&
         row.revision === visit.revision &&
@@ -210,24 +237,25 @@ function prepare(db, ledger, fixture, snapshot) {
             (calendarVersion === null ||
               (typeof calendarVersion === "string" &&
                 uuid.test(calendarVersion))))) &&
-        row.snapshot === snapshot(requestId, officeVersion, calendarVersion),
+        (moved === undefined || (moves && reference && moved)) &&
+        row.snapshot ===
+          snapshot(requestId, officeVersion, calendarVersion, moved),
     );
     const history = JSON.parse(row.history);
+    ensure(Array.isArray(history) && history.length === path.indexOf(state));
+    const versions = [...history, version];
+    if (moved) versions.push(moved.version);
     ensure(
-      Array.isArray(history) &&
-        history.length === path.indexOf(state) &&
-        [...history, version].every(
-          (id) => typeof id === "string" && uuid.test(id),
-        ) &&
-        new Set([...history, version]).size === history.length + 1,
+      versions.every((id) => typeof id === "string" && uuid.test(id)) &&
+        new Set(versions).size === versions.length,
     );
     const requested =
       rule === "C" && history.length >= path.indexOf("REQUESTED");
     ensure(requested ? request.test(requestId) : requestId === null);
-    const records = ledger.read();
+    const records = moved ? moves.read() : ledger.read();
     // Compare the immutable routing decision to this event, its receipt and
     // the office's saved version. A later selection cannot move an old visit.
-    let calendarName;
+    let calendar;
     if (destination) {
       const rows = destination.all();
       ensure(rows.length === Number(Boolean(records)));
@@ -239,7 +267,7 @@ function prepare(db, ledger, fixture, snapshot) {
             saved.version === calendarVersion &&
             control.verify(saved) === true,
         );
-        calendarName = saved.name;
+        calendar = saved;
       }
     }
     if (state === "BOOKED" || state === "CANCELLED") {
@@ -255,6 +283,7 @@ function prepare(db, ledger, fixture, snapshot) {
       ensure(
         !records && reference === null && jobId === null && eventId === null,
       );
+    const reminder = moves?.verify(row, moved, calendar, control);
     return {
       state,
       version,
@@ -264,7 +293,9 @@ function prepare(db, ledger, fixture, snapshot) {
       records,
       officeVersion,
       calendarVersion,
-      calendarName,
+      calendar,
+      moved,
+      reminder,
     };
   }
 
@@ -301,9 +332,9 @@ function prepare(db, ledger, fixture, snapshot) {
 
   // Only the currently approved service may create work. An unverified
   // opening never qualifies, including after release of a canceled visit.
-  function available() {
+  function available(moved) {
     try {
-      return ledger.available(null) === true;
+      return (moved ? fixture.reschedule : ledger).available(null) === true;
     } catch {
       return false;
     }
@@ -316,13 +347,27 @@ function prepare(db, ledger, fixture, snapshot) {
     if ("revision" in body && body.revision !== visit.revision)
       reject(409, "REVIEW_CHANGED");
     if (
-      (action === "cancel" && body.reference !== current.reference) ||
+      ("reference" in body && body.reference !== current.reference) ||
       (action === "approve" && body.requestId !== current.requestId)
     )
       reject(409, "STALE");
     // Exact retries can only read the current outcome. In particular, a
     // late confirmation cannot revive an already canceled booking.
-    if (action !== "verify" && history[next - 1] === body.version)
+    const moving = action === "move";
+    if (moving) {
+      if (body.code !== "246810") reject(409, "INVALID_CODE");
+      if (body.start !== fixture.reschedule.visit.start) reject(409, "STALE");
+      if (current.moved) {
+        const prior = current.moved;
+        if (
+          prior.version !== body.version ||
+          prior.officeVersion !== body.officeVersion ||
+          prior.calendarVersion !== body.calendarVersion
+        )
+          reject(409, "STALE");
+        return current;
+      }
+    } else if (action !== "verify" && history[next - 1] === body.version)
       return current;
     if (
       action === "confirm" &&
@@ -330,10 +375,13 @@ function prepare(db, ledger, fixture, snapshot) {
       (control.paused || control.disconnected)
     )
       reject(409, "PAUSED");
-    if (version !== body.version || next !== history.length + 1)
+    if (
+      version !== body.version ||
+      (moving ? state !== "BOOKED" : next !== history.length + 1)
+    )
       reject(409, "STALE");
     if (!active && action !== "cancel") reject(409, "REVIEW_CHANGED");
-    let { requestId, records } = current;
+    let { requestId, records, moved } = current;
     if (action === "verify" && body.code !== "246810")
       reject(409, "INVALID_CODE");
     if (action === "request")
@@ -343,18 +391,40 @@ function prepare(db, ledger, fixture, snapshot) {
       if (!available()) reject(409, "UNAVAILABLE");
       ledger.book(version, visit.revision);
       records = ledger.read();
+      moves?.schedule(records.booking);
       if (assign)
         ensure(
           assign.run({ eventId: records.event.eventId, ...control.destination })
             .changes === 1,
         );
     }
+    if (moving) {
+      if (control.paused || control.disconnected) reject(409, "PAUSED");
+      if (
+        body.officeVersion !== control.version ||
+        body.calendarVersion !== control.destination?.version
+      )
+        reject(409, "STALE");
+      if (!moves.canMove(current, control)) reject(409, "UNAVAILABLE");
+      moves.replace(records.booking);
+      moved = {
+        version,
+        officeVersion: body.officeVersion,
+        calendarVersion: body.calendarVersion,
+      };
+    }
     if (action === "cancel") {
       ensure(state === "BOOKED");
+      moves?.stop(records.booking);
       for (const cancel of cancellations)
         ensure(cancel.run(current.reference).changes === 1);
     }
     const fresh = randomUUID();
+    // A move stays BOOKED. Keep the original confirm intent and
+    // record its consumed move version separately for exact replay.
+    const nextHistory = JSON.stringify(
+      moving ? history : [...history, version],
+    );
     const officeVersion = target === review ? control.version : undefined;
     const calendarVersion =
       fixture.calendar && target === review
@@ -364,9 +434,9 @@ function prepare(db, ledger, fixture, snapshot) {
       save.run(
         target,
         fresh,
-        JSON.stringify([...history, version]),
+        nextHistory,
         requestId,
-        snapshot(requestId, officeVersion, calendarVersion),
+        snapshot(requestId, officeVersion, calendarVersion, moved),
         records?.booking.reference ?? null,
         records?.job.jobId ?? null,
         records?.event.eventId ?? null,
@@ -376,6 +446,11 @@ function prepare(db, ledger, fixture, snapshot) {
     ensure(
       saved.state === target &&
         saved.version === fresh &&
+        JSON.stringify(saved.history) === nextHistory &&
+        JSON.stringify(saved.moved) === JSON.stringify(moved) &&
+        saved.reference === (records?.booking.reference ?? null) &&
+        saved.records?.job.jobId === records?.job.jobId &&
+        saved.records?.event.eventId === records?.event.eventId &&
         saved.officeVersion === officeVersion &&
         saved.calendarVersion === calendarVersion &&
         saved.requestId === requestId,
@@ -389,7 +464,7 @@ function prepare(db, ledger, fixture, snapshot) {
     const result = {
       version,
       rule,
-      visit: { ...visit },
+      visit: { ...(row.moved ? fixture.reschedule.visit : visit) },
       color,
       exclusions,
       state,
@@ -401,16 +476,17 @@ function prepare(db, ledger, fixture, snapshot) {
         current &&
         (!fixture.calendar || Boolean(control.destination)) &&
         state !== "BOOKED" &&
-        available(),
+        available(row.moved),
       current,
     };
+    if (moves) result.move = moves.view(row, current, control);
     // Keep the reason and the account private. The manual office switch
     // and a connection outage can independently stop new confirmations.
     if (control.disconnected !== undefined)
       result.bookingSuspended = control.disconnected;
     if (view === "office" && fixture.calendar)
       result.calendarName =
-        row.calendarName ?? control.destination?.name ?? null;
+        row.calendar?.name ?? control.destination?.name ?? null;
     if (view === "office")
       result.records = records
         ? {
@@ -424,7 +500,8 @@ function prepare(db, ledger, fixture, snapshot) {
 
   function transact(view, body, control) {
     if (view !== "office" && view !== "homeowner") reject();
-    const target = body === undefined ? null : validate(view, body, path);
+    const target =
+      body === undefined ? null : validate(view, body, path, moves);
     // The caller holds the office writer lock until this transaction ends.
     ensure(
       typeof control?.paused === "boolean" &&

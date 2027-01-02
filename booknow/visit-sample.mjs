@@ -117,6 +117,14 @@ export function journeyVisit(approval, office = company) {
   return approvedVisit(approval, inbox ? 16 : 7, inbox, office);
 }
 
+// Rebuild the later crew day from the same saved terms and address. This
+// runs eligibility and travel checks again when the homeowner accepts.
+export function rescheduleVisit(approval) {
+  if (approval.terms.rule !== "A")
+    throw new Error("Only the direct diagnostic can move");
+  return approvedVisit(approval, 14, false);
+}
+
 function approvedVisit({ revision, terms }, days, inbox, office = company) {
   const { businessName, serviceName, feeCents, timeZone, durationMinutes } =
     terms;

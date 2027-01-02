@@ -2,7 +2,7 @@
 // the pause decision until the visit commits in its own file.
 import { isDeepStrictEqual } from "node:util";
 import { journeyApproval, openJourneyStore } from "./journey-store.mjs";
-import { journeyVisit } from "./visit-sample.mjs";
+import { journeyVisit, rescheduleVisit } from "./visit-sample.mjs";
 
 function matches(approved, rule, company) {
   const t = approved?.terms;
@@ -27,7 +27,10 @@ export function journeySessions(
   sampleDay,
   bindings,
   comparisonCompany,
+  reschedule = false,
 ) {
+  if (reschedule && comparisonCompany !== "cedar-air")
+    throw new Error("Expected the Cedar rescheduling office");
   const comparing = comparisonCompany !== undefined;
   const company = comparing ? comparisonCompany : "cedar-air";
   if (
@@ -70,6 +73,7 @@ export function journeySessions(
     const { color, exclusions } = approval.terms;
     return openJourneyStore(filename, {
       ...journeyVisit(approval, company),
+      reschedule: reschedule ? rescheduleVisit(approval) : undefined,
       comparisonCompany,
       rule,
       serviceId,

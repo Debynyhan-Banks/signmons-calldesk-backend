@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { comparisonPreview } from "./comparison-preview.mjs";
+import { reschedulePreview } from "./reschedule-preview.mjs";
+import { rescheduleVisit } from "./visit-sample.mjs";
+import { sampleApprovals } from "./eligibility-preview.mjs";
 import { CEDAR, MAPLE } from "./setup-store.mjs";
 
 const cedar = "cedar-air",
@@ -30,10 +33,11 @@ function fixture(t) {
     rmSync(dir, { recursive: true, force: true });
   });
   async function open(company, context) {
-    const server = comparisonPreview(dir, company, context).listen(
-      0,
-      "127.0.0.1",
-    );
+    const server = (
+      company === "reschedule"
+        ? reschedulePreview(dir, context)
+        : comparisonPreview(dir, company, context)
+    ).listen(0, "127.0.0.1");
     servers.add(server);
     await once(server, "listening");
     const origin = "http://127.0.0.1:" + server.address().port;
@@ -249,4 +253,169 @@ test("A partial stopped copy cannot reopen a lost booking or replace its neighbo
     /Missing comparison setup/,
   );
   assert.equal(existsSync(setup), false);
+});
+
+const customer = visit(cedar);
+const desk = visit(cedar, "office");
+const settings = calendar(cedar);
+async function reserve(call) {
+  const verified = await call(customer, verify(await call(customer)));
+  return call(customer, confirm(verified));
+}
+function change({ move, version, reference, visit }) {
+  return {
+    action: "move",
+    version,
+    reference,
+    revision: visit.revision,
+    start: move.alternative.start,
+    accepted: true,
+    code: "246810",
+    officeVersion: move.officeVersion,
+    calendarVersion: move.calendarVersion,
+  };
+}
+
+test("The later day checks Cedar's approved coverage, crew, address and final minute of travel", () => {
+  const approved = sampleApprovals(cedar).find(
+    (row) => row.company === cedar && row.serviceId === "primary",
+  ).approved;
+  const { visit, available } = rescheduleVisit(approved);
+  assert.equal(visit.start, "2027-01-19T14:30:00.000Z");
+  assert.equal(visit.end, "2027-01-19T15:30:00.000Z");
+  assert.equal(available(null), true);
+  assert.equal(
+    available(null, [
+      { start: "2027-01-19T15:59:00.000Z", end: "2027-01-19T16:00:00.000Z" },
+    ]),
+    false,
+  );
+  assert.equal(
+    available(null, [
+      { start: "2027-01-19T16:00:00.000Z", end: "2027-01-19T16:01:00.000Z" },
+    ]),
+    true,
+  );
+  for (const patch of [{ zip: "60601" }, { calendarOwner: "other" }]) {
+    const other = rescheduleVisit({
+      ...approved,
+      terms: { ...approved.terms, ...patch },
+    });
+    assert.throws(() => other.available(null), /Ineligible/);
+  }
+});
+
+test("A reviewed move cannot change identity, cross offices, bypass a pause or silently switch calendars", async (t) => {
+  const { open, stop, dir } = fixture(t);
+  const context = { ...CEDAR };
+  const call = await open("reschedule", context);
+  const booked = await reserve(call);
+  const body = change(booked);
+  const original = await call(desk);
+  assert.equal(original.move.reminder.due, "2027-01-11T14:30:00.000Z");
+  await call(visit(maple), body, 404);
+  await call(desk, body, 400);
+  await call(customer, { ...body, code: "000000" }, 409);
+  await call(customer, { ...body, revision: body.revision + 1 }, 409);
+  await call(
+    customer,
+    {
+      ...body,
+      reference:
+        "BN-" + (body.reference === "BN-00000000" ? "11111111" : "00000000"),
+    },
+    409,
+  );
+  await call(customer, { ...body, feeCents: 0 }, 400);
+  context.role = "viewer";
+  await call(customer, body, 403);
+  Object.assign(context, CEDAR);
+  assert.deepEqual(await call(desk), original);
+  const hold = await call(settings, pause(await call(settings)));
+  await call(customer, body, 409);
+  assert.equal((await call(customer)).move.alternative, null);
+  await call(settings, pause(hold, "resume"));
+  await call(customer, body, 409);
+  const next = change(await call(customer));
+  const offline = await call(settings, {
+    action: "disconnect",
+    version: next.calendarVersion,
+  });
+  await call(customer, next, 409);
+  assert.equal((await call(customer)).move.alternative, null);
+  const different = await call(settings, {
+    action: "reconnect",
+    version: offline.version,
+    calendarId: "cedar-overflow",
+  });
+  assert.equal((await call(customer)).move.alternative, null);
+  await call(customer, { ...next, calendarVersion: different.version }, 409);
+  await call(
+    settings,
+    { version: different.version, calendarId: "cedar-main" },
+    200,
+    "PUT",
+  );
+  await call(customer, next, 409);
+  const fresh = await call(customer);
+  assert.deepEqual(fresh.visit, booked.visit);
+  assert.deepEqual(fresh.move.reminder, booked.move.reminder);
+  assert.deepEqual((await call(desk)).records, original.records);
+  const move = change(fresh);
+  const moved = await call(customer, move);
+  assert.equal(moved.reference, booked.reference);
+  assert.equal(moved.visit.start, move.start);
+  assert.equal(moved.move.reminder.due, "2027-01-18T14:30:00.000Z");
+  assert.match(moved.notice, /Jan 19, 2027/);
+  assert.doesNotMatch(
+    JSON.stringify(moved),
+    /jobId|eventId|246810|calendarId|ownerId/,
+  );
+  await stop();
+  assert.throws(() => comparisonPreview(dir, cedar), /Wrong saved office/);
+  const reopened = await open("reschedule");
+  assert.deepEqual(await reopened(customer, move), moved);
+  const now = await reopened(desk);
+  assert.equal(now.calendarName, original.calendarName);
+  for (const [key, record] of Object.entries(now.records)) {
+    assert.deepEqual(record, {
+      ...original.records[key],
+      start: move.start,
+      end: moved.visit.end,
+    });
+  }
+  const cancelled = await reopened(customer, {
+    action: "cancel",
+    reference: moved.reference,
+    version: moved.version,
+  });
+  assert.equal(cancelled.move.reminder, null);
+  assert.deepEqual(await reopened(customer, move), cancelled);
+});
+
+test("A changed approval or a missing ledger never turns a booked visit into a new opening", async (t) => {
+  const { open, stop, dir, alter } = fixture(t);
+  const call = await open("reschedule");
+  const booked = await reserve(call);
+  alter(
+    "CREATE TABLE backup AS SELECT * FROM comparison_offices; UPDATE comparison_offices SET approval='{}'",
+  );
+  await call(customer, change(booked), 503);
+  alter("UPDATE comparison_offices SET approval=(SELECT approval FROM backup)");
+  assert.deepEqual(await call(customer), booked);
+  await stop();
+  const file = join(dir, "cedar-air.sqlite.a");
+  renameSync(file, file + ".held");
+  assert.throws(() => reschedulePreview(dir), /Missing saved comparison/);
+  assert.equal(existsSync(file), false);
+  renameSync(file + ".held", file);
+  assert.deepEqual(await (await open("reschedule"))(customer), booked);
+  const original = fixture(t);
+  const legacy = await original.open(cedar);
+  const before = await reserve(legacy);
+  assert.equal(Object.hasOwn(before, "move"), false);
+  await legacy(customer, change(booked), 400);
+  await original.stop();
+  assert.throws(() => reschedulePreview(original.dir), /Wrong saved office/);
+  assert.deepEqual(await (await original.open(cedar))(customer), before);
 });

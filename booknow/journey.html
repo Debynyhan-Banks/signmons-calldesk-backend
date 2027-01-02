@@ -139,6 +139,19 @@
             <span id="due"></span><strong id="fee"></strong>
           </div>
           <p id="exclusions"></p>
+          <div id="reminder" class="detail" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="2" y="5" width="20" height="14" rx="3" />
+              <path d="m3 7 9 6 9-6" />
+            </svg>
+            <div>
+              <strong>Sample email reminder</strong>
+              <p id="reminderDue"></p>
+              <p>
+                Prior permission assumed for this demo. No email will be sent.
+              </p>
+            </div>
+          </div>
           <p class="note" id="source" hidden>Source · Website (sample)</p>
           <a id="pauseControl" hidden></a>
           <div id="destination" hidden>
@@ -202,7 +215,66 @@
             <p>Booking reference</p>
             <strong id="reference"></strong>
           </div>
+          <p id="moveUnavailable" hidden>
+            No new time is available. This visit stays booked.
+          </p>
+          <button id="changeTime" class="primary" hidden>Change time</button>
           <button id="cancel" hidden>Cancel visit</button>
+          <form
+            id="moveReview"
+            aria-labelledby="moveTitle"
+            autocomplete="off"
+            hidden
+            novalidate
+          >
+            <h2 id="moveTitle" tabindex="-1" aria-describedby="moveHint">
+              Review time change
+            </h2>
+            <p id="moveHint">
+              Your current time stays booked until we confirm the new one.
+            </p>
+            <dl>
+              <dt>Current time</dt>
+              <dd id="currentTime"></dd>
+              <dt>New time</dt>
+              <dd id="newTime"></dd>
+            </dl>
+            <p id="movePrompt">
+              Verify the sample phone ending in 0142 again. No text will be
+              sent.
+            </p>
+            <label for="moveCode"
+              >6-digit sample code
+              <strong id="moveExample">246810</strong></label
+            >
+            <div class="entry">
+              <input
+                id="moveCode"
+                type="text"
+                inputmode="numeric"
+                required
+                spellcheck="false"
+                autocomplete="off"
+                aria-describedby="movePrompt moveInvalid"
+              />
+            </div>
+            <p id="moveInvalid" role="alert" hidden>
+              Enter the six digits shown above.
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                id="moveAccepted"
+                required
+                autocomplete="off"
+              />
+              <span id="moveAgreement"></span>
+            </label>
+            <button id="confirmMove" class="primary" disabled>
+              Confirm new time
+            </button>
+            <button id="keepTime" type="button">Keep current time</button>
+          </form>
           <div id="decision" hidden>
             <h3 id="question">Cancel this test visit?</h3>
             <p id="impact"></p>

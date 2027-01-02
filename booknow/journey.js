@@ -27,6 +27,7 @@ const targets = {
   request: "REQUESTED",
   approve: "APPROVED",
   confirm: "BOOKED",
+  move: "BOOKED",
   cancel: "CANCELLED",
 };
 const conflicts = {
@@ -86,6 +87,56 @@ function checkCompany({
   check(references?.length === 1 && references[0] === (reference ?? requestId));
 }
 
+const nextTime = {
+  start: "2027-01-19T14:30:00.000Z",
+  end: "2027-01-19T15:30:00.000Z",
+};
+
+// A changed receipt must agree with the one alternate time, including its
+// notification and reminder. A later refresh cannot return to the old date.
+function checkMove(data, action) {
+  const { move, state, visit, notice } = data;
+  const { moved, alternative, reminder, officeVersion, calendarVersion } = move;
+  check(
+    comparison &&
+      !maple &&
+      Object.keys(move).length === 5 &&
+      typeof moved === "boolean" &&
+      (!moved || state === "BOOKED" || state === "CANCELLED") &&
+      (moved || (!saved?.move?.moved && action !== "move")) &&
+      typeof officeVersion === "string" &&
+      uuid.test(officeVersion) &&
+      (calendarVersion === null ||
+        (typeof calendarVersion === "string" && uuid.test(calendarVersion))),
+  );
+  if (alternative !== null) {
+    check(
+      state === "BOOKED" &&
+        !moved &&
+        data.current &&
+        !data.paused &&
+        !data.bookingSuspended &&
+        calendarVersion !== null,
+    );
+    match(alternative, nextTime);
+  }
+  if (state !== "BOOKED") return check(reminder === null);
+  match(reminder, {
+    channel: "email",
+    due: new Date(Date.parse(visit.start) - 86400000).toISOString(),
+    state: "SCHEDULED",
+  });
+  const date = new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: zone,
+  }).format(new Date(visit.start));
+  check(
+    notice.includes(date + " Eastern") &&
+      notice.includes("$99 due at the visit."),
+  );
+}
+
 // Check each office row against the actual terms and the saved reference.
 function validate(data, action) {
   const {
@@ -104,6 +155,7 @@ function validate(data, action) {
   const confirmed = state === "BOOKED" || state === "CANCELLED";
   const calendar = Object.hasOwn(data, "calendarName");
   const recovery = Object.hasOwn(data, "bookingSuspended");
+  const rescheduling = Object.hasOwn(data, "move");
   const requested =
     requestOnly && path.indexOf(state) >= path.indexOf("REQUESTED");
   check(
@@ -111,7 +163,8 @@ function validate(data, action) {
       (office ? 12 : 11) +
         Number(calendar) +
         Number(recovery) +
-        Number(comparison) &&
+        Number(comparison) +
+        Number(rescheduling) &&
       Object.hasOwn(data, "notice") === comparison &&
       (!comparison || recovery) &&
       (!recovery ||
@@ -162,19 +215,29 @@ function validate(data, action) {
           ? "2027-01-21T15:30:00.000Z"
           : requestOnly
             ? "2027-01-21T14:30:00.000Z"
-            : "2027-01-12T14:30:00.000Z") &&
+            : data.move?.moved
+              ? nextTime.start
+              : "2027-01-12T14:30:00.000Z") &&
       visit.end ===
         (maple
           ? "2027-01-21T17:00:00.000Z"
           : requestOnly
             ? "2027-01-21T15:45:00.000Z"
-            : "2027-01-12T15:30:00.000Z"),
+            : data.move?.moved
+              ? nextTime.end
+              : "2027-01-12T15:30:00.000Z"),
   );
   if (comparison) checkCompany(data);
+  if (rescheduling) checkMove(data, action);
   if (saved) {
-    match(visit, saved.visit);
+    match(
+      visit,
+      data.move?.moved ? { ...saved.visit, ...nextTime } : saved.visit,
+    );
     check(
       color === saved.color &&
+        rescheduling === Object.hasOwn(saved, "move") &&
+        (data.move?.moved === saved.move?.moved || version !== saved.version) &&
         calendar === Object.hasOwn(saved, "calendarName") &&
         recovery === Object.hasOwn(saved, "bookingSuspended") &&
         (!saved.reference || data.calendarName === saved.calendarName) &&
@@ -201,6 +264,9 @@ function validate(data, action) {
       uuid.test(jobId) &&
       typeof eventId === "string" &&
       uuid.test(eventId) &&
+      (!saved?.records ||
+        (saved.records.job.jobId === jobId &&
+          saved.records.event.eventId === eventId)) &&
       jobId !== eventId,
   );
   match(booking, { ...visit, reference, state });
@@ -230,6 +296,7 @@ function brand(color, name) {
 
 function outcome({
   state,
+  move,
   current,
   available,
   paused,
@@ -242,6 +309,11 @@ function outcome({
       available
         ? "The crew’s time is available again. No payment is due."
         : "The time is unavailable. No payment is due.",
+    ];
+  if (state === "BOOKED" && move?.moved)
+    return [
+      "New time confirmed",
+      "The original time has been released. Your booking reference stays the same. No technician will be sent.",
     ];
   if (state === "BOOKED")
     return [
@@ -340,13 +412,18 @@ const interval = (visit) =>
   " – " +
   clock.format(new Date(visit.end)) +
   (maple ? " Central" : " Eastern");
+const localDate = (iso, dateStyle = "full") =>
+  new Date(iso).toLocaleDateString("en-US", { dateStyle, timeZone: zone });
 
-function record(name, row) {
+function record(name, row, move) {
   const item = by("row").content.firstElementChild.cloneNode(true);
   item.querySelector("b").textContent = name;
   item.querySelector("strong").textContent = row.reference;
   item.querySelector("p").textContent =
-    interval(row) + " · " + money(row.feeCents);
+    (move ? localDate(row.start, "medium") + " · " : "") +
+    interval(row) +
+    " · " +
+    money(row.feeCents);
   item.querySelector("span").textContent =
     row.state === "BOOKED" ? "Booked" : "Canceled";
   return item;
@@ -367,6 +444,34 @@ function showNotice(notice) {
     }),
   );
   by("noticePreview").hidden = !notice;
+}
+
+function showChange(data, review) {
+  const { move, visit, state } = data;
+  by("moveReview").hidden = !review;
+  by("changeTime").hidden = review || office || !move?.alternative;
+  by("cancel").hidden = review || office || state !== "BOOKED";
+  by("moveUnavailable").hidden =
+    !move || state !== "BOOKED" || move.moved || Boolean(move.alternative);
+  by("status").hidden = by("message").hidden = review;
+  by("receipt").hidden = review || !data.reference;
+  showNotice(review ? null : data.notice);
+  const reminder = move?.reminder;
+  by("reminder").hidden = review || !reminder;
+  by("reminderDue").textContent = reminder
+    ? localDate(reminder.due) +
+      " at " +
+      clock.format(new Date(reminder.due)) +
+      " Eastern"
+    : "";
+  if (!review) return;
+  const format = (slot) => localDate(slot.start) + "\n" + interval(slot);
+  by("currentTime").textContent = format(visit);
+  by("newTime").textContent = format(move.alternative);
+  by("moveAgreement").textContent =
+    "I agree to the new time and the same " +
+    money(visit.feeCents) +
+    " fee due at the visit.";
 }
 
 function render(data) {
@@ -399,12 +504,7 @@ function render(data) {
   const minutes = (Date.parse(visit.end) - Date.parse(visit.start)) / 60000;
   by("duration").textContent = minutes + " minutes · One system";
   by("schedule").hidden = !timed;
-  by("date").textContent = timed
-    ? new Date(visit.start).toLocaleDateString("en-US", {
-        dateStyle: "full",
-        timeZone: visit.timeZone,
-      })
-    : "";
+  by("date").textContent = timed ? localDate(visit.start) : "";
   by("time").textContent = timed ? interval(visit) : "";
   by("due").textContent =
     state === "CANCELLED" ? "Original fee" : "Pay at visit";
@@ -455,10 +555,8 @@ function render(data) {
     office || !timed || state !== (requestOnly ? "APPROVED" : "VERIFIED");
   by("agreement").textContent =
     "I agree to this time and the " + price + " fee due at the visit.";
-  by("receipt").hidden = !reference;
   by("reference").textContent = reference ?? "";
-  showNotice(data.notice);
-  by("cancel").hidden = office || state !== "BOOKED";
+  showChange(data, false);
   by("impact").textContent = suspended
     ? "You can’t undo this cancellation. Online booking is paused, so you can’t book another time now."
     : "The crew can give this time to someone else. You can’t undo this cancellation.";
@@ -468,16 +566,23 @@ function render(data) {
     by("records")
       .querySelector("ul")
       .replaceChildren(
-        record("Booking", records.booking),
-        record("Job", records.job),
-        record("Calendar event", records.event),
+        record("Booking", records.booking, data.move),
+        record("Job", records.job, data.move),
+        record("Calendar event", records.event, data.move),
       );
   by("summary").hidden = false;
 }
 
-function codeError(show) {
-  by("invalid").hidden = !show;
-  by("code").setAttribute("aria-invalid", String(show));
+function codeError(show, move = false) {
+  by(move ? "moveInvalid" : "invalid").hidden = !show;
+  by(move ? "moveCode" : "code").setAttribute("aria-invalid", String(show));
+}
+
+function clearChange() {
+  by("moveCode").value = "";
+  by("moveAccepted").checked = false;
+  by("confirmMove").disabled = true;
+  codeError(false, true);
 }
 
 async function update(action, fields, focus = true) {
@@ -492,8 +597,12 @@ async function update(action, fields, focus = true) {
   by("confirm").disabled = by("refresh").disabled = true;
   by("code").value = "";
   codeError(false);
+  clearChange();
   let target;
-  let warning = "We couldn’t verify the latest status.";
+  let warning =
+    action === "move"
+      ? "We couldn’t verify the time change. Don’t submit it again."
+      : "We couldn’t verify the latest status.";
   let setup = false;
   try {
     const response = await fetch("/api" + location.pathname, {
@@ -511,7 +620,9 @@ async function update(action, fields, focus = true) {
       typeof data.code === "string" &&
       Object.hasOwn(conflicts, data.code)
     ) {
-      if (comparison && data.code === "SETUP_REQUIRED")
+      if (action === "move" && data.code === "PAUSED")
+        warning = "Time changes are paused. This change wasn’t saved.";
+      else if (comparison && data.code === "SETUP_REQUIRED")
         warning = "The office hasn’t approved this service.";
       else {
         warning = conflicts[data.code];
@@ -582,8 +693,51 @@ by("review").onsubmit = (event) => {
   if (!by("review").hidden && by("accepted").checked)
     update("confirm", { revision: saved.visit.revision, accepted: true });
 };
+by("changeTime").onclick = () => {
+  if (busy || !saved?.move?.alternative || office) return;
+  clearChange();
+  showChange(saved, true);
+  by("moveTitle").focus();
+};
+by("keepTime").onclick = () => {
+  clearChange();
+  showChange(saved, false);
+  by("changeTime").focus();
+};
+by("moveCode").oninput = () => codeError(false, true);
+by("moveAccepted").onchange = () => {
+  by("confirmMove").disabled = !by("moveAccepted").checked;
+};
+by("moveReview").onsubmit = (event) => {
+  event.preventDefault();
+  if (
+    busy ||
+    by("moveReview").hidden ||
+    !by("moveAccepted").checked ||
+    !saved?.move?.alternative ||
+    office
+  )
+    return;
+  const code = by("moveCode").value.trim();
+  if (!/^[0-9]{6}$/.test(code)) {
+    codeError(true, true);
+    by("moveCode").focus();
+    return;
+  }
+  const { officeVersion, calendarVersion, alternative } = saved.move;
+  update("move", {
+    officeVersion,
+    calendarVersion,
+    reference: saved.reference,
+    revision: saved.visit.revision,
+    start: alternative.start,
+    accepted: true,
+    code,
+  });
+};
 function decide(show) {
   by("decision").hidden = !show;
+  by("changeTime").hidden = show || !saved.move?.alternative;
   by("cancel").hidden = show;
   by(show ? "keep" : "cancel").focus();
 }

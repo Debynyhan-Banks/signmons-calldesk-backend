@@ -59,7 +59,8 @@ body[data-office="maple-air"] {
 #choices > div,
 .entry,
 #decision,
-#verification label {
+#verification label,
+#moveReview label[for] {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -101,6 +102,7 @@ body[data-office="maple-air"] {
 }
 #status,
 #error,
+#moveTitle,
 #keep {
   scroll-margin-block: 20px;
 }
@@ -135,14 +137,16 @@ body[data-office="maple-air"] {
 [data-state="CANCELLED"] #status {
   color: var(--ink);
 }
-#verification label {
+#verification label,
+#moveReview label[for] {
   justify-content: space-between;
   flex-wrap: wrap;
   padding: 0 0 7px;
   font-weight: 600;
   gap: 4px;
 }
-#example {
+#example,
+#moveExample {
   letter-spacing: 0.1em;
   color: var(--pine);
   background: #e2f1e7;
@@ -165,10 +169,11 @@ body[data-office="maple-air"] {
   color: inherit;
   cursor: text;
 }
-#code[aria-invalid="true"] {
+.entry input[aria-invalid="true"] {
   border-color: #992e19;
 }
-#invalid {
+#invalid,
+#moveInvalid {
   margin-top: 10px;
   color: #992e19;
 }
@@ -202,8 +207,80 @@ body[data-office="maple-air"] {
   border: 1px solid var(--line);
 }
 #cancel,
+#changeTime,
 #decision {
   margin-top: 15px;
+}
+#reminder {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+}
+#reminderDue {
+  margin-bottom: 5px;
+  color: var(--ink);
+}
+#reminderDue + p {
+  font-size: 14px;
+}
+#moveUnavailable {
+  margin: 15px 0 0;
+}
+#changeTime + #cancel {
+  width: 100%;
+}
+#changeTime[hidden] + #cancel {
+  width: auto;
+}
+#moveTitle {
+  color: var(--pine);
+}
+#moveHint {
+  margin-top: 9px;
+}
+#moveReview dl {
+  grid-template-columns: auto;
+  gap: 0;
+  margin-block: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: white;
+  overflow: hidden;
+}
+#moveReview dt,
+#moveReview dd {
+  padding-inline: 14px;
+}
+#moveReview dt {
+  padding-top: 11px;
+  font-size: 14px;
+}
+#moveReview dd {
+  margin: 0;
+  padding-block: 2px 12px;
+  font-size: 15px;
+  white-space: pre-line;
+}
+#moveReview dt:nth-of-type(2) {
+  border-top: 1px solid var(--line);
+}
+#moveReview dt:nth-of-type(2),
+#newTime {
+  color: var(--pine);
+  background: #e2f1e7;
+}
+#movePrompt {
+  margin-bottom: 8px;
+}
+#moveReview label:not([for]) {
+  padding-top: 15px;
+}
+#confirmMove:disabled {
+  color: #4b6157;
+  background: #dce7dd;
+}
+#keepTime {
+  margin-top: 10px;
+  width: 100%;
 }
 #decision {
   flex-wrap: wrap;
@@ -325,10 +402,12 @@ body[data-office="maple-air"] {
     margin-top: 13px;
     padding-top: 9px;
   }
-  #verification label {
+  #verification label,
+  #moveReview label[for] {
     font-size: 14px;
   }
-  #example {
+  #example,
+  #moveExample {
     padding-inline: 6px;
     font-size: 16px;
   }

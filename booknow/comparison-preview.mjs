@@ -26,8 +26,11 @@ function reject(status, code) {
   throw Object.assign(new Error(code), { status, code });
 }
 
-function seed(store, dir) {
-  for (const [company, { owner, rule, calendarId }] of offices) {
+function seed(store, dir, reschedule) {
+  const examples = [...offices].filter(
+    ([company]) => !reschedule || company === "cedar-air",
+  );
+  for (const [company, { owner, rule, calendarId }] of examples) {
     const serviceId = "primary";
     const { draft: initial } = store.read(owner, company);
     const draft = {
@@ -57,6 +60,7 @@ function seed(store, dir) {
   }
   // Never recreate a missing decision or reapply the defaults on restart.
   store.withOfficeLock((db) => {
+    if (reschedule) db.exec("PRAGMA application_id = 22");
     db.exec(`CREATE TABLE comparison_offices(
       tenant_id TEXT PRIMARY KEY REFERENCES setup_companies(tenant_id),
       company TEXT NOT NULL UNIQUE, version TEXT NOT NULL UNIQUE,
@@ -65,7 +69,7 @@ function seed(store, dir) {
     const insert = db.prepare(
       "INSERT INTO comparison_offices VALUES (?,?,?,0,?)",
     );
-    for (const [company, { owner }] of offices)
+    for (const [company, { owner }] of examples)
       insert.run(
         owner.tenantId,
         company,
@@ -75,7 +79,7 @@ function seed(store, dir) {
   });
   // Only bootstrap may create ledgers. A partial copy must never silently
   // reopen the time of a lost visit. Validate each office independently.
-  for (const [company, { owner }] of offices) {
+  for (const [company, { owner }] of examples) {
     const office = comparisonOffice(store, owner, company);
     const sessions = journeySessions(
       store,
@@ -84,6 +88,7 @@ function seed(store, dir) {
       () => office,
       calendarBindings(store, owner, { recovery: true }),
       company,
+      reschedule,
     );
     try {
       sessions.handle(office.key, "office");
@@ -205,8 +210,10 @@ export function comparisonPreview(
   dir,
   company,
   context = offices.get(company)?.owner,
+  { reschedule = false } = {},
 ) {
-  if (!offices.has(company)) reject(404, "NOT_FOUND");
+  if (!offices.has(company) || (reschedule && company !== "cedar-air"))
+    reject(404, "NOT_FOUND");
   const setup = join(dir, "setup.sqlite");
   const fresh = !existsSync(setup);
   if (
@@ -218,8 +225,16 @@ export function comparisonPreview(
     throw new Error("Missing comparison setup");
   const store = openSetupStore(setup);
   try {
-    if (fresh) seed(store, dir);
+    if (fresh) seed(store, dir, reschedule);
+    // A saved two-office example must never be opened for rescheduling,
+    // or a rescheduling ledger as a legacy visit without reminders.
+    const example = store.withOfficeLock(
+      (db) => db.prepare("PRAGMA application_id").get().application_id,
+    );
+    if (example !== (reschedule ? 22 : 0))
+      throw new Error("Wrong saved office example");
     const comparison = comparisonOffice(store, context, company);
+    comparison.reschedule = reschedule;
     const journeyFile = join(dir, company + ".sqlite");
     if (!journeyApproval(journeyFile + "." + comparison.key))
       throw new Error("Missing saved comparison visit for " + company);

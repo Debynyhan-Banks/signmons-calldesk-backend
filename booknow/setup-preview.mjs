@@ -208,6 +208,7 @@ export function createSetupServer({
       comparison ? () => comparison : sampleDay,
       bindings,
       comparison?.company,
+      comparison?.reschedule,
     );
   const sampleReminders = () => (reminders ??= openReminderStore(reminderFile));
   const scenarios = [

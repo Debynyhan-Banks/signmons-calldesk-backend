@@ -2,6 +2,17 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 8 · Reschedule safely
+
+Run `node booknow/reschedule-preview.mjs` from the focused backend using Node 24. Use this separate Cedar example on 4196. It supports one move of one direct diagnostic. The local reviewer assumes prior email permission and displays its own sample code. No real phone, calendar, email or charge.
+
+1. Open the [homeowner view](http://127.0.0.1:4196/company-demo/cedar-air/homeowner). Enter **246810**, select **Verify code**, agree and **Confirm test visit** for January 12, 2027, 9:30–10:30 a.m. Eastern. Note the booking reference, $99 fee and January 11 sample reminder.
+2. Select **Change time**. Compare the two dates. **Keep current time** leaves January 12 booked. Return to **Change time**, enter **246810** again and agree to the January 19 time and unchanged fee. Select **Confirm new time** once.
+3. Expect **New time confirmed**, the same reference, January 19 at 9:30–10:30 a.m. Eastern and one January 18 reminder. In [Office view](http://127.0.0.1:4196/company-demo/cedar-air/office), check the booking, job and event against the same reference, time and **Cedar service visits**. The sample notice was never sent.
+4. If the result is unclear, use **Refresh** to check what was saved. To reproduce a missing browser reply safely, use `node booknow/reschedule-browser-qa.mjs` with the [local checks](#local-checks) environment. It runs separate disposable examples. Set `BOOKNOW_MOVE_SHOTS=1` for captures in a new ignored `tmp/move-qa-*` directory.
+
+To stop, close the 4196 listener. Keep the stopped `tmp/booknow-s08/reschedule/` directory together, including SQLite sidecars. Never reuse a Sprint 7 directory. [T22 test results and screenshots](../evidence/APP-035/t22.md).
+
 ## Sprint 7 · Compare two businesses
 
 From the focused backend, run `node booknow/comparison-preview.mjs` with Node 24. Each loopback address represents one fictional office. Both offer **Heating & cooling diagnostic**. The first launch saves two different approval and calendar decisions. Later launches keep them. Never publish these unauthenticated examples.
@@ -264,6 +275,7 @@ node booknow/shared-pause-browser-qa.mjs
 node booknow/calendar-browser-qa.mjs
 node booknow/disconnect-browser-qa.mjs
 node booknow/comparison-browser-qa.mjs
+node booknow/reschedule-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.
