@@ -64,6 +64,17 @@ node --test booknow/eternity-scheduling.test.mjs booknow/eternity-scheduling-dem
 
 The operator review uses a disposable private Eternity office and an explicitly supplied fictional target, primary diagnostic revision 2, zero fee, fictional ZIP 00000, and a complete current synthetic snapshot. The adapter binds all eight selection fields, exact separate target/provenance and local fixture observation clock to the shared read-only scheduling projection. The fictional Jan 5 slot is 9:30–10:30 a.m. Eastern. Travel-only contention is a checked empty day; missing, failed, stale or foreign input is unavailable. Never present this as an actual merchant offer, verified provider availability, connected scheduler, or accepted appointment. The isolated app's earlier live metadata check was one-time and the grant was removed. Booking remains disabled, G03 stays open; no provider transport, public route, saved records or booking writes are introduced.
 
+## G03 · Review the private synthetic booking lifecycle
+
+From the focused backend root in Node 24:
+
+```sh
+node booknow/eternity-booking-demo.mjs
+node --test booknow/eternity-booking.test.mjs booknow/eternity-booking-demo.test.mjs
+```
+
+This is one fictional isolated in-memory workflow, never a public booking route or dispatch provider. The private exact office-bound read-only projection supplies the known fictional Jan 5 opening. The actual local confirmation rechecks fresh capacity and selection under the writer transaction, commits matching synthetic booking, job and calendar mirror through the existing visit ledger, and recovers the original receipt after a discarded response. A rival or alternate overlapping request is refused. Mirror ACTIVE is separate from pending dispatcher acceptance; only an explicit simulated operator action confirms. A cancellation uses one exact simulated mirror attempt and holds the time until readback/reconciliation. It then reads capacity afresh without allowing a second booking in the exhausted sample. No actual Google events, private credentials, real customer or merchant terms. Live Booking DISABLED. Existing Cedar/Dispatch/runtime paths remain unchanged.
+
 ## G03 · Check the office connection
 
 Start with the [desktop sign-in page](../evidence/APP-035/g03-connect-desktop.png) and the simulated mobile results for a [match](../evidence/APP-035/g03-connect-match.png) and a [changed selection](../evidence/APP-035/g03-connect-stale.png). A match verifies calendar details for one check. It never enables booking. Review the [evidence and limits](../evidence/APP-035/g03-connect.md).
