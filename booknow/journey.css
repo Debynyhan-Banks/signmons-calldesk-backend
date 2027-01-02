@@ -101,6 +101,7 @@ body[data-office="maple-air"] {
   color: inherit;
 }
 #status,
+#reviewStatus,
 #error,
 #moveTitle,
 #keep {
@@ -303,6 +304,81 @@ body[data-office="maple-air"] {
 #records {
   border-top: 1px solid var(--line);
 }
+#calendarAlert,
+[data-state="REVIEW"] #calendarCheck {
+  display: none;
+}
+[data-state="REVIEW"] #calendarAlert {
+  display: inline;
+}
+[data-state="REVIEW"] #calendarBadge {
+  fill: #ffcb70;
+}
+.reviewHeading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.reviewHeading > div:first-child {
+  flex: 1 1 360px;
+}
+#reviewStatus {
+  color: #754205;
+}
+#reviewMessage {
+  margin-top: 8px;
+  max-width: 60ch;
+}
+.reviewNumber {
+  flex: 0 1 220px;
+  padding: 12px 16px;
+  background: var(--tint);
+  border-radius: 10px;
+}
+.reviewNumber p {
+  font-size: 14px;
+}
+#reviewReference {
+  font-size: 20px;
+  letter-spacing: 0.02em;
+}
+#calendarComparison dl {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 264px), 1fr));
+  margin: 20px 0 15px;
+  gap: 10px;
+}
+#calendarComparison dl div {
+  padding: 15px;
+  background: var(--tint);
+  border-radius: 12px;
+}
+#calendarComparison dl div + div {
+  background: #fff4dc;
+  color: #704107;
+}
+#calendarComparison dd {
+  margin: 4px 0 0;
+  font-size: 16px;
+  white-space: pre-line;
+}
+#simulation {
+  border-top: 1px solid var(--line);
+  background: var(--tint);
+}
+#simulationTitle {
+  font-size: 18px;
+}
+#simulationHint {
+  margin: 6px 0 14px;
+  font-size: 14px;
+}
+#simulation div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
 #noticePreview {
   grid-column: 1/-1;
   border-top: 1px solid var(--line);
@@ -367,6 +443,10 @@ body[data-office="maple-air"] {
   }
 }
 @media (max-width: 610px) {
+  .reviewNumber,
+  #simulation button {
+    flex: 1 1 100%;
+  }
   .banner svg {
     width: 47%;
     right: 0;

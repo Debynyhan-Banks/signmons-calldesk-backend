@@ -27,8 +27,10 @@ export function journeySessions(
   sampleDay,
   bindings,
   comparisonCompany,
-  reschedule = false,
+  { reschedule = false, external = false } = {},
 ) {
+  if (external && !reschedule)
+    throw new Error("Expected an appointment with reminders");
   if (reschedule && comparisonCompany !== "cedar-air")
     throw new Error("Expected the Cedar rescheduling office");
   const comparing = comparisonCompany !== undefined;
@@ -74,6 +76,7 @@ export function journeySessions(
     return openJourneyStore(filename, {
       ...journeyVisit(approval, company),
       reschedule: reschedule ? rescheduleVisit(approval) : undefined,
+      external,
       comparisonCompany,
       rule,
       serviceId,

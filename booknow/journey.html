@@ -99,8 +99,20 @@
               stroke="#418264"
               stroke-width="7"
             />
-            <circle cx="305" cy="107" r="30" fill="#abe2b9" />
-            <path d="m291 108 10 9 18-21" stroke-width="5" fill="none" />
+            <circle
+              id="calendarBadge"
+              cx="305"
+              cy="107"
+              r="30"
+              fill="#abe2b9"
+            />
+            <path
+              id="calendarCheck"
+              d="m291 108 10 9 18-21"
+              stroke-width="5"
+              fill="none"
+            />
+            <path id="calendarAlert" d="M305 93v15m0 11v1" stroke-width="6" />
           </g>
         </svg>
       </div>
@@ -121,6 +133,39 @@
         <p id="warning"></p>
         <a id="setup" hidden>Open sample setup</a>
       </div>
+      <section id="calendarReview" aria-labelledby="reviewStatus" hidden>
+        <div class="reviewHeading">
+          <div>
+            <h2
+              id="reviewStatus"
+              tabindex="-1"
+              role="status"
+              aria-describedby="reviewMessage"
+            ></h2>
+            <p id="reviewMessage"></p>
+          </div>
+          <div class="reviewNumber">
+            <p>Visit reference</p>
+            <strong id="reviewReference"></strong>
+          </div>
+        </div>
+        <div id="calendarComparison" hidden>
+          <dl>
+            <div>
+              <dt>BookNow job</dt>
+              <dd id="jobTime"></dd>
+            </div>
+            <div>
+              <dt>Calendar · <span id="reviewCalendar"></span></dt>
+              <dd id="externalTime"></dd>
+            </div>
+          </dl>
+          <p>
+            Check with the crew and homeowner before dispatch. BookNow keeps the
+            original job and won’t overwrite the calendar.
+          </p>
+        </div>
+      </section>
       <div id="summary" hidden>
         <section aria-labelledby="service">
           <h2 id="service"></h2>
@@ -304,6 +349,18 @@
           </li>
         </template>
       </div>
+      <section id="simulation" aria-labelledby="simulationTitle" hidden>
+        <h2 id="simulationTitle">Test an outside calendar change</h2>
+        <p id="simulationHint"></p>
+        <div>
+          <button id="editEvent" aria-describedby="simulationHint">
+            Simulate time edit
+          </button>
+          <button id="deleteEvent" aria-describedby="simulationHint">
+            Simulate deletion
+          </button>
+        </div>
+      </section>
       <nav aria-label="Review this sample">
         <button id="refresh" disabled>Refresh</button>
         <a id="switch"></a>

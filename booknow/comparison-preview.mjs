@@ -1,7 +1,7 @@
 // Two fixed loopback hosts share one setup store. Only the host chooses its
 // office. Both use "primary" and the same service name intentionally.
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CEDAR, MAPLE, openSetupStore } from "./setup-store.mjs";
@@ -26,9 +26,9 @@ function reject(status, code) {
   throw Object.assign(new Error(code), { status, code });
 }
 
-function seed(store, dir, reschedule) {
+function seed(store, dir, mode) {
   const examples = [...offices].filter(
-    ([company]) => !reschedule || company === "cedar-air",
+    ([company]) => !mode.reschedule || company === "cedar-air",
   );
   for (const [company, { owner, rule, calendarId }] of examples) {
     const serviceId = "primary";
@@ -60,7 +60,8 @@ function seed(store, dir, reschedule) {
   }
   // Never recreate a missing decision or reapply the defaults on restart.
   store.withOfficeLock((db) => {
-    if (reschedule) db.exec("PRAGMA application_id = 22");
+    if (mode.external) db.exec("PRAGMA application_id = 23");
+    else if (mode.reschedule) db.exec("PRAGMA application_id = 22");
     db.exec(`CREATE TABLE comparison_offices(
       tenant_id TEXT PRIMARY KEY REFERENCES setup_companies(tenant_id),
       company TEXT NOT NULL UNIQUE, version TEXT NOT NULL UNIQUE,
@@ -88,7 +89,7 @@ function seed(store, dir, reschedule) {
       () => office,
       calendarBindings(store, owner, { recovery: true }),
       company,
-      reschedule,
+      mode,
     );
     try {
       sessions.handle(office.key, "office");
@@ -99,6 +100,9 @@ function seed(store, dir, reschedule) {
 }
 
 function notice({ state, visit, reference, requestId }) {
+  // During review the customer has only a reference. Neither time is safe
+  // to quote and there is no confirmation or cancellation to preview.
+  if (state === "REVIEW") return null;
   const label = visit.businessName + " · " + visit.serviceName;
   if (state === "REQUESTED")
     return label + " request " + requestId + " received. No time is reserved.";
@@ -132,10 +136,11 @@ function notice({ state, visit, reference, requestId }) {
   );
 }
 
-function comparisonOffice(store, context, company) {
+function comparisonOffice(store, context, company, checkFiles) {
   const { owner, rule } = offices.get(company);
   const settings = calendarBindings(store, context, { recovery: true });
   function control(db) {
+    checkFiles?.();
     const { approved } = store.read(context, company);
     const row = db
       .prepare(
@@ -206,12 +211,26 @@ function comparisonOffice(store, context, company) {
   return { company, key: rule.toLowerCase(), control, calendar, notice };
 }
 
+// These files open at different times. Losing either file before a first
+// read or while a handle is cached must not reopen a previously held time.
+function watchFile(path) {
+  const original = statSync(path, { bigint: true });
+  return () => {
+    const current = statSync(path, { bigint: true });
+    if (current.dev !== original.dev || current.ino !== original.ino)
+      reject(503, "SETUP_UNAVAILABLE");
+  };
+}
+
 export function comparisonPreview(
   dir,
   company,
   context = offices.get(company)?.owner,
-  { reschedule = false } = {},
+  { reschedule = false, external = false } = {},
 ) {
+  if (external && !reschedule)
+    throw new Error("External changes require the rescheduling example");
+  const mode = { reschedule, external };
   if (!offices.has(company) || (reschedule && company !== "cedar-air"))
     reject(404, "NOT_FOUND");
   const setup = join(dir, "setup.sqlite");
@@ -225,19 +244,25 @@ export function comparisonPreview(
     throw new Error("Missing comparison setup");
   const store = openSetupStore(setup);
   try {
-    if (fresh) seed(store, dir, reschedule);
-    // A saved two-office example must never be opened for rescheduling,
-    // or a rescheduling ledger as a legacy visit without reminders.
+    const checkSetup = watchFile(setup);
+    if (fresh) seed(store, dir, mode);
+    // A simpler reviewer must never bypass the external event check or
+    // open a rescheduling ledger without its reminder history.
     const example = store.withOfficeLock(
       (db) => db.prepare("PRAGMA application_id").get().application_id,
     );
-    if (example !== (reschedule ? 22 : 0))
+    if (example !== (external ? 23 : reschedule ? 22 : 0))
       throw new Error("Wrong saved office example");
-    const comparison = comparisonOffice(store, context, company);
-    comparison.reschedule = reschedule;
     const journeyFile = join(dir, company + ".sqlite");
-    if (!journeyApproval(journeyFile + "." + comparison.key))
+    const ledger = journeyFile + "." + offices.get(company).rule.toLowerCase();
+    if (!journeyApproval(ledger))
       throw new Error("Missing saved comparison visit for " + company);
+    const checkVisit = watchFile(ledger);
+    const comparison = comparisonOffice(store, context, company, () => {
+      checkSetup();
+      checkVisit();
+    });
+    comparison.mode = mode;
     const server = createSetupServer({
       store,
       context,

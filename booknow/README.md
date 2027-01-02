@@ -2,6 +2,17 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 8 · Check external calendar changes
+
+From the focused backend run `node booknow/external-preview.mjs` with Node 24. This local demo on 4197 compares one Cedar job with a separate simulated calendar event in the same SQLite database. The provider is fictional. There is no Google connection, real login, customer contact or charge.
+
+1. Open [Homeowner view](http://127.0.0.1:4197/company-demo/cedar-air/homeowner). Enter **246810**, select **Verify code**, agree to the sample terms and select **Confirm test visit**. Leave the tab open.
+2. In another tab open [Office view](http://127.0.0.1:4197/company-demo/cedar-air/office). Compare the booking, job and event references. Select **Simulate time edit**. Under **Calendar time changed** compare the saved 9:30–10:30 a.m. Eastern visit with the calendar’s 10:30–11:30 a.m. time. The job stays on hold and the sample reminder stops.
+3. The homeowner should see **Your visit needs review**, the same reference and a request to contact the office. Neither disputed time should appear. Tabs in the same browser and origin that support BroadcastChannel recheck after the simulation. Elsewhere use **Refresh**. If a reply goes missing, Refresh only reads the saved result.
+4. In Office view choose **Simulate deletion**. Expect **Calendar event deleted** with the original job still held. Refresh both views. The homeowner should still see review, without a cancellation or a new confirmation. Check the event with the crew and homeowner before deciding which time to honor. This exercise ends at the discrepancy.
+
+Changes persist after restart. To withdraw, stop the 4197 server. Preserve the entire stopped `tmp/booknow-s08/external/` directory and SQLite sidecars. Do not reuse a previous example. To repeat with fresh visits, run `node booknow/external-browser-qa.mjs` with the [local checks](#local-checks) environment. Set `BOOKNOW_EXTERNAL_SHOTS=1` to save screenshots in a new ignored `tmp/external-qa-*` directory. [T23 evidence](../evidence/APP-035/t23.md).
+
 ## Sprint 8 · Reschedule safely
 
 Run `node booknow/reschedule-preview.mjs` from the focused backend using Node 24. Use this separate Cedar example on 4196. It supports one move of one direct diagnostic. The local reviewer assumes prior email permission and displays its own sample code. No real phone, calendar, email or charge.
@@ -276,6 +287,7 @@ node booknow/calendar-browser-qa.mjs
 node booknow/disconnect-browser-qa.mjs
 node booknow/comparison-browser-qa.mjs
 node booknow/reschedule-browser-qa.mjs
+node booknow/external-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, renameSync, existsSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  rmSync,
+  renameSync,
+  existsSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { comparisonPreview } from "./comparison-preview.mjs";
 import { reschedulePreview } from "./reschedule-preview.mjs";
+import { externalPreview } from "./external-preview.mjs";
 import { rescheduleVisit } from "./visit-sample.mjs";
 import { sampleApprovals } from "./eligibility-preview.mjs";
 import { CEDAR, MAPLE } from "./setup-store.mjs";
@@ -34,9 +41,11 @@ function fixture(t) {
   });
   async function open(company, context) {
     const server = (
-      company === "reschedule"
-        ? reschedulePreview(dir, context)
-        : comparisonPreview(dir, company, context)
+      company === "external"
+        ? externalPreview(dir, context)
+        : company === "reschedule"
+          ? reschedulePreview(dir, context)
+          : comparisonPreview(dir, company, context)
     ).listen(0, "127.0.0.1");
     servers.add(server);
     await once(server, "listening");
@@ -49,6 +58,11 @@ function fixture(t) {
       });
       assert.equal(response.status, status, method + " " + path);
       assert.equal(response.headers.get("cache-control"), "no-store");
+      if ([customer, desk].includes(path) && status === 200)
+        assert.equal(
+          response.headers.get("booknow-calendar-demo"),
+          company === "external" ? "1" : null,
+        );
       return response.json();
     };
   }
@@ -418,4 +432,189 @@ test("A changed approval or a missing ledger never turns a booked visit into a n
   await original.stop();
   assert.throws(() => reschedulePreview(original.dir), /Wrong saved office/);
   assert.deepEqual(await (await original.open(cedar))(customer), before);
+});
+
+const simulate = ({ version, reference }, action = "editEvent") => ({
+  action,
+  version,
+  reference,
+});
+const pending = ({ version, reference }) => ({
+  state: "REVIEW",
+  version,
+  reference,
+  notice: null,
+});
+
+test("Only the matching office can simulate an external change, including after a cached read", async (t) => {
+  const { open, stop, dir } = fixture(t);
+  const context = { ...CEDAR };
+  const call = await open("external", context);
+  assert.equal((await call(desk)).external, null);
+  const booked = await reserve(call);
+  assert.equal(Object.hasOwn(booked, "external"), false);
+  const original = await call(desk);
+  const { start, end } = booked.visit;
+  assert.deepEqual(original.external, { status: "MATCHED", start, end });
+  const edit = simulate(original);
+  await call(customer, edit, 400);
+  await call(visit(maple, "office"), edit, 404);
+  await call(desk, { ...edit, calendarId: "cedar-main" }, 400);
+  await call(desk, { ...edit, start }, 400);
+  await call(
+    desk,
+    {
+      ...edit,
+      reference:
+        edit.reference === "BN-12345678" ? "BN-12345679" : "BN-12345678",
+    },
+    409,
+  );
+  context.role = "viewer";
+  await call(desk, edit, 403);
+  Object.assign(context, MAPLE);
+  await call(desk, edit, 404);
+  Object.assign(context, CEDAR);
+  assert.deepEqual(await call(desk), original);
+  await stop();
+  assert.throws(() => reschedulePreview(dir), /Wrong saved office/);
+  assert.throws(() => comparisonPreview(dir, cedar), /Wrong saved office/);
+  const old = fixture(t);
+  const legacy = await old.open("reschedule");
+  const previous = await reserve(legacy);
+  await legacy(desk, simulate(previous), 400);
+  await old.stop();
+  assert.throws(() => externalPreview(old.dir), /Wrong saved office/);
+  assert.deepEqual(await (await old.open("reschedule"))(customer), previous);
+});
+
+test("Outside edits follow the original calendar and never confirm a stale move or cancel", async (t) => {
+  const { open, stop } = fixture(t);
+  const call = await open("external");
+  const booked = await reserve(call);
+  const original = await call(desk);
+  const other = await call(
+    settings,
+    { version: booked.move.calendarVersion, calendarId: "cedar-overflow" },
+    200,
+    "PUT",
+  );
+  const held = await call(settings, pause(other));
+  const offline = await call(settings, {
+    action: "disconnect",
+    version: held.version,
+  });
+  const edited = await call(desk, simulate(original));
+  assert.notEqual(edited.version, booked.version);
+  assert.deepEqual(edited, {
+    ...pending(edited),
+    reference: booked.reference,
+    records: original.records,
+    calendarName: "Cedar service visits",
+    external: {
+      status: "EDITED",
+      start: "2027-01-12T15:30:00.000Z",
+      end: "2027-01-12T16:30:00.000Z",
+    },
+  });
+  assert.deepEqual(await call(customer), pending(edited));
+  assert.deepEqual(await call(desk), edited);
+  assert.deepEqual(await call(settings), offline);
+  for (const body of [
+    change(booked),
+    { action: "cancel", reference: booked.reference, version: booked.version },
+    confirm(booked),
+  ]) {
+    assert.deepEqual(await call(customer, body, 409), {
+      code: "CALENDAR_REVIEW",
+    });
+  }
+  const reconnect = await call(settings, {
+    action: "reconnect",
+    version: offline.version,
+    calendarId: "cedar-main",
+  });
+  await call(settings, pause(reconnect, "resume"));
+  assert.deepEqual(await call(desk), edited);
+  await call(desk, simulate(original, "deleteEvent"), 409);
+  const deleted = await call(desk, simulate(edited, "deleteEvent"));
+  assert.notEqual(deleted.version, edited.version);
+  assert.deepEqual(deleted, {
+    ...edited,
+    version: deleted.version,
+    external: { status: "DELETED", start: null, end: null },
+  });
+  await stop();
+  const again = await open("external");
+  assert.deepEqual(await again(customer), pending(deleted));
+  assert.deepEqual(await again(desk), deleted);
+});
+
+test("Deleting a moved event cannot release the visit or replay its confirmation after restart", async (t) => {
+  const { open, stop, dir } = fixture(t);
+  const call = await open("external");
+  const verified = await call(customer, verify(await call(customer)));
+  const booked = await call(customer, confirm(verified));
+  const moved = await call(customer, change(booked));
+  const original = await call(desk);
+  assert.deepEqual(original.external, {
+    status: "MATCHED",
+    start: moved.visit.start,
+    end: moved.visit.end,
+  });
+  await call(desk, simulate(booked), 409);
+  const deleted = await call(desk, simulate(original, "deleteEvent"));
+  assert.equal(deleted.external.status, "DELETED");
+  assert.deepEqual(deleted.records, original.records);
+  await stop();
+  const again = await open("external");
+  for (const body of [
+    confirm(verified),
+    change(booked),
+    { action: "cancel", reference: moved.reference, version: deleted.version },
+  ]) {
+    assert.deepEqual(await again(customer, body, 409), {
+      code: "CALENDAR_REVIEW",
+    });
+  }
+  assert.deepEqual(await again(customer), pending(deleted));
+  assert.deepEqual(await again(desk), deleted);
+  await stop();
+  const ledger = join(dir, "cedar-air.sqlite.a");
+  renameSync(ledger, ledger + ".held");
+  assert.throws(() => externalPreview(dir), /Missing saved comparison/);
+  assert(!existsSync(ledger));
+  renameSync(ledger + ".held", ledger);
+  assert.deepEqual(await (await open("external"))(desk), deleted);
+});
+
+test("Losing the review file after startup never recreates an opening or serves a cached receipt", async (t) => {
+  const { open, stop, dir } = fixture(t);
+  const call = await open("external");
+  const booked = await reserve(call);
+  const held = await call(desk, simulate(booked));
+  await stop();
+  const again = await open("external");
+  const file = join(dir, "cedar-air.sqlite.a");
+  // Both before and after the first request opens the saved visit.
+  for (let n = 0; n < 2; n++) {
+    renameSync(file, file + ".held");
+    await again(customer, undefined, 503);
+    await again(desk, undefined, 503);
+    await again(desk, simulate(held, "deleteEvent"), 503);
+    assert(!existsSync(file));
+    copyFileSync(file + ".held", file);
+    await again(customer, undefined, 503);
+    await again(settings, undefined, 503);
+    rmSync(file);
+    renameSync(file + ".held", file);
+    assert.deepEqual(await again(desk), held);
+    assert.deepEqual(await again(customer), pending(held));
+  }
+  const setup = join(dir, "setup.sqlite");
+  renameSync(setup, setup + ".held");
+  await again(customer, undefined, 503);
+  await again(settings, undefined, 503);
+  renameSync(setup + ".held", setup);
+  assert.deepEqual(await again(desk), held);
 });

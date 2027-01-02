@@ -1,4 +1,4 @@
-// T22 only. The office lock and journey transaction already cover these
+// Rescheduling. The office lock and journey transaction already cover these
 // operations. Basic has one previously permitted, unsent email per time.
 import { isDeepStrictEqual } from "node:util";
 import { createVisitLedger } from "./visit-store.mjs";
@@ -99,7 +99,7 @@ export function prepareReschedule(db, fixture, tables, fresh) {
     }
   }
 
-  function verify({ reference, state }, moved, calendar, control) {
+  function verify({ reference, state }, moved, calendar, control, held) {
     if (moved) {
       const { version, officeVersion, calendarVersion } = moved;
       ensure(
@@ -120,13 +120,13 @@ export function prepareReschedule(db, fixture, tables, fresh) {
       channel: "email",
       due: at(time, -1),
       state:
-        state === "BOOKED" && index === times.length - 1
+        state === "BOOKED" && !held && index === times.length - 1
           ? "SCHEDULED"
           : "STOPPED",
     }));
     const actual = reminders.all().map((row) => ({ ...row }));
     ensure(isDeepStrictEqual(actual, expected));
-    if (state !== "BOOKED") return null;
+    if (state !== "BOOKED" || held) return null;
     const { channel, due, state: status } = actual.at(-1);
     return { channel, due, state: status };
   }

@@ -208,7 +208,7 @@ export function createSetupServer({
       comparison ? () => comparison : sampleDay,
       bindings,
       comparison?.company,
-      comparison?.reschedule,
+      comparison?.mode,
     );
   const sampleReminders = () => (reminders ??= openReminderStore(reminderFile));
   const scenarios = [
@@ -271,6 +271,10 @@ export function createSetupServer({
         if (!match || match[2] !== comparison.company)
           return json(res, 404, { code: "NOT_FOUND" });
         store.read(context, comparison.company);
+        // Gate review controls on the server's example, never a path supplied
+        // by the browser. The office must see a checked calendar result.
+        if (paired && comparison.mode?.external)
+          res.setHeader("BookNow-Calendar-Demo", "1");
         if (!match[1]) {
           if (!get) return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
           return await asset(

@@ -31,6 +31,8 @@ const targets = {
   cancel: "CANCELLED",
 };
 const conflicts = {
+  CALENDAR_REVIEW:
+    "The office needs to check this visit. Please don’t book again.",
   INVALID_CODE: "That code didn’t match the sample.",
   PAUSED: "Online booking is paused. This attempt didn’t reserve a time.",
   REVIEW_CHANGED: "The approved service changed.",
@@ -40,6 +42,10 @@ const conflicts = {
 };
 let saved;
 let busy = false;
+let calendarDemo;
+let invalidated = false;
+const simulation = (action) =>
+  action === "editEvent" || action === "deleteEvent";
 
 function check(ok) {
   if (!ok) throw new Error("Unverified test visit");
@@ -137,8 +143,65 @@ function checkMove(data, action) {
   );
 }
 
-// Check each office row against the actual terms and the saved reference.
+// A mismatch never carries a customer receipt. Office records describe
+// the saved job and its last matching event, not a new appointment.
+function checkReview(data, action) {
+  const { version, reference, records, calendarName, external } = data;
+  check(
+    calendarDemo &&
+      Object.keys(data).length === (office ? 7 : 4) &&
+      data.notice === null &&
+      typeof reference === "string" &&
+      /^BN-[0-9A-F]{8}$/.test(reference) &&
+      typeof version === "string" &&
+      uuid.test(version) &&
+      (!action || (office && simulation(action))) &&
+      (!saved ||
+        (saved.state !== "CANCELLED" &&
+          (!saved.reference || saved.reference === reference) &&
+          (saved.state === "REVIEW" || saved.version !== version))),
+  );
+  if (!office) return;
+  const { booking, job } = records;
+  const edited = external.status === "EDITED";
+  check(
+    calendars.includes(calendarName) &&
+      (!saved?.reference || saved.calendarName === calendarName) &&
+      (edited || external.status === "DELETED") &&
+      (!action || (action === "editEvent") === edited) &&
+      (saved?.external?.status !== "DELETED" || !edited) &&
+      (saved?.state !== "REVIEW" ||
+        (saved.external.status === external.status) ===
+          (saved.version === version)),
+  );
+  const moved = job.start === nextTime.start;
+  const visit = {
+    company,
+    businessName: "Cedar & Air",
+    serviceName: "Heating & cooling diagnostic",
+    revision: 2,
+    feeCents: 9900,
+    timeZone: zone,
+    start: moved ? nextTime.start : "2027-01-12T14:30:00.000Z",
+    end: moved ? nextTime.end : "2027-01-12T15:30:00.000Z",
+  };
+  checkRecords(records, visit, reference, "BOOKED");
+  if (
+    (action || saved?.state === "REVIEW" || saved?.move?.moved) &&
+    saved?.records
+  )
+    match(booking, saved.records.booking);
+  const later = (iso) => new Date(Date.parse(iso) + 3600000).toISOString();
+  match(external, {
+    status: external.status,
+    start: edited ? later(job.start) : null,
+    end: edited ? later(job.end) : null,
+  });
+}
+
 function validate(data, action) {
+  if (data.state === "REVIEW") return checkReview(data, action);
+  check(saved?.state !== "REVIEW" && !simulation(action));
   const {
     state,
     version,
@@ -156,6 +219,20 @@ function validate(data, action) {
   const calendar = Object.hasOwn(data, "calendarName");
   const recovery = Object.hasOwn(data, "bookingSuspended");
   const rescheduling = Object.hasOwn(data, "move");
+  const externalOffice = calendarDemo && office;
+  check(
+    Object.hasOwn(data, "external") === externalOffice &&
+      (!calendarDemo || rescheduling),
+  );
+  if (externalOffice) {
+    if (state === "BOOKED")
+      match(data.external, {
+        status: "MATCHED",
+        start: visit.start,
+        end: visit.end,
+      });
+    else check(data.external === null);
+  }
   const requested =
     requestOnly && path.indexOf(state) >= path.indexOf("REQUESTED");
   check(
@@ -164,7 +241,8 @@ function validate(data, action) {
         Number(calendar) +
         Number(recovery) +
         Number(comparison) +
-        Number(rescheduling) &&
+        Number(rescheduling) +
+        Number(externalOffice) &&
       Object.hasOwn(data, "notice") === comparison &&
       (!comparison || recovery) &&
       (!recovery ||
@@ -255,6 +333,11 @@ function validate(data, action) {
     );
   if (!office) return;
   if (!confirmed) return check(records === null);
+  checkRecords(records, visit, reference, state);
+}
+
+// Check each office row against the actual terms and the saved reference.
+function checkRecords(records, visit, reference, state) {
   const { booking, job, event } = records;
   const { jobId } = job;
   const { eventId } = event;
@@ -474,7 +557,44 @@ function showChange(data, review) {
     " fee due at the visit.";
 }
 
+function showSimulation(status) {
+  by("simulation").hidden = status !== "MATCHED" && status !== "EDITED";
+  by("editEvent").hidden = status !== "MATCHED";
+  by("simulationHint").textContent =
+    status === "MATCHED"
+      ? "Move the sample calendar event one hour later or delete it. This demo keeps the job for review and stops its reminder."
+      : "Delete the edited event from the sample calendar. The job stays on hold.";
+}
+
+function renderReview(data) {
+  const { reference, external, records, calendarName } = data;
+  brand("#176650", "Cedar & Air");
+  by("reviewReference").textContent = reference;
+  by("calendarComparison").hidden = !office;
+  if (office) {
+    const edited = external.status === "EDITED";
+    by("reviewStatus").textContent = edited
+      ? "Calendar time changed"
+      : "Calendar event deleted";
+    by("reviewMessage").textContent =
+      "The job stays on hold. The email reminder has stopped.";
+    const format = (slot) => localDate(slot.start) + "\n" + interval(slot);
+    by("jobTime").textContent = format(records.job);
+    by("reviewCalendar").textContent = calendarName;
+    by("externalTime").textContent = edited
+      ? format(external)
+      : "Event deleted";
+    showSimulation(external.status);
+  } else {
+    by("reviewStatus").textContent = "Your visit needs review";
+    by("reviewMessage").textContent =
+      "Contact the office with your reference to check your visit. Please don’t book again.";
+  }
+  by("calendarReview").hidden = false;
+}
+
 function render(data) {
+  if (data.state === "REVIEW") return renderReview(data);
   const {
     state,
     visit,
@@ -570,6 +690,7 @@ function render(data) {
         record("Job", records.job, data.move),
         record("Calendar event", records.event, data.move),
       );
+  if (data.external) showSimulation(data.external.status);
   by("summary").hidden = false;
 }
 
@@ -585,12 +706,26 @@ function clearChange() {
   codeError(false, true);
 }
 
+// Send no booking data across tabs. After an office simulation (even a
+// lost reply), other tabs must recheck their own view, never repost.
+const updates =
+  comparison && !maple && typeof BroadcastChannel === "function"
+    ? new BroadcastChannel("booknow-calendar-demo")
+    : null;
+if (updates)
+  updates.onmessage = () => {
+    if (calendarDemo === false) return;
+    if (busy) invalidated = true;
+    else update(null, null, false);
+  };
+
 async function update(action, fields, focus = true) {
   if (busy || (action && !saved)) return;
   busy = true;
   by("main").setAttribute("aria-busy", "true");
   by("method").textContent = "";
   showNotice(null);
+  by("simulation").hidden = by("calendarReview").hidden = true;
   by("error").hidden = by("summary").hidden = by("records").hidden = true;
   by("loading").hidden = false;
   by("accepted").checked = false;
@@ -599,8 +734,9 @@ async function update(action, fields, focus = true) {
   codeError(false);
   clearChange();
   let target;
-  let warning =
-    action === "move"
+  let warning = simulation(action)
+    ? "We couldn’t verify the calendar change. Don’t submit it again."
+    : action === "move"
       ? "We couldn’t verify the time change. Don’t submit it again."
       : "We couldn’t verify the latest status.";
   let setup = false;
@@ -630,11 +766,18 @@ async function update(action, fields, focus = true) {
       }
     }
     check(response.status === 200);
+    const external = response.headers.get("BookNow-Calendar-Demo") === "1";
+    check(
+      (!external || (comparison && !maple)) &&
+        (calendarDemo === undefined || calendarDemo === external),
+    );
+    calendarDemo = external;
+    if (invalidated) return;
     validate(data, action);
     render(data);
     saved = data;
     by("main").dataset.state = data.state;
-    if (focus) target = by("status");
+    if (focus) target = by(data.state === "REVIEW" ? "reviewStatus" : "status");
   } catch {
     by("main").dataset.state = "ERROR";
     by("setup").hidden = !setup;
@@ -650,6 +793,12 @@ async function update(action, fields, focus = true) {
     by("loading").hidden = true;
     by("main").setAttribute("aria-busy", "false");
     busy = false;
+    if (simulation(action)) updates?.postMessage("refresh");
+    if (invalidated) {
+      invalidated = false;
+      target = null;
+      update(null, null, focus);
+    }
   }
   target?.focus();
 }
@@ -670,6 +819,12 @@ by("switch").href =
   base + (comparison ? "" : rule + "/") + (office ? "homeowner" : "office");
 by("switch").textContent = office ? "Homeowner view" : "Office view";
 by("refresh").onclick = () => update();
+for (const action of ["editEvent", "deleteEvent"]) {
+  by(action).onclick = () => {
+    if (!office || by("simulation").hidden || by(action).hidden) return;
+    update(action, { reference: saved.reference });
+  };
+}
 by("code").oninput = () => codeError(false);
 by("verification").onsubmit = (event) => {
   event.preventDefault();
