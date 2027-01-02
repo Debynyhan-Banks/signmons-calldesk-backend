@@ -2,13 +2,13 @@
 
 **Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G03-PREP` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
-**January 2, 2027 · Test calendar found by name.** Debynyhan Banks selected Eternity as the pilot and accepted G03 local preparation at `aa71268`. After the owner reported creating a test calendar, the confirmed account listed **Eternity-BookNow Test** and **Eternity Dispatch** separately. Keep Dispatch out of testing. BookNow access remains unverified. G03 is open. Pilot activation and release remain on hold. No scope deviation.
+**January 2, 2027 · Test calendar details checked.** The approved read found one **Eternity-BookNow Test** entry. Its identifier fits the G03 format, it is secondary, the connected account has the `owner` role and the zone is `America/New_York`. Keep Eternity Dispatch out of testing. BookNow access and isolation remain unverified. G03 stays open. Pilot activation and release remain on hold. No scope deviation.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The separate 3/3 multi-trade checks stay outside that count. G03 remains open. Pilot and release remain on hold. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
 [Review steps](booknow/README.md#g03--verify-the-test-calendar-selection) · [Evidence and limits](evidence/APP-035/g03.md) · [Compiled comparison](booknow/calendar-binding-compatibility.mjs)
 
-**Next evidence.** Before any event test, verify the identity and isolation of Eternity-BookNow Test with separate authority. Never select by display name alone or fall back to Dispatch. No calendar changes, event access, customer contact, website work or pilot activation.
+**Next evidence.** The Google Calendar connector confirmed properties of the test entry. BookNow’s own office connection must independently match the exact test destination and data owner, and isolation must be verified before any event test. No Dispatch fallback. No further provider access, writes, setup, website work or pilot activation authorized.
 
 **Earlier G02 confirmation checkpoint**
 
