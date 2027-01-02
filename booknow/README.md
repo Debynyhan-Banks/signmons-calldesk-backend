@@ -13,7 +13,7 @@ npm run build
 node booknow/eternity-calendar.mjs
 ```
 
-Look for the office, test calendar, **http://127.0.0.1:4219/oauth2/callback** and **Google access unverified. Booking disabled.** This is the proposed redirect for a separate BookNow test client. The command does not register it. Leave the Firebase settings unchanged.
+Look for the office, test calendar, **http://127.0.0.1:4219/oauth2/callback** and **Google access unverified. Booking disabled.** This exact redirect is registered for the dedicated Web application client in the isolated Google test project. The local command did not register it and does not read production or test credentials. Leave Firebase unchanged.
 
 For the [offline checks](../evidence/APP-035/g03-office.md), run the following commands in order. The final command uses local Playwright and Chromium as described [below](#g03--check-the-office-connection).
 
@@ -24,6 +24,21 @@ node booknow/calendar-connection-browser-qa.mjs
 ```
 
 The checks use temporary offices and simulated responses. Expect the fixed callback and disconnect checks to pass, then Cedar and Eternity at 1440, 390 and 320 px. No sign-in, user input or calendar configuration is needed. Keep port 4219 free for these checks. A busy port stops the test. The listener never switches to another port for Eternity.
+
+## G03 · Prepare the trusted local caller
+
+This is an offline check, not a Google sign-in. The private [preparation module](eternity-local-connection.mjs) requires an explicitly supplied owner-only credential file and an independently reviewed dedicated test target. It validates the current office selection before and after loading a fixture, returns only frozen in-memory start settings, and neither starts the listener nor requests consent. The [credential reader](eternity-credentials.mjs) refuses unsafe local storage and credentials for another project or callback.
+
+In a disposable Node 24 checkout with dependencies installed, run the offline tests. To reproduce the compiled comparison, build that disposable checkout first as above. Keep 4219 free.
+
+```sh
+node --test booknow/eternity-credentials.test.mjs booknow/eternity-local-connection.test.mjs
+node booknow/eternity-local-connection-compatibility.mjs
+```
+
+Expect 15 focused tests and **Synthetic trusted-caller comparison passed**. The comparison creates its own fictional owner-only fixture, checks preparation even with a busy port, and intercepts every provider request before exercising the existing local listener. It compares the fixed redirect and minimal scope set, one matched calendar and a wrong-account refusal. No real credential, account, calendar, or consent is used. See [local evidence](../evidence/APP-035/g03-local-connection.md).
+
+Any subsequent real use requires a separate owner decision for an independently verified exact test calendar and data owner (an owner role by itself does not establish the data-owner identity), private credential use in memory, the three scopes `openid`, `email` and `https://www.googleapis.com/auth/calendar.calendarlist.readonly`, one read-only metadata check, owner consent, and temporary grant cleanup. The Google CalendarList scope permits subscribed-calendar metadata; BookNow must enforce only the one exact CalendarList GET and no list-all or event access. See [Google Calendar scopes](https://developers.google.com/workspace/calendar/api/auth) and [CalendarList.get](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/get). Do not launch with real settings, publish, start booking, or retry uncertain live work. No token or verdict is persisted; if a temporary grant cannot be removed under the separate approval, tell the owner. G03 remains open.
 
 ## G03 · Check the office connection
 
