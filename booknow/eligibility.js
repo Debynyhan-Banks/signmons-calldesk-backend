@@ -77,7 +77,10 @@ async function read(suffix = "", data) {
   });
   if (!response.ok)
     throw new Error(response.status === 409 ? "stale" : "unavailable");
-  return response.json();
+  const result = await response.json();
+  if (suffix === "/openings")
+    result.reviewable = response.headers.get("BookNow-Opening-Review") === "1";
+  return result;
 }
 
 function active() {
@@ -89,6 +92,8 @@ function clearFeedback() {
   by("openingDate").replaceChildren();
   by("openingDate").removeAttribute("datetime");
   by("openings").replaceChildren();
+  by("reviewOpening").hidden = true;
+  by("checkOpenings").classList.add("primary");
   by("checkOpenings").textContent = "Check openings";
   by("outcome").removeAttribute("aria-describedby");
   by("reason").hidden = false;
@@ -195,7 +200,7 @@ function renderDecision(code, schedule) {
 
 // Only the crew in Eastern time currently qualifies. Format the service day
 // there, even when the browser is running in another time zone.
-function renderOpenings({ date, timeZone, openings }) {
+function renderOpenings({ date, timeZone, openings, reviewable }) {
   const noon = new Date(date + "T12:00:00.000Z");
   if (
     timeZone !== "America/New_York" ||
@@ -243,6 +248,12 @@ function renderOpenings({ date, timeZone, openings }) {
   by("openingDate").textContent = label;
   by("openings").replaceChildren(...rows);
   by("openingSummary").hidden = false;
+  // Only this exact sample is shared with the review page. A new server
+  // read and explicit agreement are required there. Never pass offer data.
+  if (reviewable && canReview(openings)) {
+    by("reviewOpening").hidden = false;
+    by("checkOpenings").classList.remove("primary");
+  }
   by("checkOpenings").textContent = "Check again";
   by("reason").hidden = true;
   by("outcome").textContent =
@@ -252,6 +263,27 @@ function renderOpenings({ date, timeZone, openings }) {
   by("outcome").setAttribute(
     "aria-describedby",
     "openingSummary reservationNote",
+  );
+}
+
+function canReview(openings) {
+  const offer = active();
+  const details = visit();
+  return (
+    location.pathname === "/eligibility-demo/cedar-air" &&
+    offer.serviceId === "primary" &&
+    offer.revision === 2 &&
+    offer.feeCents === 9900 &&
+    offer.tradeId === "hvac" &&
+    offer.templateId === "diagnostic-v1" &&
+    details.zip === "44113" &&
+    details.addressId === "cedar-home" &&
+    details.propertyType === "RESIDENTIAL" &&
+    details.urgency === "STANDARD" &&
+    details.system === "HEATING" &&
+    openings.length === 1 &&
+    openings[0].start === "2027-01-05T14:30:00.000Z" &&
+    openings[0].end === "2027-01-05T15:30:00.000Z"
   );
 }
 
@@ -387,6 +419,12 @@ by("change").onclick = () => {
 };
 by("edit").onclick = () => show(1);
 by("reload").onclick = () => location.reload();
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && !by("openingSummary").hidden) {
+    clearFeedback();
+    renderDecision("ELIGIBLE");
+  }
+});
 
 async function load() {
   try {

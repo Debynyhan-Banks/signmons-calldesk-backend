@@ -302,6 +302,7 @@ footer {
 }
 .crew a {
   font-size: 14px;
+  margin-right: 16px;
 }
 .controls {
   border-top: 1px solid var(--line);

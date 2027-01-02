@@ -8,6 +8,7 @@ import { trades } from "./setup-catalog.mjs";
 import { getQuestions } from "./setup-questions.mjs";
 import { sampleSchedule } from "./openings.mjs";
 import { openCapacityStore } from "./capacity-store.mjs";
+import { canReviewOpening } from "./opening-visit.mjs";
 import { openVisitStore } from "./visit-store.mjs";
 import { openRecoveryStore } from "./recovery-store.mjs";
 import { openCancelStore } from "./cancel-store.mjs";
@@ -82,6 +83,9 @@ const recoveryRoute =
 const cancelRoute = /^\/api\/cancel-demo\/cedar-air\/(open|lost|busy)$/;
 const visitRoute =
   /^\/api\/visit-demo\/cedar-air(?:\/(office|confirm|status))?$/;
+const openingPage = "/eligibility-demo/cedar-air/visit";
+const openingRoute =
+  /^\/api\/eligibility-demo\/cedar-air\/visit(?:\/(office|confirm|status))?$/;
 const eligibility =
   /^\/api\/(eligibility|eligibility-demo)\/([a-z-]+)(?:\/(zip|check|openings))?$/;
 const offer =
@@ -174,10 +178,20 @@ export function createSetupServer({
     };
   }
   const samples = new Map();
+  // The overlap fixture owns its own pause. Never attach its confirmation
+  // to a journey, a different office control or an injected schedule.
+  const sharedOpening =
+    !journeyFile &&
+    !readSchedule &&
+    !readDayCapacity &&
+    !bindings &&
+    !guided &&
+    !comparison;
   // Only Cedar's fictional office and the matching homeowner demo share
   // these days. Private offers and all saved setup data stay independent.
   let capacity;
-  const officeDay = () => (capacity ??= openCapacityStore());
+  const officeDay = () =>
+    (capacity ??= openCapacityStore(":memory:", () => demoOffers("cedar-air")));
   const demoDay = () => officeDay().schedule();
   // The test visit has its own day, database and lifecycle. A T09 sample
   // reset must never reopen a confirmed time or remove a durable record.
@@ -248,9 +262,16 @@ export function createSetupServer({
     const paired = comparison && comparisonRoute.exec(req.url);
     const settings = bindings && calendarRoute.exec(req.url);
     const calendarPage = get && settings && !settings[1];
+    const reviewPage =
+      sharedOpening &&
+      (req.url === openingPage || req.url === openingPage + "/office");
     const cedarPage =
       get &&
-      (journey && !journey[1] ? "journey.html" : cedarPages.get(req.url));
+      (reviewPage
+        ? "visit.html"
+        : journey && !journey[1]
+          ? "journey.html"
+          : cedarPages.get(req.url));
     const navigation =
       (page ||
         cedarPage ||
@@ -387,7 +408,8 @@ export function createSetupServer({
         if (bindings && route === dayRoute) result.calendarSetup = true;
         return json(res, 200, result);
       }
-      const visitMatch = visitRoute.exec(req.url);
+      const opening = sharedOpening && openingRoute.exec(req.url);
+      const visitMatch = opening || visitRoute.exec(req.url);
       if (visitMatch) {
         const action = visitMatch[1];
         const post = action === "confirm" || action === "status";
@@ -395,15 +417,18 @@ export function createSetupServer({
           return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
         const body = post ? await input(req) : null;
         store.read(context, "cedar-air");
-        if (!action) return json(res, 200, testVisits().review());
+        const ledger = opening ? officeDay() : testVisits();
+        if (!action) return json(res, 200, ledger.review());
         if (action === "office")
-          return json(res, 200, { records: testVisits().office() });
+          return json(res, 200, { records: ledger.office() });
+        if (opening && action === "confirm")
+          return json(res, 200, { receipt: ledger.confirm(body) });
         if (!validVisitRequest(body, action))
           return json(res, 400, { code: "INVALID_VISIT" });
         const receipt =
           action === "status"
-            ? testVisits().status(body.intent)
-            : testVisits().confirm(body.intent, body.revision);
+            ? ledger.status(body.intent)
+            : ledger.confirm(body.intent, body.revision);
         return json(res, 200, { receipt });
       }
       if (page) {
@@ -431,7 +456,12 @@ export function createSetupServer({
         const body = get ? null : await input(req);
         store.read(context, "cedar-air");
         const scenario = capacityMatch[1];
-        if (get) return json(res, 200, officeDay().read(scenario));
+        if (get) {
+          const day = officeDay().read(scenario);
+          if (scenario === "overlap" && sharedOpening)
+            res.setHeader("BookNow-Opening-Review", "1");
+          return json(res, 200, day);
+        }
         if (!body) return json(res, 400, { code: "INVALID_ACTION" });
         const result = officeDay().act(scenario, body);
         const success = ["CLAIMED", "UPDATED"].includes(result.code);
@@ -459,6 +489,14 @@ export function createSetupServer({
               : sampleSchedule),
         );
         if (result.code) return json(res, result.status, { code: result.code });
+        if (
+          sharedOpening &&
+          mode === "eligibility-demo" &&
+          company === "cedar-air" &&
+          step === "openings" &&
+          canReviewOpening(states, body, result)
+        )
+          res.setHeader("BookNow-Opening-Review", "1");
         return json(res, 200, result);
       }
       const index = collection.exec(req.url);

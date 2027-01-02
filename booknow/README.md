@@ -2,6 +2,33 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## G02 · Confirm the offered time
+
+Open the [homeowner check](http://127.0.0.1:4204/eligibility-demo/cedar-air) and [crew schedule](http://127.0.0.1:4204/capacity-demo/cedar-air). Keep both on port 4204. This is a single in-memory example for a fictional Cedar & Air household. No real text, payment, Google event or appointment. Use only the sample values below.
+
+1. Select **Heating & cooling diagnostic**. Enter **44113** and select **Check ZIP code**. Choose **101 Sample Lane**, **Residential**, **Heating** and **Standard visit**. Choose **Check eligibility**, then **Check openings**. Only the heating sample links to this review.
+2. Select **Review this time**. Verify Tuesday, January 5, 2027, **9:30–10:30 a.m. Eastern** and **$99 due at the visit**. Reviewing does not hold time. Check the agreement and choose **Confirm test visit**.
+3. Use **View office records** to match the reference on the booking, crew job and sample event. Open **Crew schedule** or refresh the crew tab. The diagnostic and travel use the crew through 11. The 10 a.m. phone visit cannot fit.
+4. If a reply is missing, use **Check status** in the same tab. It reads the receipt without submitting again. The local [office records](http://127.0.0.1:4204/eligibility-demo/cedar-air/visit/office) are also available from the crew schedule.
+
+To repeat, **Reset sample** under **Overlapping visits** clears Tuesday’s test booking and crew changes for every tab. Recheck the opening. Choose **Review new sample** if the old tab still remembers its previous submission. To test a conflict, select the **10 a.m. phone visit** in the crew tab before confirming online. The online attempt should stop without creating a booking. The crew’s **Run both** checks capacity alone. It never supplies customer agreement.
+
+If closed, start this copy with Node 24 from the focused backend root. Stop with Ctrl+C to discard the sample. Keep this unauthenticated preview on the local device.
+
+```sh
+node --input-type=module -e '
+import { createSetupServer } from "./booknow/setup-preview.mjs";
+import { CEDAR, openSetupStore } from "./booknow/setup-store.mjs";
+const store = openSetupStore(":memory:");
+const server = createSetupServer({ store, context: CEDAR });
+server.once("close", () => store.close());
+server.listen(4204, "127.0.0.1", () => console.log("Cedar on http://127.0.0.1:4204/eligibility-demo/cedar-air"));
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close());
+'
+```
+
+[Results and screenshots](../evidence/APP-035/g02-confirm.md) · [Local checks](#local-checks). Run `node --test booknow/opening-confirmation.test.mjs` for independent writers and recovery. Use `BOOKNOW_CONFIRM_SHOTS=1 node booknow/opening-confirmation-browser-qa.mjs` for fresh screenshots in an isolated temporary directory.
+
 ## G02 · Align BookNow and dispatch openings
 
 Use the existing [homeowner check](http://127.0.0.1:4203/eligibility-demo/cedar-air) and [crew controls](http://127.0.0.1:4203/capacity-demo/cedar-air) in two tabs. This isolated copy keeps the sample in memory. Use only the fictional details below. No sign-in, phone or calendar is needed.
@@ -374,6 +401,7 @@ node booknow/intake-browser-qa.mjs
 node booknow/eligibility-browser-qa.mjs
 node booknow/openings-browser-qa.mjs
 node booknow/capacity-browser-qa.mjs
+node booknow/opening-confirmation-browser-qa.mjs
 node booknow/visit-browser-qa.mjs
 node booknow/recovery-browser-qa.mjs
 node booknow/cancel-browser-qa.mjs

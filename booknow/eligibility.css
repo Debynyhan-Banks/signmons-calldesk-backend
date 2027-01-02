@@ -281,7 +281,8 @@ select[aria-invalid] {
   color: white;
   text-decoration: none;
 }
-.primary:hover:enabled {
+.primary:hover:enabled,
+a.primary:hover {
   background: var(--ink);
   color: white;
 }
@@ -414,8 +415,13 @@ select[aria-invalid] {
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
-#checkOpenings {
+#checkOpenings,
+#reviewOpening {
   margin-top: 12px;
+}
+#checkOpenings:not(.primary) {
+  display: block;
+  margin: 4px auto -8px;
 }
 #edit:not(.primary) {
   display: block;

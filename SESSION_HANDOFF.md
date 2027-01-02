@@ -1,6 +1,16 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G02` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G02-CONFIRM` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · G02 confirmation ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after the G02 availability review and proposed local confirmation change. The G02 read comparison is accepted. Cedar’s Jan 5 opening now leads to one test booking, matching crew job and sample calendar entry. The confirmation change awaits owner review. No scope deviation.
+
+**Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The 3/3 multi-trade checks remain separate. No new baseline task, pilot, deployment or live action. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Homeowner](http://127.0.0.1:4204/eligibility-demo/cedar-air) · [Crew](http://127.0.0.1:4204/capacity-demo/cedar-air) · [Steps](booknow/README.md#g02--confirm-the-offered-time) · [Evidence](evidence/APP-035/g02-confirm.md) · [Receipt](evidence/APP-035/g02-receipt-390.png) · [Office](evidence/APP-035/g02-records-390.png)
+
+**Stop.** The local calendar shares a database transaction with the booking. An independent Google read, loss recovery and cancellation remain unverified. No provider access or follow-on work authorized.
+
+**Earlier G02 availability checkpoint**
 
 **January 1, 2027 · G02 ready for review.** Debynyhan Banks said “ok great i reviewed and approve” after the Sprint 10 assessment and recommendation to align the schedules locally. T30 and Sprint 10 accepted. The BookNow preview and compiled scheduler now agree on Cedar’s 9:30–10:30 a.m. diagnostic and protect travel until 11. G02 awaits owner review. No scope deviation.
 

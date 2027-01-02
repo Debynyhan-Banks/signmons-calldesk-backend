@@ -60,7 +60,10 @@ async function request(body) {
     )
   )
     throw new Error();
-  return data;
+  return {
+    ...data,
+    linked: response.headers.get("BookNow-Opening-Review") === "1",
+  };
 }
 
 function drawVisit(choice) {
@@ -182,6 +185,13 @@ function render(codes, action) {
     ? "An online diagnostic and a phone visit need the same technician."
     : "Both times fit, but only one online visit is allowed for the day.";
   by("homeowner").hidden = !tuesday;
+  by("visitRecords").hidden = !current.linked;
+  by("resetHint").textContent = current.linked
+    ? "Clear Tuesday’s test booking and crew changes. Keep the original phone visit."
+    : "Restore this sample day and its original visits.";
+  if (current.linked)
+    by("intro").textContent +=
+      " These controls test capacity only. Confirm in the homeowner view to create booking records.";
   current.choices.forEach(drawVisit);
   const selected = current.choices.find((item) => item.id === winner);
   drawTimeline(selected);

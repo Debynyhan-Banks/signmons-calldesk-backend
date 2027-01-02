@@ -2,13 +2,29 @@
 // choose visit lengths, start times, work sources and dispatch protections.
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { sampleApprovals } from "./eligibility-preview.mjs";
+import { openingVisit } from "./opening-visit.mjs";
 import { calculateOpenings, sampleSchedule } from "./openings.mjs";
+import { createVisitLedger } from "./visit-store.mjs";
 
 const scenarios = ["overlap", "limit"];
 const controls = ["pause", "resume", "block", "unblock", "reset"];
 
 function reject(status, code) {
   throw Object.assign(new Error(code), { status, code });
+}
+
+function ensure(ok) {
+  if (!ok) throw new Error("Unverified crew day");
+}
+
+function validId(value) {
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+      value,
+    )
+  );
 }
 
 function validate(body) {
@@ -20,10 +36,7 @@ function validate(body) {
     Array.isArray(body) ||
     Object.keys(body).length !== keys.length ||
     !keys.every((key) => Object.hasOwn(body, key)) ||
-    typeof body.epoch !== "string" ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-      body.epoch,
-    ) ||
+    !validId(body.epoch) ||
     (claim
       ? !["first", "second"].includes(body.choice)
       : !controls.includes(body.action) ||
@@ -31,6 +44,25 @@ function validate(body) {
         body.revision < 0)
   )
     reject(400, "INVALID_ACTION");
+}
+
+function validateConfirmation(body) {
+  const keys = ["intent", "revision", "accepted", "epoch", "dayRevision"];
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    Object.keys(body).length !== keys.length ||
+    !keys.every((key) => Object.hasOwn(body, key)) ||
+    !validId(body.intent) ||
+    !validId(body.epoch) ||
+    body.accepted !== true ||
+    !Number.isSafeInteger(body.revision) ||
+    body.revision < 1 ||
+    !Number.isSafeInteger(body.dayRevision) ||
+    body.dayRevision < 0
+  )
+    reject(400, "INVALID_VISIT");
 }
 
 const after = (start, minutes) =>
@@ -141,12 +173,32 @@ function snapshot(row) {
   };
 }
 
-export function openCapacityStore(filename = ":memory:") {
+export function openCapacityStore(
+  filename = ":memory:",
+  readApprovals = () => sampleApprovals("cedar-air"),
+) {
   const db = new DatabaseSync(filename);
   try {
+    db.exec(
+      "PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON; BEGIN IMMEDIATE",
+    );
+    // The visit ledger belongs to this disposable crew day only. Refuse a
+    // different exercise's database or a partially missing set of tables.
+    const tables = db
+      .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
+      .all()
+      .map(({ name }) => name);
+    const required = [
+      "capacity_days",
+      "capacity_claims",
+      "capacity_confirmations",
+      "bookings",
+      "jobs",
+      "calendar_events",
+    ];
+    const fresh = tables.length === 0;
+    if (!fresh) ensure(required.every((name) => tables.includes(name)));
     db.exec(`
-      PRAGMA busy_timeout = 3000;
-      PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS capacity_days (
         scenario TEXT PRIMARY KEY CHECK (scenario IN ('overlap','limit')),
         epoch TEXT NOT NULL,
@@ -160,17 +212,23 @@ export function openCapacityStore(filename = ":memory:") {
         PRIMARY KEY (scenario,choice)
       ) STRICT;
     `);
-    const seed = db.prepare(`INSERT INTO capacity_days (scenario,epoch)
-      VALUES (?,?) ON CONFLICT (scenario) DO NOTHING`);
-    for (const scenario of scenarios) seed.run(scenario, randomUUID());
-    return prepareStore(db);
+    if (fresh) {
+      const seed = db.prepare(
+        "INSERT INTO capacity_days (scenario,epoch) VALUES (?,?)",
+      );
+      for (const scenario of scenarios) seed.run(scenario, randomUUID());
+    }
+    const store = prepareStore(db, readApprovals);
+    db.exec("COMMIT");
+    return store;
   } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
     db.close();
     throw error;
   }
 }
 
-function prepareStore(db) {
+function prepareStore(db, readApprovals) {
   const select =
     db.prepare(`SELECT d.scenario, epoch, revision, paused, blocked, choice AS winner
     FROM capacity_days d LEFT JOIN capacity_claims USING (scenario) WHERE d.scenario = ?`);
@@ -183,15 +241,56 @@ function prepareStore(db) {
     db.prepare(`UPDATE capacity_days SET paused=0, blocked=0, revision=0, epoch=?
     WHERE scenario=?`);
 
+  const sample = openingVisit(
+    readApprovals,
+    () => project(load("overlap").row).day,
+  );
+  const ledger = createVisitLedger(db, sample);
+  // A capacity-only exercise can have a winner without a booking. An actual
+  // confirmation binds the winning claim and the exact review to its receipt.
+  db.exec(`CREATE TABLE IF NOT EXISTS capacity_confirmations (
+    scenario TEXT PRIMARY KEY CHECK (scenario='overlap'),
+    choice TEXT NOT NULL CHECK (choice='first'),
+    epoch TEXT NOT NULL,
+    dayRevision INTEGER NOT NULL CHECK (dayRevision >= 0),
+    intent TEXT NOT NULL REFERENCES bookings(intent),
+    reference TEXT NOT NULL REFERENCES bookings(reference),
+    FOREIGN KEY (scenario,choice) REFERENCES capacity_claims(scenario,choice)
+  ) STRICT`);
+  const link = db.prepare(`INSERT INTO capacity_confirmations
+    VALUES ('overlap','first',?,?,?,?)`);
+  const linked = db.prepare("SELECT * FROM capacity_confirmations");
+  const remove = [
+    "capacity_confirmations",
+    "calendar_events",
+    "jobs",
+    "bookings",
+  ].map((table) => db.prepare(`DELETE FROM ${table} WHERE reference=?`));
+
   function load(scenario) {
     if (!scenarios.includes(scenario)) reject(404, "NOT_FOUND");
     const rows = select.all(scenario);
     // Either sample admits at most one winner. Never hide inconsistent data.
-    if (rows.length !== 1) throw new Error("Invalid crew day");
-    return rows[0];
+    ensure(rows.length === 1);
+    const [row] = rows;
+    ensure(validId(row.epoch) && Number.isSafeInteger(row.revision));
+    if (scenario !== "overlap") return { row };
+    const records = ledger.read();
+    const confirmation = linked.get();
+    ensure(Boolean(records) === Boolean(confirmation));
+    if (records)
+      ensure(
+        row.winner === "first" &&
+          !row.blocked &&
+          confirmation.epoch === row.epoch &&
+          confirmation.dayRevision < row.revision &&
+          confirmation.intent === records.intent &&
+          confirmation.reference === records.booking.reference,
+      );
+    return { row, records, confirmation };
   }
 
-  function apply(row, body) {
+  function apply({ row, records }, body) {
     const { scenario, epoch, revision } = row;
     if (body.epoch !== epoch) return "STALE";
     if (body.action === "claim") {
@@ -203,6 +302,11 @@ function prepareStore(db) {
     }
     if (body.revision !== revision) return "STALE";
     if (body.action === "reset") {
+      // Reset belongs to the selected fixture only. A stale reset cannot
+      // delete a newly confirmed visit or affect another demo's ledger.
+      if (records)
+        for (const statement of remove)
+          ensure(statement.run(records.booking.reference).changes === 1);
       clear.run(scenario);
       reset.run(randomUUID(), scenario);
       return "UPDATED";
@@ -216,27 +320,88 @@ function prepareStore(db) {
     return "UPDATED";
   }
 
-  function act(scenario, body) {
-    if (!scenarios.includes(scenario)) reject(404, "NOT_FOUND");
-    validate(body);
-    // Claims race against the latest crew day under one writer lock. Only
-    // controls require an unchanged revision. Reset invalidates both kinds.
-    db.exec("BEGIN IMMEDIATE");
+  function transact(scenario, begin, action) {
+    db.exec(begin);
     try {
-      const code = apply(load(scenario), body);
-      const state = snapshot(load(scenario));
+      const result = action(load(scenario));
       db.exec("COMMIT");
-      return { code, state };
+      return result;
     } catch (error) {
-      db.exec("ROLLBACK");
+      if (db.isTransaction) db.exec("ROLLBACK");
       throw error;
     }
   }
 
+  function confirm(body) {
+    validateConfirmation(body);
+    const { intent, revision, epoch, dayRevision } = body;
+    return transact(
+      "overlap",
+      "BEGIN IMMEDIATE",
+      ({ row, records, confirmation }) => {
+        if (epoch !== row.epoch) reject(409, "STALE");
+        if (revision !== ledger.visit.revision) reject(409, "REVIEW_CHANGED");
+        // A lost reply can be recovered even after pause. Only the exact
+        // earlier review can return this result without a fresh decision.
+        if (records?.intent === intent) {
+          if (dayRevision !== confirmation.dayRevision) reject(409, "STALE");
+          return records.booking;
+        }
+        if (row.winner || row.blocked) reject(409, "OCCUPIED");
+        if (row.paused) reject(409, "PAUSED");
+        if (dayRevision !== row.revision) reject(409, "STALE");
+        // The ledger rechecks the current approval and the full trip against
+        // the locked schedule before the claim itself makes the time busy.
+        const receipt = ledger.book(intent, revision);
+        claim.run("overlap", "first");
+        save.run(row.paused, row.blocked, "overlap");
+        link.run(epoch, dayRevision, intent, receipt.reference);
+        const saved = load("overlap");
+        ensure(
+          saved.row.epoch === epoch &&
+            saved.row.revision === dayRevision + 1 &&
+            !saved.row.paused &&
+            saved.confirmation?.dayRevision === dayRevision &&
+            saved.records?.intent === intent &&
+            saved.records.booking.reference === receipt.reference,
+        );
+        return saved.records.booking;
+      },
+    );
+  }
+
   return {
-    read: (scenario) => snapshot(load(scenario)),
-    schedule: () => project(load("overlap")).day,
-    act,
+    read: (scenario) => transact(scenario, "BEGIN", ({ row }) => snapshot(row)),
+    schedule: () => transact("overlap", "BEGIN", ({ row }) => project(row).day),
+    act(scenario, body) {
+      if (!scenarios.includes(scenario)) reject(404, "NOT_FOUND");
+      validate(body);
+      return transact(scenario, "BEGIN IMMEDIATE", (current) => {
+        const code = apply(current, body);
+        const state = snapshot(load(scenario).row);
+        return { code, state };
+      });
+    },
+    review: () =>
+      transact("overlap", "BEGIN", ({ row, records }) => ({
+        visit: { ...ledger.visit },
+        available: ledger.available(records),
+        epoch: row.epoch,
+        dayRevision: row.revision,
+      })),
+    confirm,
+    status(intent) {
+      if (!validId(intent)) reject(400, "INVALID_VISIT");
+      return transact("overlap", "BEGIN", ({ records }) =>
+        records?.intent === intent ? records.booking : null,
+      );
+    },
+    office: () =>
+      transact("overlap", "BEGIN", ({ records }) => {
+        if (!records) return null;
+        const { booking, job, event } = records;
+        return { booking, job, event };
+      }),
     close: () => db.close(),
   };
 }
