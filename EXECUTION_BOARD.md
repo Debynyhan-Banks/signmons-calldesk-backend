@@ -4,7 +4,7 @@
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
 
-**January 2, 2027 · G03 project permissions checked.** Google confirmed all five permissions from the access warning for the Signmons operator on `signmons-booknow-test`. The Calendar API remains enabled. The browser session was unavailable to the team. Saved OAuth consent settings remain unverified. No scope deviation.
+**January 2, 2027 · G03 test consent settings verified.** The approved operator confirmed the exact isolated project `signmons-booknow-test` in Google Cloud, and the owner personally accepted the User Data Policy and created the OAuth configuration. Saved Branding matches the approved app name and both contacts. Audience is External · Testing with exactly one authorized test user matching the approved account and no others. No scopes or OAuth clients are configured. The original Signmons app name remains intact; it was viewed only. G03 stays open pending separate approval for a dedicated test web client and the fixed loopback callback. No scope deviation.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The 3/3 multi-trade checks stay separate. Nine decisions including G03 remain open. Pilot activation and release stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
@@ -1206,7 +1206,7 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 ## Now
 
 - [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`, `SCR-BN-021`, `SCR-BN-022`, `SCR-BN-023`)
-  - G03 Google confirmed the five reported permissions for the Signmons operator. Verify saved test consent in Branding and Audience before client setup. Keep Firebase and Dispatch unchanged. Pilot on hold.
+  - G03 Saved test consent verified in Branding and Audience: External, Testing, one approved test user, no configured scopes or clients. Obtain separate approval for dedicated test web client and fixed loopback callback. Keep Firebase and Dispatch unchanged. Pilot on hold.
 
 ## Next
 
