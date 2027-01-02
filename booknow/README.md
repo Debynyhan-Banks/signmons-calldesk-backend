@@ -2,6 +2,17 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 9 · Guide the first private booking
+
+Run `node booknow/guided-preview.mjs` from the focused backend with Node 24. [Open guided setup](http://127.0.0.1:4199/guided-demo/cedar-air). The local process stands in for a signed-in owner. Use fictional information only. All tabs share one private trial. It has no publishing or customer contact feature.
+
+1. Choose **Use sample business** or enter a fictional name, choose a color and select **Save and continue**. Check the homeowner preview alongside the form or use **Preview** on mobile.
+2. Choose **Fill empty fields with sample terms**. Replace the fee with `118.` and choose **Save and exit**. Reopen the link. Expect the same unfinished fee, service and brand. Complete it as `118.50`, choose **Pay at visit** and continue.
+3. Select **Use Crew 1** and continue. Check the service, exclusions, fee and January 12, 2027 visit from 9:30 to 10:30 a.m. Eastern. Use **Back** for changes. Accept the terms and choose **Approve private test**. This locks the sample terms for one test.
+4. Enter **246810**, select **Verify code**, agree to the time and fee and choose **Confirm test visit**. Note the reference. Choose **Check office records** and compare the booking, job and calendar event. If a reply is lost, **Refresh** checks the saved result without repeating the action.
+
+Restarting preserves the saved setup or visit. Stop the 4199 process to withdraw. Keep the whole stopped `tmp/booknow-s09/guided/` directory, including SQLite sidecars, in place. A missing or replaced visit file blocks the trial. Do not copy individual databases between examples. For a repeatable run with disposable samples use `node booknow/guided-browser-qa.mjs` in the [local checks](#local-checks) environment. Set `BOOKNOW_GUIDED_SHOTS=1` for screenshots. [T25 evidence](../evidence/APP-035/t25.md).
+
 ## Sprint 8 · Test concurrent changes
 
 From the focused backend run `node booknow/external-preview.mjs --concurrent` on Node 24. This starts an independent copy of the local Cedar example on 4198. Keep it on loopback with synthetic data. The office and homeowner views share one sample visit. The change to the outside calendar is simulated. No messages, charges or real appointments.
@@ -302,6 +313,7 @@ node booknow/comparison-browser-qa.mjs
 node booknow/reschedule-browser-qa.mjs
 node booknow/external-browser-qa.mjs
 node booknow/concurrent-browser-qa.mjs
+node booknow/guided-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

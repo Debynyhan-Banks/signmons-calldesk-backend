@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Set up one service | Signmons BookNow</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/guided.css" />
+    <script src="/guided.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+          <rect width="34" height="34" rx="10" fill="#155744" />
+          <path
+            stroke="#fff"
+            stroke-width="2"
+            d="M11 6v5m12-5v5M9 8h16q2 0 2 2v15q0 2-2 2H9q-2 0-2-2V10q0-2 2-2Z"
+          />
+          <path stroke="#ffce6e" stroke-width="2.6" d="m12 18 3 3 7-7" />
+        </svg>
+        <span>Signmons <b>BookNow</b></span>
+      </div>
+      <span class="private"
+        ><svg width="15" height="16" viewBox="0 0 16 18" aria-hidden="true">
+          <rect x="2" y="8" width="12" height="9" rx="2" />
+          <path d="M4.5 8V5a3.5 3.5 0 0 1 7 0v3M8 12v1" /></svg
+        >Private demo</span
+      >
+    </header>
+    <main id="main">
+      <h1>Set up one service<span>.</span></h1>
+      <p class="intro">
+        Use fictional details to try a booking. Nothing goes live.
+      </p>
+      <noscript>Enable JavaScript to use this private setup.</noscript>
+      <p id="loading" role="status">Checking saved setup…</p>
+      <div id="error" role="alert" tabindex="-1" hidden>
+        <p id="warning"></p>
+        <button id="refresh">Refresh</button>
+      </div>
+      <section id="exit" class="box" hidden>
+        <h2 id="exitTitle" tabindex="-1">Draft saved</h2>
+        <p id="resumeHint"></p>
+        <button id="resume">Resume setup</button>
+      </section>
+      <div id="workspace" hidden>
+        <ol id="steps" aria-label="Setup progress">
+          <li><span>1</span>Business</li>
+          <li><span>2</span>Service</li>
+          <li><span>3</span>Schedule</li>
+          <li><span>4</span>Try it</li>
+        </ol>
+        <div class="mobile">
+          <button id="edit" aria-pressed="true" aria-controls="editor">
+            Setup
+          </button>
+          <button id="preview" aria-pressed="false" aria-controls="homeowner">
+            Preview
+          </button>
+        </div>
+        <div class="columns">
+          <div class="box" id="editor">
+            <div class="tools">
+              <span class="kicker" id="step"></span>
+              <button id="saveExit" class="quiet">Save and exit</button>
+            </div>
+            <h2 id="heading" tabindex="-1"></h2>
+            <form id="setup" autocomplete="off" novalidate>
+              <fieldset id="fields">
+                <section id="business" hidden>
+                  <p>Choose the name and color homeowners will see.</p>
+                  <label for="businessName">Business name</label>
+                  <input
+                    id="businessName"
+                    placeholder="e.g. Cedar &amp; Air"
+                    maxlength="60"
+                    required
+                  />
+                  <button class="quiet" type="button" id="businessExample">
+                    Use sample business
+                  </button>
+                  <label for="color"
+                    >Brand color <span class="light">Optional</span></label
+                  >
+                  <div class="swatch">
+                    <input id="color" type="color" value="#176650" />
+                    <span id="hex"></span>
+                  </div>
+                  <div class="area">
+                    <b>Sample service area</b>
+                    <p>Cleveland, OH · ZIP 44113 · Eastern time</p>
+                    <small
+                      >44113 is covered. Other ZIPs, such as 44114, are outside
+                      this trial.</small
+                    >
+                  </div>
+                </section>
+                <section id="service" hidden>
+                  <p>
+                    This trial uses a 60-minute heating and cooling diagnostic.
+                  </p>
+                  <button class="quiet" type="button" id="serviceExample">
+                    Fill empty fields with sample terms
+                  </button>
+                  <label for="serviceName">Service name</label>
+                  <input id="serviceName" maxlength="80" required />
+                  <label for="serviceDescription">What’s included</label>
+                  <input id="serviceDescription" maxlength="240" required />
+                  <label for="exclusions">What’s extra</label>
+                  <input id="exclusions" maxlength="160" required />
+                  <label for="fee"
+                    >Visit fee <span class="light">USD</span></label
+                  >
+                  <input
+                    id="fee"
+                    inputmode="decimal"
+                    placeholder="99.00"
+                    maxlength="16"
+                    required
+                  />
+                  <label class="option"
+                    ><input id="payAtVisit" type="checkbox" required /><span
+                      ><b>Pay at visit</b
+                      ><small
+                        >Let homeowners book without paying online.</small
+                      ></span
+                    ></label
+                  >
+                </section>
+                <section id="schedule" hidden>
+                  <p>Check how this sample day fits a one-hour visit.</p>
+                  <label class="option"
+                    ><input id="crew" type="checkbox" required /><span
+                      ><b>Use Crew 1</b
+                      ><small
+                        >Heating and cooling · Sample calendar</small
+                      ></span
+                    ></label
+                  >
+                  <div class="area">
+                    <b>Tuesday, January 12, 2027</b>
+                    <p>8 a.m. to noon · Eastern time</p>
+                    <dl id="timeline">
+                      <div>
+                        <dt>8:00–9:30</dt>
+                        <dd>Existing job and travel</dd>
+                      </div>
+                      <div class="opening">
+                        <dt>9:30–10:30</dt>
+                        <dd>Available for this visit</dd>
+                      </div>
+                      <div>
+                        <dt>10:30–11:00</dt>
+                        <dd>Travel time</dd>
+                      </div>
+                      <div>
+                        <dt>11:00–noon</dt>
+                        <dd>Protected time</dd>
+                      </div>
+                    </dl>
+                    <small
+                      >Two hours’ notice required. Up to two online bookings per
+                      day.</small
+                    >
+                  </div>
+                </section>
+                <section id="trial" hidden>
+                  <p id="instruction"></p>
+                  <div id="summary" class="area">
+                    <b id="summaryName"></b>
+                    <p id="summaryService"></p>
+                    <p id="summaryDescription"></p>
+                    <p id="summaryExtra"></p>
+                    <strong id="summaryFee"></strong>
+                    <p>January 12, 2027 · 9:30–10:30 a.m. Eastern</p>
+                    <small>Sample home in 44113 · Crew 1</small>
+                  </div>
+                  <div id="approval" hidden>
+                    <label class="option"
+                      ><input type="checkbox" id="acknowledge" /><span
+                        >I approve these terms for one private test. I can’t
+                        edit them afterward.</span
+                      ></label
+                    >
+                    <button type="submit" id="approve" disabled>
+                      Approve private test
+                    </button>
+                  </div>
+                  <div id="verification" hidden>
+                    <label for="code"
+                      >Enter the sample code <b>246810</b></label
+                    >
+                    <input
+                      id="code"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="6"
+                    />
+                    <button type="submit" id="verify">Verify code</button>
+                  </div>
+                  <div id="agreement" hidden>
+                    <label class="option"
+                      ><input type="checkbox" id="accepted" /><span
+                        id="agreementText"
+                      ></span
+                    ></label>
+                    <button type="submit" id="confirm" disabled>
+                      Confirm test visit
+                    </button>
+                  </div>
+                  <div id="receipt" hidden>
+                    <div class="reference">
+                      Booking reference<strong id="reference"></strong>
+                    </div>
+                    <button type="submit" id="checkOffice">
+                      Check office records
+                    </button>
+                  </div>
+                  <div id="officeMatch" hidden>
+                    <p>Website (sample) · Crew 1</p>
+                    <dl id="records"></dl>
+                  </div>
+                </section>
+                <div class="actions">
+                  <button id="back" class="outline" type="button">Back</button>
+                  <button id="next" type="submit">Save and continue</button>
+                </div>
+              </fieldset>
+            </form>
+            <small id="saveState" role="status"></small>
+          </div>
+          <aside id="homeowner" aria-labelledby="previewTitle">
+            <h2 id="previewTitle">Homeowner preview</h2>
+            <article>
+              <div class="hero">
+                <h3 id="wordmark"></h3>
+                <svg
+                  viewBox="0 0 260 115"
+                  width="260"
+                  height="115"
+                  aria-hidden="true"
+                >
+                  <circle cx="171" cy="71" r="59" fill="#ffcd76" />
+                  <path d="M0 110Q40 70 110 87T260 61V115H0" fill="#8fbd9b" />
+                  <path d="M0 115Q70 98 145 100T260 82V115" fill="#4d8c65" />
+                  <path
+                    d="M74 32q5-5 10 0q6-6 11-1m-46 21q6-5 12 0q3-4 9-2"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  />
+                  <defs>
+                    <path
+                      id="tree"
+                      d="M0 0-13 31h7L-22 56h12L-30 89h60L10 56h12L6 31h7Z"
+                      fill="#22533f"
+                    />
+                  </defs>
+                  <use href="#tree" transform="translate(233 16) scale(1.2)" />
+                  <use href="#tree" transform="translate(82 62) scale(.6)" />
+                  <path d="M95 77l40-36h46l31 35v39H95Z" fill="#ffefca" />
+                  <path d="M135 43l38 34v38h-78V77Z" fill="#fff9ec" />
+                  <path d="M168 77h48l-34-38h-48Z" fill="#bb522f" />
+                  <path
+                    d="M90 78l44-39 40 39"
+                    stroke="#813d2b"
+                    stroke-width="5"
+                  />
+                  <path d="M122 86h20v29h-20Z" fill="#1d533c" />
+                  <path
+                    d="M185 82h15v18h-15ZM123 66h19v12h-19Z"
+                    fill="#446956"
+                  />
+                  <path
+                    d="M0 115q56-14 106-8l12 8h31l17-7q45-11 94-15v22Z"
+                    fill="#113f31"
+                  />
+                </svg>
+              </div>
+              <div class="offer">
+                <small>44113 · 60 minutes</small>
+                <h3 id="previewName"></h3>
+                <p id="previewDescription"></p>
+                <div class="price">
+                  <span id="previewRule"></span
+                  ><strong id="previewFee"></strong>
+                </div>
+                <p id="previewExtra"></p>
+                <p class="slot" id="previewTime"></p>
+              </div>
+            </article>
+            <small>Private sample only. No messages, visits or payments.</small>
+          </aside>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

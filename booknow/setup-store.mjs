@@ -332,86 +332,99 @@ function prepareStore(db) {
     return { revision, terms: storedTerms(row.terms, true, serviceId) };
   }
 
-  function write(context, company, body, approving, serviceId = "primary") {
-    // Check versions and names under one writer lock. A name stays reserved
-    // while the old approved version is current, even after a draft rename.
+  function withOfficeLock(run) {
     db.exec("BEGIN IMMEDIATE");
     try {
-      const services = list(context, company);
-      const fields = approving
-        ? [
-            "serviceId",
-            "expectedRevision",
-            "acknowledged",
-            "tradeId",
-            "templateId",
-          ]
-        : ["serviceId", "expectedRevision", "draft"];
-      if (
-        !exact(body, fields) ||
-        !isServiceId(serviceId) ||
-        serviceId !== body.serviceId ||
-        !Number.isSafeInteger(body.expectedRevision) ||
-        body.expectedRevision < 0 ||
-        (approving
-          ? body.acknowledged !== true || !validTemplate(body)
-          : !validDraft(body.draft))
-      )
-        reject(400, "INVALID_SETUP");
-      const state = services.find((item) => item.serviceId === serviceId);
-      if (
-        !state &&
-        (approving || body.expectedRevision !== 0 || serviceId === "primary")
-      )
-        reject(404, "NOT_FOUND");
-      if (
-        (state?.revision ?? 0) !== body.expectedRevision ||
-        (approving &&
-          (body.tradeId !== state.draft.tradeId ||
-            body.templateId !== state.draft.templateId))
-      )
-        reject(409, "STALE_REVISION");
-      if (approving && state.approved?.revision === state.revision)
-        reject(409, "ALREADY_APPROVED");
-      if (approving && (!state.revision || !complete(state.draft)))
-        reject(422, "TERMS_REQUIRED");
-      const terms = approving
-        ? state.draft
-        : {
-            ...body.draft,
-            businessName: body.draft.businessName.trim(),
-            serviceName: body.draft.serviceName.trim(),
-            serviceDescription: body.draft.serviceDescription.trim(),
-            exclusions: body.draft.exclusions.trim(),
-          };
-      const key = nameKey(terms.serviceName);
-      if (
-        services.some(
-          (item) =>
-            item.serviceId !== serviceId &&
-            (nameKey(item.draft.serviceName) === key ||
-              (item.approved &&
-                nameKey(item.approved.terms.serviceName) === key)),
-        )
-      )
-        reject(409, "DUPLICATE_NAME");
-
-      const values = [
-        body.expectedRevision + 1,
-        JSON.stringify(terms),
-        Number(approving),
-        context.userId,
-      ];
-      if (serviceId === "primary")
-        appendPrimary.run(context.tenantId, ...values);
-      else appendService.run(context.tenantId, serviceId, ...values);
-      const result = read(context, company, serviceId);
+      const result = run(db);
       db.exec("COMMIT");
       return result;
     } catch (error) {
-      db.exec("ROLLBACK");
+      if (db.isTransaction) db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  function writeLocked(
+    context,
+    company,
+    body,
+    approving,
+    serviceId = "primary",
+  ) {
+    // Check versions and names under one writer lock. A name stays reserved
+    // while the old approved version is current, even after a draft rename.
+    if (!db.isTransaction) reject(503, "SETUP_UNAVAILABLE");
+    const services = list(context, company);
+    const fields = approving
+      ? [
+          "serviceId",
+          "expectedRevision",
+          "acknowledged",
+          "tradeId",
+          "templateId",
+        ]
+      : ["serviceId", "expectedRevision", "draft"];
+    if (
+      !exact(body, fields) ||
+      !isServiceId(serviceId) ||
+      serviceId !== body.serviceId ||
+      !Number.isSafeInteger(body.expectedRevision) ||
+      body.expectedRevision < 0 ||
+      (approving
+        ? body.acknowledged !== true || !validTemplate(body)
+        : !validDraft(body.draft))
+    )
+      reject(400, "INVALID_SETUP");
+    const state = services.find((item) => item.serviceId === serviceId);
+    if (
+      !state &&
+      (approving || body.expectedRevision !== 0 || serviceId === "primary")
+    )
+      reject(404, "NOT_FOUND");
+    if (
+      (state?.revision ?? 0) !== body.expectedRevision ||
+      (approving &&
+        (body.tradeId !== state.draft.tradeId ||
+          body.templateId !== state.draft.templateId))
+    )
+      reject(409, "STALE_REVISION");
+    if (approving && state.approved?.revision === state.revision)
+      reject(409, "ALREADY_APPROVED");
+    if (approving && (!state.revision || !complete(state.draft)))
+      reject(422, "TERMS_REQUIRED");
+    const terms = approving
+      ? state.draft
+      : {
+          ...body.draft,
+          businessName: body.draft.businessName.trim(),
+          serviceName: body.draft.serviceName.trim(),
+          serviceDescription: body.draft.serviceDescription.trim(),
+          exclusions: body.draft.exclusions.trim(),
+        };
+    const key = nameKey(terms.serviceName);
+    if (
+      services.some(
+        (item) =>
+          item.serviceId !== serviceId &&
+          (nameKey(item.draft.serviceName) === key ||
+            (item.approved &&
+              nameKey(item.approved.terms.serviceName) === key)),
+      )
+    )
+      reject(409, "DUPLICATE_NAME");
+
+    const values = [
+      body.expectedRevision + 1,
+      JSON.stringify(terms),
+      Number(approving),
+      context.userId,
+    ];
+    const result =
+      serviceId === "primary"
+        ? appendPrimary.run(context.tenantId, ...values)
+        : appendService.run(context.tenantId, serviceId, ...values);
+    if (result.changes !== 1) reject(503, "SETUP_UNAVAILABLE");
+    return read(context, company, serviceId);
   }
 
   return {
@@ -420,21 +433,30 @@ function prepareStore(db) {
     readApproval,
     // The shared office day lives alongside the approved services. Acquire
     // this lock before any journey file and keep it through the visit commit.
-    withOfficeLock(run) {
-      db.exec("BEGIN IMMEDIATE");
-      try {
-        const result = run(db);
-        db.exec("COMMIT");
-        return result;
-      } catch (error) {
-        if (db.isTransaction) db.exec("ROLLBACK");
-        throw error;
-      }
+    withOfficeLock,
+    // Complete a blank office's first service inside its guided draft
+    // transaction. Both revisions still go through the normal editor checks.
+    approveTrialLocked(context, company, draft, acknowledged) {
+      const serviceId = "primary";
+      const save = { serviceId, expectedRevision: 0, draft };
+      const approve = {
+        serviceId,
+        expectedRevision: 1,
+        acknowledged,
+        tradeId: draft.tradeId,
+        templateId: draft.templateId,
+      };
+      writeLocked(context, company, save, false);
+      return writeLocked(context, company, approve, true);
     },
     save: (context, company, body, serviceId) =>
-      write(context, company, body, false, serviceId),
+      withOfficeLock(() =>
+        writeLocked(context, company, body, false, serviceId),
+      ),
     approve: (context, company, body, serviceId) =>
-      write(context, company, body, true, serviceId),
+      withOfficeLock(() =>
+        writeLocked(context, company, body, true, serviceId),
+      ),
     close: () => db.close(),
   };
 }

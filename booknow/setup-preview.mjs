@@ -148,6 +148,7 @@ export function createSetupServer({
   dayFile,
   journeyFile,
   comparison,
+  guided,
   recovery: connectionRecovery = false,
   calendar = connectionRecovery,
   readDayCapacity,
@@ -251,7 +252,11 @@ export function createSetupServer({
       get &&
       (journey && !journey[1] ? "journey.html" : cedarPages.get(req.url));
     const navigation =
-      (page || cedarPage || calendarPage || (get && paired && !paired[1])) &&
+      (page ||
+        cedarPage ||
+        calendarPage ||
+        (get && paired && !paired[1]) ||
+        (get && guided && req.url === guided.page)) &&
       req.headers["sec-fetch-mode"] === "navigate" &&
       req.headers["sec-fetch-dest"] === "document";
     if (
@@ -264,6 +269,16 @@ export function createSetupServer({
       return json(res, 403, { code: "FORBIDDEN" });
     }
     try {
+      // The private guided trial has its own allowlist. None of the other
+      // demos, settings or approval routes are reachable on this listener.
+      if (guided) {
+        if (get && guided.pages.has(req.url)) {
+          guided.authorize();
+          return await asset(res, ...guided.pages.get(req.url));
+        }
+        const body = get ? undefined : await input(req);
+        return json(res, 200, guided.request(req.url, req.method, body));
+      }
       if (get && assets.has(req.url))
         return await asset(res, ...assets.get(req.url));
       if (comparison) {
@@ -478,7 +493,7 @@ export function createSetupServer({
         : store.save(context, company, body, serviceId);
       return json(res, 200, result);
     } catch (error) {
-      if ([400, 403, 404, 409, 422].includes(error?.status))
+      if ([400, 403, 404, 405, 409, 422].includes(error?.status))
         return json(res, error.status, { code: error.code });
       return json(res, 503, { code: "SETUP_UNAVAILABLE" });
     }

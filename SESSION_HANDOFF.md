@@ -1,6 +1,14 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S08-T24` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S09-T25` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T25 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after the T24 result and proposal for Sprint 9 guided setup. T24 and Sprint 8 accepted. A fictional owner can save an incomplete service, restart, approve a private test and match one booking to the office job and calendar entry. A missing confirmation reply was recovered by reading the saved visit. A one-cent discrepancy blocked the match. T25 awaits owner review. No scope deviation.
+
+**Progress.** Sprint 9 has 1/3 tasks verified locally. BookNow has 25/30 planned tasks verified locally (83% by count) and 3/3 separate multi-trade checks. Stop before T26. The pilot and external actions remain on hold. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Evidence](evidence/APP-035/t25.md) · [Review steps](booknow/README.md#sprint-9--guide-the-first-private-booking) · [Resumed draft](evidence/APP-035/guided-resumed-1440.png) · [Receipt](evidence/APP-035/guided-booked-390.png) · [Office](evidence/APP-035/guided-office-390.png)
+
+**Earlier T24 checkpoint**
 
 **January 1, 2027 · T24 ready for review.** Debynyhan Banks said “i reviewed and approved proceed” after the T23 result and the proposed concurrent changes test. T23 accepted. Four local requests competed for one appointment. A second move could not duplicate it, an outdated cancellation could not remove a moved visit and an office discrepancy kept its time protected. Open tabs now recheck changes and close obsolete cancellation prompts. T24 and Sprint 8 await owner review. No scope deviation.
 
