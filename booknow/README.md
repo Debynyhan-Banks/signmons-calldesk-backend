@@ -42,6 +42,17 @@ Any subsequent real use requires a separate owner decision for an independently 
 
 **Attended check, January 2.** The first attempt was denied before consent after an unapproved account was selected; its cleanup was verified. Under fresh one-time owner authorization, the same isolated Testing app, exact dedicated calendar and data owner were reviewed and the same three scope declarations saved and confirmed. The owner selected the existing approved tester and completed consent. BookNow returned MATCHED for the exact secondary CalendarList metadata; the temporary app connection was removed, fresh account search found no exact connection, and local listener/disposable checkout cleanup was verified. This is a point-in-time metadata match, not a persistent connection, isolation proof or booking/event permission. G03 remains open. See [connected match and cleanup evidence](../evidence/APP-035/g03-local-connection.md#attended-read-only-metadata-match--january-2).
 
+## G03 · Verify scheduling safeguards
+
+From the focused backend root in Node 24, run:
+
+```sh
+node --test booknow/g03-scheduling-isolation.test.mjs
+node --test booknow/approved-openings.test.mjs booknow/opening-confirmation.test.mjs booknow/capacity-store.test.mjs booknow/visit-store.test.mjs booknow/recovery-store.test.mjs
+```
+
+The new tests exercise the existing ephemeral IPv4-loopback Cedar HTTP preview with disposable synthetic data, not a connected calendar. A checked busy travel interval returns an empty openings list; unknown, failed, malformed or foreign capacity returns 503 without reusing a prior slot. Ordinary Eternity and Dispatch routes are absent and customer-supplied binding fields are refused. Existing local booking/job/mirror checks preserve overlap, retry and reconciliation rules. No real Dispatch acceptance, integrated Eternity crew-day, provider free/busy or calendar event proof. See [evidence and first integration gap](../evidence/APP-035/g03-scheduling-safeguards.md). Booking remains disabled for Eternity.
+
 ## G03 · Check the office connection
 
 Start with the [desktop sign-in page](../evidence/APP-035/g03-connect-desktop.png) and the simulated mobile results for a [match](../evidence/APP-035/g03-connect-match.png) and a [changed selection](../evidence/APP-035/g03-connect-stale.png). A match verifies calendar details for one check. It never enables booking. Review the [evidence and limits](../evidence/APP-035/g03-connect.md).

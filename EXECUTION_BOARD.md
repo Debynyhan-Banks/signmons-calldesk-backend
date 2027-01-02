@@ -4,11 +4,11 @@
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
 
-**January 2, 2027 · G03 attended read-only metadata match and cleanup verified.** A fresh owner-approved one-time attempt used the same isolated External · Testing app, sole approved tester, exact dedicated secondary calendar and independently confirmed data owner. The lead restored only the same three authorized scope declarations after the console displayed blank rows; save and fresh reload verified exactly three declarations. The approved tester had no exact app connection before start. The owner personally selected the approved account and completed consent. The unchanged BookNow runtime reported MATCHED for the exact selected CalendarList metadata. The temporary exact app connection was then removed and fresh account search found no result. Runner exited successfully with LOCAL_CLEANUP_COMPLETE, fixed port free and disposable run removed. No Calendar event, write, list-all, appointment or rollout. Metadata match is not proof of isolated event handling or booking permission. G03 stays open; pilot and release stay on hold. No scope deviation.
+**January 2, 2027 · G03 local scheduling boundary and safeguards verified; integration gap remains.** The prior live metadata match is unchanged and its temporary grant is removed. The existing private office is not a booking or availability route. Two new HTTP fixture tests established ordinary preview nonexposure and fail-closed capacity, and existing local overlap and recovery checks established one synthetic booking/job/event and original-receipt recovery. The shared scheduler still lacks a trusted office/calendar/version-bound snapshot input; no real Dispatch acceptance path is linked. G03 remains open; pilot and release stay on hold. No scope deviation.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The 3/3 multi-trade checks stay separate. Nine decisions including G03 remain open. Pilot activation and release stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
-[Evidence](evidence/APP-035/g03-local-connection.md) · [Review steps](booknow/README.md#g03--prepare-the-trusted-local-caller) · [Synthetic comparison](booknow/eternity-local-connection-compatibility.mjs)
+[Scheduling safeguards](evidence/APP-035/g03-scheduling-safeguards.md) · [Earlier metadata evidence](evidence/APP-035/g03-local-connection.md) · [Review steps](booknow/README.md#g03--prepare-the-trusted-local-caller) · [Synthetic comparison](booknow/eternity-local-connection-compatibility.mjs)
 
 **Earlier G03 client review**
 
@@ -1206,7 +1206,7 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 ## Now
 
 - [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`, `SCR-BN-021`, `SCR-BN-022`, `SCR-BN-023`)
-  - G03 Fresh approved attended read-only check produced MATCHED; exact temporary app grant removed, local cleanup verified. Only the reviewed secondary CalendarList metadata is proven. Calendar isolation and a connected booking/job/event, lost-reply duplicate prevention and cancellation remain unverified; any live event operation requires separate authorization. Keep Firebase and Dispatch unchanged. Pilot on hold.
+  - G03 New local HTTP isolation and unknown-capacity checks, existing overlap/retry/mirror protections verified; no Eternity-to-scheduler or Dispatch acceptance integration. Prior exact metadata MATCHED and grant removed. Next separately approve private trusted snapshot adapter, no provider access. Pilot on hold.
 
 ## Next
 
