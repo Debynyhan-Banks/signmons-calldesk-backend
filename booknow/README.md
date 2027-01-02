@@ -2,6 +2,24 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## G03 · Verify the test calendar selection
+
+Review the [offline results](../evidence/APP-035/g03.md) first. There is no new screen or connection button. This check pairs one saved office selection with one dedicated test calendar. The two fictional offices demonstrate separation. The test supplies every Google reply.
+
+1. In a disposable backend checkout with dependencies installed, use Node 24 at the repository root. The build replaces the local `dist` directory. No provider configuration or account is needed.
+2. Run the following commands in order. The last line should print **Calendar binding checks passed using in-memory offices and synthetic responses.**
+
+```sh
+node --test booknow/calendar-store.test.mjs
+npm test -- --runInBand --runTestsByPath src/scheduling/booknow-calendar-binding.spec.ts src/scheduling/booknow-calendar-check.spec.ts src/scheduling/google-calendar-list-reader.spec.ts
+npm run build
+node booknow/calendar-binding-compatibility.mjs
+```
+
+3. Compare [the assertions](calendar-binding-compatibility.mjs) with the [checker](../src/scheduling/booknow-calendar-check.ts). Cedar’s matching selection succeeds. Maple’s selection cannot qualify Cedar. Changing the choice and returning to the same calendar invalidates the first version. Opening a new office is unnecessary. The test closes its in-memory database.
+
+A match verifies only the supplied metadata at check time. The [previous booking review](#g02--confirm-the-offered-time) still uses a sample event. No live Google Calendar access, booking, email or pilot activation.
+
 ## G02 · Confirm the offered time
 
 Open the [homeowner check](http://127.0.0.1:4204/eligibility-demo/cedar-air) and [crew schedule](http://127.0.0.1:4204/capacity-demo/cedar-air). Keep both on port 4204. This is a single in-memory example for a fictional Cedar & Air household. No real text, payment, Google event or appointment. Use only the sample values below.

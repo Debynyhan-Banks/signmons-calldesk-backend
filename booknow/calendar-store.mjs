@@ -117,6 +117,16 @@ function verified(row, company, account, recovery) {
   };
 }
 
+function latest(db, account) {
+  // Check the newest row even if its active flag is lost. A damaged slug
+  // cannot make another tenant's calendar visible.
+  return db
+    .prepare(
+      "SELECT * FROM calendar_bindings WHERE tenantId=? ORDER BY sequence DESC LIMIT 1",
+    )
+    .get(account.tenantId);
+}
+
 function current(db, company, account, recovery) {
   ensure(db.isTransaction);
   db.exec(`CREATE TABLE IF NOT EXISTS calendar_bindings (
@@ -133,12 +143,7 @@ function current(db, company, account, recovery) {
     snapshot TEXT NOT NULL
   ) STRICT;
   CREATE UNIQUE INDEX IF NOT EXISTS active_calendar ON calendar_bindings(tenantId) WHERE active=1`);
-  // A mismatched slug in a damaged row cannot make that row visible to
-  // another tenant. Check the latest version even if its active flag is lost.
-  const last = db.prepare(
-    "SELECT * FROM calendar_bindings WHERE tenantId=? ORDER BY sequence DESC LIMIT 1",
-  );
-  let row = last.get(account.tenantId);
+  let row = latest(db, account);
   if (!row) {
     // The two reviewers use separate directories. Never migrate or reinterpret
     // the earlier reviewer's saved office when starting the recovery demo.
@@ -155,7 +160,7 @@ function current(db, company, account, recovery) {
       null,
       recovery ? 1 : undefined,
     );
-    row = last.get(account.tenantId);
+    row = latest(db, account);
     ensure(row?.version === initial);
   }
   ensure(row.active === 1);
@@ -184,12 +189,16 @@ function view(company, account, { version, calendarId, connected }) {
 }
 
 export function calendarBindings(store, context, { recovery = false } = {}) {
-  function office(company) {
-    store.read(context, company);
+  function officeSetup(company) {
+    const { approved } = store.read(context, company);
     const account = accounts.get(company);
     if (!account || context.tenantId !== account.tenantId)
       reject(404, "NOT_FOUND");
-    return account;
+    return { account, approved };
+  }
+
+  function office(company) {
+    return officeSetup(company).account;
   }
 
   function selection(db, company, crewId) {
@@ -264,6 +273,47 @@ export function calendarBindings(store, context, { recovery = false } = {}) {
       );
     },
     ...(recovery && {
+      // Internal only. Never initialize the office's settings on a check.
+      // Release the lock before any external work, then read again afterward.
+      selectionForCheck(company) {
+        return store.withOfficeLock((db) => {
+          const { account, approved } = officeSetup(company);
+          const terms = approved?.terms;
+          if (
+            terms?.rule !== "A" ||
+            terms.calendarOwner !== crew ||
+            terms.requestContact !== null ||
+            terms.tradeId !== "hvac" ||
+            terms.templateId !== "diagnostic-v1" ||
+            terms.visitType !== "service"
+          )
+            return null;
+          if (
+            !db
+              .prepare(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='calendar_bindings'",
+              )
+              .get()
+          )
+            return null;
+          const row = latest(db, account);
+          if (!row) return null;
+          ensure(row.active === 1);
+          const selected = verified(row, company, account, true);
+          if (!selected) return null;
+          const { ownerId, connectionId, calendarId, version } = selected;
+          return {
+            tenantId: account.tenantId,
+            company,
+            crew,
+            ownerId,
+            connectionId,
+            calendarId,
+            version,
+            timeZone: terms.timeZone,
+          };
+        });
+      },
       changeConnection(company, body) {
         return store.withOfficeLock((db) =>
           writeLocked(db, company, body, true),

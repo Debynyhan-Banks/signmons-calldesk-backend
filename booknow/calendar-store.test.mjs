@@ -34,6 +34,8 @@ function fixture(t) {
     opened.add(store);
     const api = calendarBindings(store, context, { recovery });
     return {
+      store,
+      check: () => api.selectionForCheck(company),
       read: () => api.read(company),
       save: (body) => api.save(company, body),
       change: (body) => api.changeConnection(company, body),
@@ -57,6 +59,59 @@ function fixture(t) {
     recover: (context, company) => open(context, company, true),
   };
 }
+
+test("The calendar check uses the approved instant service zone and ignores later drafts", (t) => {
+  const { recover, db } = fixture(t);
+  const context = { ...CEDAR };
+  const office = recover(context);
+  const { store, check } = office;
+  office.save(main(office.read()));
+  assert.equal(check(), null);
+  const draft = {
+    ...store.read(context, cedar).draft,
+    rule: "A",
+    calendarOwner: "crew-1",
+  };
+  store.withOfficeLock(() =>
+    store.approveTrialLocked(context, cedar, draft, true),
+  );
+  const initial = check();
+  assert.equal(initial.timeZone, "America/New_York");
+  store.save(context, cedar, {
+    serviceId: "primary",
+    expectedRevision: 2,
+    draft: { ...draft, timeZone: "America/Chicago" },
+  });
+  assert.deepEqual(check(), initial);
+  store.approve(context, cedar, {
+    serviceId: "primary",
+    expectedRevision: 3,
+    tradeId: draft.tradeId,
+    templateId: draft.templateId,
+    acknowledged: true,
+  });
+  assert.deepEqual(check(), { ...initial, timeZone: "America/Chicago" });
+  context.role = "viewer";
+  assert.throws(check, denied);
+  context.role = "owner";
+  db.prepare("UPDATE calendar_bindings SET active=0 WHERE active=1").run();
+  assert.throws(check, unverified);
+});
+
+test("An approved office request cannot qualify a calendar for instant visits", (t) => {
+  const office = fixture(t).recover(MAPLE, maple);
+  const { store, check } = office;
+  const draft = {
+    ...store.read(MAPLE, maple).draft,
+    rule: "C",
+    requestContact: "office",
+  };
+  store.withOfficeLock(() =>
+    store.approveTrialLocked(MAPLE, maple, draft, true),
+  );
+  office.save({ version: office.read().version, calendarId: "maple-main" });
+  assert.equal(check(), null);
+});
 
 test("A fresh office has no destination. Only its owner and admins can select one and read it after restart", (t) => {
   const { open, db } = fixture(t);
