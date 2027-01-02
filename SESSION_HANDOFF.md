@@ -2,13 +2,13 @@
 
 **Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G03-PREP` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
-**January 2, 2027 · G03 preparation ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after G02 confirmation and the proposal for one business and a dedicated Google test calendar. G02 is accepted locally. The office selection and calendar metadata check passed with injected replies. No Google access, event or connected result. Stop for review. No scope deviation.
+**January 2, 2027 · Pilot selected, calendar inspection pending.** Debynyhan Banks accepted G03 local preparation at `aa71268` and chose Eternity as the BookNow pilot. The only authorized inspection covers calendar names for that pilot. No list was available. G03 stays open. The pilot has not launched. No scope deviation.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The separate 3/3 multi-trade checks stay outside that count. G03 remains open. Pilot and release remain on hold. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
 [Review steps](booknow/README.md#g03--verify-the-test-calendar-selection) · [Evidence and limits](evidence/APP-035/g03.md) · [Compiled comparison](booknow/calendar-binding-compatibility.mjs)
 
-**Next decision.** Identify an isolated business, test account and existing dedicated secondary calendar for a separate read-only review, or keep instant booking on hold. Do not repeat the simulation as connected proof. No credential, provider or write authority.
+**Next evidence.** Look for a dedicated test calendar by name once the pilot’s calendar list is accessible. The connector was unavailable and browser access failed before any names were retrieved. A candidate still needs verification of identity and isolation. No event access, calendar changes, setup, website work or pilot activation. Do not repeat the offline comparison as connected proof.
 
 **Earlier G02 confirmation checkpoint**
 

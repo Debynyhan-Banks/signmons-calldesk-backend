@@ -4,13 +4,13 @@
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
 
-**January 2, 2027 · G03 preparation ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after G02 confirmation and the proposal for one business and a dedicated Google test calendar. G02 is accepted locally. The office selection and calendar metadata check passed with injected replies. No Google access, event or connected result. Stop for review. No scope deviation.
+**January 2, 2027 · Pilot selected, calendar inspection pending.** Debynyhan Banks accepted G03 local preparation at `aa71268` and chose Eternity as the BookNow pilot. The only authorized inspection covers calendar names for that pilot. No list was available. G03 stays open. The pilot has not launched. No scope deviation.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The separate 3/3 multi-trade checks stay outside that count. G03 remains open. Pilot and release remain on hold. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
 [Review steps](booknow/README.md#g03--verify-the-test-calendar-selection) · [Evidence and limits](evidence/APP-035/g03.md) · [Compiled comparison](booknow/calendar-binding-compatibility.mjs)
 
-**Next decision.** Identify an isolated business, test account and existing dedicated secondary calendar for a separate read-only review, or keep instant booking on hold. Do not repeat the simulation as connected proof. No credential, provider or write authority.
+**Next evidence.** Look for a dedicated test calendar by name once the pilot’s calendar list is accessible. The connector was unavailable and browser access failed before any names were retrieved. A candidate still needs verification of identity and isolation. No event access, calendar changes, setup, website work or pilot activation. Do not repeat the offline comparison as connected proof.
 
 **Earlier G02 confirmation checkpoint**
 
@@ -1190,7 +1190,7 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 ## Now
 
 - [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`, `SCR-BN-021`, `SCR-BN-022`, `SCR-BN-023`)
-  - G02 confirmation accepted locally. G03 calendar check prepared. Stop for owner review. Connected work, pilot and release remain on hold.
+  - G03 preparation accepted locally. Pilot selected. Calendar names unavailable. Resume the approved names-only inspection when accessible. Booking, pilot activation and release on hold.
 
 ## Next
 
