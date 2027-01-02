@@ -4,7 +4,7 @@
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
 
-**January 2, 2027 · G03 Google Calendar API enabled.** Google Cloud confirmed `calendar-json.googleapis.com` enabled in `signmons-booknow-test` only. Billing remained disabled and unlinked. The CLI default remains `signmons`. No OAuth setup, BookNow calendar access, event, pilot activation or release. No scope deviation.
+**January 2, 2027 · G03 test consent settings approved, setup blocked.** The Calendar API is enabled in `signmons-booknow-test`. Google Cloud confirmed the project is active. Browser access failed before the consent form opened. No OAuth request was submitted. The next evidence is saved Branding and Audience settings with External, Testing and one approved test user. No scope deviation.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The 3/3 multi-trade checks stay separate. Nine decisions including G03 remain open. Pilot activation and release stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
@@ -1206,7 +1206,7 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 ## Now
 
 - [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`, `SCR-BN-021`, `SCR-BN-022`, `SCR-BN-023`)
-  - G03 Calendar API enabled in signmons-booknow-test with billing disabled and unlinked. Test consent, web client registration and BookNow access remain pending. Preserve Firebase and Dispatch. Pilot on hold.
+  - G03 Test consent settings approved for signmons-booknow-test. Console access blocked before entry. Verify saved Branding and Audience before client setup. Preserve Firebase and Dispatch. Pilot on hold.
 
 ## Next
 
