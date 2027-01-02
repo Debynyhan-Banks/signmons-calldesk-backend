@@ -2,13 +2,13 @@
 
 **Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G03-PREP` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
-**January 2, 2027 · Calendar name confirmed.** Debynyhan Banks accepted G03 local preparation at `aa71268` and selected Eternity as the BookNow pilot. The confirmed Google account lists **Eternity Dispatch**. No separate BookNow test calendar was apparent by name. The authorized name check is complete. G03, pilot activation and release remain on hold. No scope deviation.
+**January 2, 2027 · Test calendar found by name.** Debynyhan Banks selected Eternity as the pilot and accepted G03 local preparation at `aa71268`. After the owner reported creating a test calendar, the confirmed account listed **Eternity-BookNow Test** and **Eternity Dispatch** separately. Keep Dispatch out of testing. BookNow access remains unverified. G03 is open. Pilot activation and release remain on hold. No scope deviation.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The separate 3/3 multi-trade checks stay outside that count. G03 remains open. Pilot and release remain on hold. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
 [Review steps](booknow/README.md#g03--verify-the-test-calendar-selection) · [Evidence and limits](evidence/APP-035/g03.md) · [Compiled comparison](booknow/calendar-binding-compatibility.mjs)
 
-**Next evidence.** The name alone cannot establish who owns the calendar, whether it is isolated or whether BookNow can use it. Keep Dispatch untouched. Identify a dedicated test destination before any event test. No additional Google access, setup, website work or calendar change authorized.
+**Next evidence.** Before any event test, verify the identity and isolation of Eternity-BookNow Test with separate authority. Never select by display name alone or fall back to Dispatch. No calendar changes, event access, customer contact, website work or pilot activation.
 
 **Earlier G02 confirmation checkpoint**
 

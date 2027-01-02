@@ -4,13 +4,13 @@
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
 
-**January 2, 2027 · Calendar name confirmed.** Debynyhan Banks accepted G03 local preparation at `aa71268` and selected Eternity as the BookNow pilot. The confirmed Google account lists **Eternity Dispatch**. No separate BookNow test calendar was apparent by name. The authorized name check is complete. G03, pilot activation and release remain on hold. No scope deviation.
+**January 2, 2027 · Test calendar found by name.** Debynyhan Banks selected Eternity as the pilot and accepted G03 local preparation at `aa71268`. After the owner reported creating a test calendar, the confirmed account listed **Eternity-BookNow Test** and **Eternity Dispatch** separately. Keep Dispatch out of testing. BookNow access remains unverified. G03 is open. Pilot activation and release remain on hold. No scope deviation.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The separate 3/3 multi-trade checks stay outside that count. G03 remains open. Pilot and release remain on hold. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
 [Review steps](booknow/README.md#g03--verify-the-test-calendar-selection) · [Evidence and limits](evidence/APP-035/g03.md) · [Compiled comparison](booknow/calendar-binding-compatibility.mjs)
 
-**Next evidence.** The name alone cannot establish who owns the calendar, whether it is isolated or whether BookNow can use it. Keep Dispatch untouched. Identify a dedicated test destination before any event test. No additional Google access, setup, website work or calendar change authorized.
+**Next evidence.** Before any event test, verify the identity and isolation of Eternity-BookNow Test with separate authority. Never select by display name alone or fall back to Dispatch. No calendar changes, event access, customer contact, website work or pilot activation.
 
 **Earlier G02 confirmation checkpoint**
 
@@ -1190,7 +1190,7 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 ## Now
 
 - [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`, `SCR-BN-021`, `SCR-BN-022`, `SCR-BN-023`)
-  - Eternity Dispatch found by name. G03 preparation accepted locally. No verified test destination, connected booking or pilot activation.
+  - Eternity-BookNow Test identified by name. Keep Eternity Dispatch untouched. G03 access verification, booking and pilot activation remain on hold.
 
 ## Next
 
