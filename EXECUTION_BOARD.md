@@ -1,8 +1,16 @@
 # Signmons Backend Execution Board
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S10-T29` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S10-T30` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
+
+**January 1, 2027 · T30 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after T29 and the proposal for the final readiness assessment. T29 accepted. T30 and Sprint 10 await owner review. Hold the free Basic pilot and self-service release. The backend cannot generate the sample 9:30–10:30 a.m. visit. The first proposed change is local scheduling compatibility, subject to a new decision. No scope deviation.
+
+**Progress.** All 3 Sprint 10 tasks and 30/30 baseline tasks have local evidence, including this assessment. The 3/3 multi-trade checks remain separate. No live pilot, launch percentage or release date established. APP-035 remains the sole Now ticket. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Pilot and release decision](evidence/APP-035/t30.md) · [All 13 decisions](evidence/APP-035/t30.md#decisions) · [Reproduce the scheduling difference](evidence/APP-035/t30-engineering.md#reproduce-the-difference) · [Evidence by sprint](evidence/APP-035/t30-engineering.md#comparison-with-the-planner)
+
+**Earlier T29 checkpoint**
 
 **January 1, 2027 · T29 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after T28 and the proposal for Sprint 10.2. T28 accepted. In a local rehearsal Cedar paused new bookings, escalated a missed reply, restored its calendar and reopened after checking both offices. Its original visit and Maple’s unscheduled request stayed intact. T29 awaits owner review. No scope deviation.
 
@@ -1156,7 +1164,7 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 ## Now
 
 - [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`, `SCR-BN-021`, `SCR-BN-022`, `SCR-BN-023`)
-  - Sprint 10 T28 accepted. T29 verified locally. Stop for owner review before T30. Pilot and external actions on hold.
+  - Sprint 10 T29 accepted. T30 readiness assessment verified locally. Stop for owner review. Pilot, external actions and release on hold.
 
 ## Next
 

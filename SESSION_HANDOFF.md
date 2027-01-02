@@ -1,6 +1,14 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S10-T29` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S10-T30` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T30 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after T29 and the proposal for the final readiness assessment. T29 accepted. T30 and Sprint 10 await owner review. Hold the free Basic pilot and self-service release. The backend cannot generate the sample 9:30–10:30 a.m. visit. The first proposed change is local scheduling compatibility, subject to a new decision. No scope deviation.
+
+**Progress.** All 3 Sprint 10 tasks and 30/30 baseline tasks have local evidence, including this assessment. The 3/3 multi-trade checks remain separate. No live pilot, launch percentage or release date established. APP-035 remains the sole Now ticket. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Pilot and release decision](evidence/APP-035/t30.md) · [All 13 decisions](evidence/APP-035/t30.md#decisions) · [Reproduce the scheduling difference](evidence/APP-035/t30-engineering.md#reproduce-the-difference) · [Evidence by sprint](evidence/APP-035/t30-engineering.md#comparison-with-the-planner)
+
+**Earlier T29 checkpoint**
 
 **January 1, 2027 · T29 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after T28 and the proposal for Sprint 10.2. T28 accepted. In a local rehearsal Cedar paused new bookings, escalated a missed reply, restored its calendar and reopened after checking both offices. Its original visit and Maple’s unscheduled request stayed intact. T29 awaits owner review. No scope deviation.
 
