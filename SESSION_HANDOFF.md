@@ -2,7 +2,7 @@
 
 **Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G03-OFFICE` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
-**January 2, 2027 · G03 test project created.** Google Cloud returned ACTIVE for Signmons BookNow Test (`signmons-booknow-test`). The Signmons creator holds Owner. Billing is disabled with no billing account linked. The default project remains `signmons`. The approval covered this one creation and its verification. No OAuth, calendar or pilot activation. No scope deviation.
+**January 2, 2027 · G03 Google Calendar API enabled.** Google Cloud confirmed `calendar-json.googleapis.com` enabled in `signmons-booknow-test` only. Billing remained disabled and unlinked. The CLI default remains `signmons`. No OAuth setup, BookNow calendar access, event, pilot activation or release. No scope deviation.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The 3/3 multi-trade checks stay separate. Nine decisions including G03 remain open. Pilot activation and release stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
@@ -16,9 +16,9 @@
 
 **Scope and rollback.** Configuration supplies a test label, local identifiers and temporary service terms only. No public route or stored Google ID. A trusted caller still needs an independently reviewed calendar ID, data owner, selection version and client. Closing the office discards its database. Closing the check releases the port. No migration, real merchant onboarding or provider change to undo. No planner decision closed. Stripe stays deferred.
 
-**Verification.** The provider confirmed the new project, creator ownership and unlinked billing. Both repositories passed the frozen baseline, paired documentation, architecture, link and whitespace checks and 33 governance tests. Repository changes were documentation only. No application build or browser QA was repeated.
+**Verification.** Provider readback confirmed API enablement and unlinked billing. Repository changes were limited to documentation. Both repositories passed the frozen baseline, paired documentation, architecture, link and whitespace checks and 33 governance tests. No application build or browser QA was repeated.
 
-**Handoff.** The local office at `b7c01d2` established the fixed callback. The inventory at `d0fcf05` found no separate test project. The new project is now verified. Do not create it again. The next decision for Debynyhan Banks is whether to authorize Google Calendar API enablement in `signmons-booknow-test` only, with billing kept unlinked. Stop if billing is required. No OAuth client or consent setup, credentials, sign-in, live calendar check, events or deployment authorized. Preserve `http://127.0.0.1:4219/oauth2/callback` for later client review. Keep the existing Signmons project, Firebase and Dispatch unchanged. G03 remains open.
+**Handoff.** The local profile at `b7c01d2` supplies the fixed callback. The separate project at `79105ad` now has the Calendar API enabled. Do not repeat either setup step. The next decision for Debynyhan Banks is whether to configure the [OAuth consent screen](https://developers.google.com/workspace/guides/configure-oauth-consent) for Signmons BookNow Test in testing mode, limited to the intended test account. Confirm contact details first. The web client, `http://127.0.0.1:4219/oauth2/callback` registration, credential handling and a live BookNow check remain pending. No further provider action authorized. Preserve Firebase and Dispatch. G03 stays open until verified, with pilot activation and release on hold.
 
 **Earlier G03 client review**
 
