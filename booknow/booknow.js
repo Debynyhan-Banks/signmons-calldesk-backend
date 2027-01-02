@@ -65,16 +65,13 @@ const fresh = () => ({
 });
 const save = () => sessionStorage.setItem(key, JSON.stringify(state));
 async function request(name, body) {
-  const res = await fetch(
-    api + name,
-    body
-      ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      : {},
-  );
+  const options = { signal: AbortSignal.timeout(10000) };
+  if (body) {
+    options.method = "POST";
+    options.headers = { "Content-Type": "application/json" };
+    options.body = JSON.stringify(body);
+  }
+  const res = await fetch(api + name, options);
   const obj = await res.json();
   if (!res.ok) throw new Error(obj.error);
   return obj;
@@ -83,11 +80,15 @@ function view(title, markup) {
   document.title = title + " | Cedar & Air";
   app.innerHTML = markup;
   const h = app.querySelector("h2");
+  if (window.scrollY > 0) window.scrollTo(0, 0);
   if (h) {
     h.tabIndex = -1;
     h.focus({ preventScroll: true });
+    const { top, bottom } = h.getBoundingClientRect();
+    const { offsetTop, height } = window.visualViewport;
+    if (top < offsetTop + 8 || bottom > offsetTop + height - 8)
+      h.scrollIntoView({ block: "center" });
   }
-  if (window.scrollY > 0) window.scrollTo(0, 0);
 }
 function progress(step) {
   return (
@@ -106,6 +107,13 @@ const nextButton = (text, id = "continue", disabled = false) =>
 const previous = () =>
   `<button class="link" id="back">${icon("back")}Back</button>`;
 const feedback = '<p id="message" role="alert"></p>';
+const status = '<p id="pending" role="status"></p>';
+function waiting(message) {
+  app.querySelectorAll("button").forEach((el) => (el.disabled = true));
+  by("message").textContent = "";
+  by("pending").textContent = message;
+  by("pending").scrollIntoView({ block: "nearest" });
+}
 function showServices() {
   state.step = 1;
   save();
@@ -122,6 +130,10 @@ function showServices() {
   );
   const input = by("zip");
   input.value = state.zip;
+  // The native radio is visually hidden. Keep its whole label in view.
+  by("services").addEventListener("focusin", (e) =>
+    e.target.closest(".service")?.scrollIntoView({ block: "nearest" }),
+  );
   by("services").onchange = (e) => {
     if (e.target.name === "service") {
       state.service = e.target.value;
@@ -146,6 +158,7 @@ function showServices() {
         ? "This ZIP is outside our demo service area. Try 44113."
         : "Enter a five-digit ZIP code, such as 44113.";
       input.focus();
+      by("message").scrollIntoView({ block: "nearest" });
       return;
     }
     state.zip = zip;
@@ -166,12 +179,12 @@ function showTimes(alert = "") {
   view(
     "Step 2 of 3 · Time",
     progress(2) +
-      `<h2>Choose a time</h2><p class="lede">${escapeText(selected.name)} · $${selected.price} at visit</p>
+      `<h2>Choose a time</h2><p class="lede">${escapeText(selected.name)} · $${selected.price} at visit</p>${feedback}
  <div class="row"><strong>${fmt(day.date, { month: "long", year: "numeric" })}</strong><small>Eastern time</small></div>
  <div class="dates">${data.days.map((d) => `<button data-date="${d.date}" aria-label="${fmt(d.date)}" aria-pressed="${state.date === d.date}">${fmt(d.date, { weekday: "short" })}<b>${fmt(d.date, { day: "numeric" })}</b></button>`).join("")}</div>
  <div class="row"><strong>Arrival time</strong><small>${selected.duration}-minute visit</small></div>
  <div class="times">${day.slots.map((s) => `<button data-slot="${s.id}" aria-pressed="${s.id === state.slot}" ${s.available ? "" : "disabled"}>${s.time}</button>`).join("")}</div>
- ${feedback}<div class="actions">${previous()}${nextButton("Review visit", "continue", !state.slot)}</div>`,
+ <div class="actions">${previous()}${nextButton("Review visit", "continue", !state.slot)}</div>`,
   );
   by("message").textContent =
     alert ||
@@ -187,9 +200,7 @@ function showTimes(alert = "") {
         const y = scrollY;
         showTimes();
         window.scrollTo(0, y);
-        app
-          .querySelector("[aria-pressed=true][data-date]")
-          .focus({ preventScroll: true });
+        app.querySelector("[aria-pressed=true][data-date]").focus();
       }),
   );
   app.querySelectorAll("[data-slot]").forEach(
@@ -229,7 +240,7 @@ function showReview() {
     "Step 3 of 3 · Review",
     progress(3) +
       `<h2>Review your visit</h2>${summary(s, day.date, time, state.zip, true)}
- <p class="note">This demo reserves a sample time only. No technician will be dispatched.</p>${feedback}
+ <p class="note">This demo reserves a sample time only. No technician will be dispatched.</p>${feedback}${status}
  <div class="actions">${previous()}${nextButton("Confirm demo booking", "confirm")}</div>`,
   );
   by("edit-service").onclick = showServices;
@@ -246,11 +257,14 @@ async function submit(action) {
     action === "cancel"
       ? { intent, reference }
       : { intent, service, zip, slot, source };
-  app.querySelectorAll("button").forEach((el) => (el.disabled = true));
-  by("message").textContent =
-    action === "cancel" ? "Checking cancellation…" : "Checking booking…";
+  waiting(action === "cancel" ? "Checking cancellation…" : "Checking booking…");
   try {
     const { booking } = await request(action, payload);
+    if (
+      !matchesVisit(booking) ||
+      (action === "cancel" && booking.status !== "cancelled")
+    )
+      return uncertain(action);
     state.pending = null;
     state.reference = booking.reference;
     state.step = 4;
@@ -290,34 +304,48 @@ function resetMessage() {
   );
   by("again").onclick = startAgain;
 }
-function uncertain(action) {
+function uncertain(action, failedRead = false) {
   view(
     "Status unknown",
-    `<h2>We couldn’t verify the ${action === "cancel" ? "cancellation" : "booking"}</h2><p>Checking status won’t book or cancel a visit.</p>${feedback}${nextButton("Check status", "retry")}`,
+    `<h2>We couldn’t verify the ${action === "cancel" ? "cancellation" : "booking"}</h2><p>Checking status won’t book or cancel a visit.</p>${feedback}${status}${nextButton("Check status", "retry")}`,
   );
+  if (failedRead) {
+    by("message").textContent =
+      "Status is still unknown. Check your connection before trying again.";
+    by("message").scrollIntoView({ block: "nearest" });
+  }
   by("retry").onclick = async () => {
-    by("retry").disabled = true;
+    waiting("Checking status…");
     try {
       await recover();
     } catch {
-      uncertain(action);
+      uncertain(action, true);
     }
   };
+}
+// Availability starts tomorrow. Today's visit still belongs to this tab.
+// Match the saved Eastern date and hour without consulting the rolling list.
+function matchesVisit(booking) {
+  const slot = /^(\d{4}-\d{2}-\d{2})-(\d{2})$/.exec(state.slot);
+  if (!slot || typeof booking?.reference !== "string") return false;
+  const hour = Number(slot[2]);
+  return (
+    /^BN-[A-F0-9]{10}-\d{6,}$/.test(booking.reference) &&
+    (!state.reference || booking.reference === state.reference) &&
+    booking.service === state.service &&
+    booking.zip === state.zip &&
+    booking.price === service(state.service).price &&
+    booking.source === state.source &&
+    booking.date === slot[1] &&
+    booking.time === `${hour % 12 || 12}:00 ${hour < 12 ? "AM" : "PM"}` &&
+    ["confirmed", "cancelled"].includes(booking.status)
+  );
 }
 // A status check must never create a visit or complete a cancellation.
 async function recover() {
   const { booking } = await request("status", { intent: state.intent });
-  const slot = dayFor(state.slot)?.slots.find((s) => s.id === state.slot);
-  if (
-    !booking ||
-    (state.reference && booking.reference !== state.reference) ||
-    booking.service !== state.service ||
-    booking.zip !== state.zip ||
-    !slot ||
-    booking.date !== dayFor(state.slot).date ||
-    booking.time !== slot.time
-  )
-    return resetMessage();
+  if (booking === null) return resetMessage();
+  if (!matchesVisit(booking)) return uncertain(state.pending, true);
   const cancelPending = state.pending === "cancel";
   state.pending = null;
   state.step = 4;
@@ -336,7 +364,7 @@ function receipt(record) {
     `<div class="outcome">${icon(cancelled ? "calendar" : "check")}<span>Demo only · <strong id="reference">${escapeText(record.reference)}</strong></span></div><h2>${heading}</h2>
  ${summary(service(record.service), record.date, record.time, record.zip, false, cancelled)}
  <p class="note">${cancelled ? "You released this time. No charge was made." : "No real appointment was made. You can find this reference in the office view."}</p>
- ${feedback}<div id="controls" class="actions">${cancelled ? "" : '<button class="link" id="cancel">Cancel visit</button>'}${nextButton("Book another visit", "again")}</div>`,
+ ${feedback}${status}<div id="controls" class="actions">${cancelled ? "" : '<button class="link" id="cancel">Cancel visit</button>'}${nextButton("Book another visit", "again")}</div>`,
   );
   by("again").onclick = startAgain;
   if (!cancelled)
@@ -346,7 +374,10 @@ function receipt(record) {
       by("message").textContent =
         "Cancel this demo visit and release the time?";
       by("keep").focus();
-      by("keep").onclick = () => receipt(record);
+      by("keep").onclick = () => {
+        receipt(record);
+        by("cancel").focus();
+      };
       by("yes-cancel").onclick = () => submit("cancel");
     };
 }

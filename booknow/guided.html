@@ -37,7 +37,6 @@
         Use fictional details to try a booking. Nothing goes live.
       </p>
       <noscript>Enable JavaScript to use this private setup.</noscript>
-      <p id="loading" role="status">Checking saved setup…</p>
       <div id="error" role="alert" tabindex="-1" hidden>
         <p id="warning"></p>
         <button id="refresh">Refresh</button>
@@ -68,7 +67,7 @@
               <span class="kicker" id="step"></span>
               <button id="saveExit" class="quiet">Save and exit</button>
             </div>
-            <h2 id="heading" tabindex="-1"></h2>
+            <h2 id="heading" tabindex="-1" aria-describedby="step"></h2>
             <form id="setup" autocomplete="off" novalidate>
               <fieldset id="fields">
                 <section id="business" hidden>
@@ -297,5 +296,6 @@
         </div>
       </div>
     </main>
+    <p id="pending" role="status"></p>
   </body>
 </html>

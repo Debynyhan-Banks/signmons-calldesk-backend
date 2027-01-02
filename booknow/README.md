@@ -2,6 +2,16 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 9 · Check accessibility and recovery
+
+Open [guided setup](http://127.0.0.1:4199/guided-demo/cedar-air) with `node booknow/guided-preview.mjs` if needed. This private preview remembers saves. To start fresh without touching saved examples, run `node booknow/usability-preview.mjs` and open its **C owner**, **B receipt** and **B office** links. Use fictional details only. Close those tabs and stop the disposable launcher with Ctrl+C when done.
+
+1. Set Chrome zoom to 200%, then 400%. At 1280 × 1024 the second setting gives 320 × 256 CSS pixels. Use Tab, Shift+Tab, Space and Enter. Check **Setup** and **Preview**, use the sample business and save. Resume at Service, fill sample terms and replace the fee with `118.`. Press Enter. The label, error and field should be visible together. Complete it as `118.50`. Verify **Back** and **Save and continue** preserve the edit. Stop before approving if you want to keep the draft editable.
+2. On the [booking page](http://127.0.0.1:4187/book/cedar-air?source=website), use arrow keys to choose the seasonal tune-up. Enter ZIP `00000` and press Enter. Correct it to `44113`, select an opening and review the $129 fee and Eastern time. Confirm the demo once. Compare the reference with the [office](http://127.0.0.1:4187/office/cedar-air). Choose **Cancel visit**, then **Keep visit**. Focus should return to **Cancel visit**. Cancel once and refresh the office.
+3. For a slow or missing reply, wait for **Check status** on the booking page or **Refresh** in setup. Use that control in the same tab before taking further action. If there is no matching result, check the office before starting over. The two new [local checks](#local-checks) simulate delays, mismatched replies and clock changes on disposable examples. Set `BOOKNOW_ACCESSIBILITY_SHOTS=1` for optional captures under `tmp/`.
+
+See [defects, fixes and screenshots](../evidence/APP-035/t27.md). These checks use a local browser and fictional records. No participant study or accessibility certification.
+
 ## Sprint 9 · Prepare the usability review
 
 To review the materials only, run `node booknow/usability-preview.mjs --review` from the focused backend with Node 24. Open the [review kit](http://127.0.0.1:4200/usability-review.html). Select a role to see its brief alone. **Back to review kit** restores the overview. Use **Moderator guide** for the prompts, handoffs and scoring rules. Print the overview for three separate role cards and a blank sheet, or open one card to print just that page. The guide prints separately. The materials also open offline from [usability-review.html](usability-review.html) with the adjacent HTML and CSS files.
@@ -329,6 +339,8 @@ node booknow/external-browser-qa.mjs
 node booknow/concurrent-browser-qa.mjs
 node booknow/guided-browser-qa.mjs
 node booknow/usability-browser-qa.mjs
+node booknow/accessibility-browser-qa.mjs
+node booknow/guided-access-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

@@ -118,8 +118,10 @@ h2 {
   line-height: 1.2;
   letter-spacing: -0.04em;
 }
-h2:focus {
-  outline: 0;
+h2,
+label,
+#error {
+  scroll-margin: 12px;
 }
 #steps {
   display: flex;
@@ -186,8 +188,7 @@ li.done::after {
   box-shadow: 0 6px 18px #17362d06;
 }
 #exit,
-#error,
-#loading {
+#error {
   margin-top: 24px;
 }
 #exit button,
@@ -390,6 +391,21 @@ dl dd {
 #saveState:empty {
   display: none;
 }
+#main[aria-busy] #saveState {
+  visibility: hidden;
+}
+#pending:not(:empty) {
+  position: fixed;
+  bottom: 12px;
+  inset-inline: 12px;
+  margin: auto;
+  width: fit-content;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: var(--pine);
+  color: white;
+  z-index: 2;
+}
 #officeMatch p {
   font-weight: 600;
 }
@@ -539,7 +555,7 @@ article {
   .mobile button:hover:enabled {
     background: #f0f6f0;
   }
-  .columns :is(input, button) {
+  .columns :is(input, button, label, h2) {
     scroll-margin-top: 74px;
   }
   #homeowner {

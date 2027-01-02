@@ -332,8 +332,15 @@ function display(target, matched = false) {
           ? "Draft saved on this device"
           : "You can save and finish later.",
   );
-  by("heading").focus({ preventScroll: true });
+  focusStep("heading");
+}
+
+function focusStep(id) {
+  const target = by(id);
+  target.focus({ preventScroll: true });
   window.scrollTo(0, 0);
+  if (target.getBoundingClientRect().bottom + 12 > window.innerHeight)
+    target.scrollIntoView({ block: "center" });
 }
 
 function clearProblem() {
@@ -353,7 +360,8 @@ function problem(id, message) {
   (input.closest(".option") || input).after(error);
   input.setAttribute("aria-invalid", "true");
   input.setAttribute("aria-describedby", "problem");
-  input.focus();
+  input.focus({ preventScroll: true });
+  input.labels[0].scrollIntoView({ block: "start" });
   return false;
 }
 
@@ -395,13 +403,21 @@ async function request(path = "", body) {
 
 // Only one action at a time. A failed write can have succeeded. Refresh
 // reads the saved result without repeating approval or confirmation.
-async function run(action) {
+async function run(message, action) {
   if (busy) return;
   busy = true;
   hidden("error", true);
-  for (const id of ["fields", "saveExit", "resume", "refresh"])
-    by(id).disabled = true;
+  const controls = [
+    "fields",
+    "saveExit",
+    "resume",
+    "refresh",
+    "edit",
+    "preview",
+  ];
+  for (const id of controls) by(id).disabled = true;
   by("main").setAttribute("aria-busy", "true");
+  write("pending", message);
   try {
     await action();
   } catch (error) {
@@ -416,11 +432,10 @@ async function run(action) {
           ? "This setup changed elsewhere. Refresh to replace your edits with the latest saved version."
           : "We couldn’t verify the saved result. Refresh to check what was saved before trying again.",
     );
-    by("error").focus();
+    focusStep("error");
   } finally {
-    hidden("loading", true);
-    for (const id of ["fields", "saveExit", "resume", "refresh"])
-      by(id).disabled = false;
+    write("pending", "");
+    for (const id of controls) by(id).disabled = false;
     by("main").removeAttribute("aria-busy");
     busy = false;
   }
@@ -467,7 +482,7 @@ function save(exit) {
     );
   }
   if (!exit && !complete(draft)) return;
-  run(async () => {
+  run("Saving your draft…", async () => {
     const saved = await request("", {
       expectedRevision: setup.revision,
       draft,
@@ -487,8 +502,7 @@ function save(exit) {
           titles[saved.step - 1].toLowerCase() +
           ". Your demo stays private.",
       );
-      by("exitTitle").focus();
-      window.scrollTo(0, 0);
+      focusStep("exitTitle");
     } else {
       verify(saved.step > step);
       display(step + 1);
@@ -524,21 +538,23 @@ by("setup").onsubmit = (event) => {
   if (busy || by("workspace").hidden) return;
   if (step < 4) return save(false);
   if (!setup.approved) {
-    if (by("acknowledge").checked) run(approve);
+    if (by("acknowledge").checked) run("Approving the private test…", approve);
   } else if (visit.state === "READY") {
     const code = by("code").value;
     if (code !== "246810")
       return problem("code", "Type the six digits shown above, 246810.");
-    run(() => advance({ action: "verify", code }, "VERIFIED"));
+    run("Checking the code…", () =>
+      advance({ action: "verify", code }, "VERIFIED"),
+    );
   } else if (visit.state === "VERIFIED") {
     if (by("accepted").checked)
-      run(() =>
+      run("Confirming the test visit…", () =>
         advance(
           { action: "confirm", accepted: true, revision: visit.visit.revision },
           "BOOKED",
         ),
       );
-  } else if (!by("receipt").hidden) run(office);
+  } else if (!by("receipt").hidden) run("Checking office records…", office);
 };
 by("setup").onkeydown = (event) => {
   if (
@@ -584,12 +600,23 @@ by("serviceExample").onclick = () => {
 };
 function togglePreview(show) {
   preview(show);
-  if (by("edit").getBoundingClientRect().top < 14)
-    by("steps").scrollIntoView({ block: "start" });
+  const title = by(show ? "previewTitle" : "heading");
+  const { top, bottom } = title.getBoundingClientRect();
+  if (
+    top < by("edit").getBoundingClientRect().bottom ||
+    bottom > window.innerHeight
+  )
+    title.scrollIntoView({ block: "center" });
 }
 by("edit").onclick = () => togglePreview(false);
 by("preview").onclick = () => togglePreview(true);
 by("back").onclick = () => display(step - 1);
 by("saveExit").onclick = () => save(true);
-by("resume").onclick = by("refresh").onclick = () => run(resume);
-run(resume);
+function loadSetup() {
+  run(
+    recheckOffice ? "Checking office records…" : "Checking saved setup…",
+    resume,
+  );
+}
+by("resume").onclick = by("refresh").onclick = loadSetup;
+loadSetup();

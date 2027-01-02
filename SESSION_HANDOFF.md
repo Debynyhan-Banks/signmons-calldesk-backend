@@ -1,6 +1,14 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S09-T26` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S09-T27` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T27 ready for review.** Debynyhan Banks said “proceed” after T26 and the proposal for Sprint 9 accessibility and recovery. T26 accepted. A keyboard user can correct a fee or ZIP on a short screen and recover a delayed confirmation without submitting it twice. The office still shows the same visit after Eastern midnight. T27 and Sprint 9 await owner review. No scope deviation.
+
+**Progress.** Sprint 9 has 3/3 tasks verified locally. BookNow has 27/30 planned tasks verified locally (90% by count) and 3/3 separate multi-trade checks. Stop before Sprint 10. The pilot and external actions stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Evidence](evidence/APP-035/t27.md) · [Review steps](booknow/README.md#sprint-9--check-accessibility-and-recovery) · [Fee at 400%](evidence/APP-035/t27-fee.png) · [Recovered receipt](evidence/APP-035/t27-recovered-320.png) · [Office match](evidence/APP-035/t27-office-confirmed-320.png)
+
+**Earlier T26 checkpoint**
 
 **January 1, 2027 · T26 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after T25 and the proposal to prepare the usability review. T25 accepted. A moderator can now open or print one role brief at a time, keep answers separate and use a blank observation sheet. The team rehearsed all three tasks with fictional data. No people were recruited, timed or scored. T26 awaits owner review. No scope deviation.
 
