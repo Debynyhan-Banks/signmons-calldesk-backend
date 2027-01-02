@@ -1,0 +1,29 @@
+# APP-035 G03 · Private synthetic office-bound availability
+
+**Authority, January 2, 2027.** Owner approved one local-only read-only synthetic scheduling connection after the earlier safeguard review. The exact prior one-time [live metadata match and grant removal](g03-local-connection.md#attended-read-only-metadata-match--january-2) remains historical evidence; it was not reused as a token, data source, durable authorization, actual provider availability or booking proof. No real calendar, credential, provider, production, Dispatcher/CallDesk, customer, event or billing operation.
+
+**Change.** New [private adapter](../../booknow/eternity-scheduling.mjs) uses the existing [private office](../../booknow/eternity-office.mjs) and [shared read-only projection](../../src/scheduling/crew-openings.ts). The explicit target is synthetic: exact current eight selection fields, independently reviewed purpose/source, fictional fixture calendar slug and owner in example.invalid. No actual Google identifier, actual credential, provider integration, environment lookup, public API or inferred calendar from a label. Only the fixed synthetic primary service revision 2 that the private fixture seeds (zero fee, ZIP 00000, 60-minute standard residential HVAC diagnostic, explicit fictional property) is accepted before the supplied synthetic source is consulted. No actual merchant service terms or real address. The scope is copied and frozen. One trusted synchronous snapshot source supplies its independent target and complete crew day; the adapter validates exact source/target and canonical UTC fixture observation at most 60 seconds old and never future, required date and as-of clock, company/crew/zone and every explicit interval array. Unknown capacity is not a checked empty day. Fixture clock/freshness rule is not production policy. Copy plain data without accessors or proxies; revalidate the same office method/current version and original target and visit before source access, after validation and after shared projection. No result cache or write.
+
+**Operator review** (Node 24):
+
+```sh
+node booknow/eternity-scheduling-demo.mjs
+node --test booknow/eternity-scheduling.test.mjs booknow/eternity-scheduling-demo.test.mjs
+```
+
+| Fictional scenario | Actual result |
+| --- | --- |
+| Jan 5, 2027, complete known capacity | AVAILABLE · 9:30–10:30 a.m. Eastern |
+| Conflict only within protected travel | NO_OPENINGS · checked busy |
+| Missing snapshot | UNAVAILABLE · capacity not verified |
+| Failed read | UNAVAILABLE · capacity not verified |
+| Foreign fixture/calendar target | UNAVAILABLE · capacity not verified |
+| Stale fixture observation | UNAVAILABLE · capacity not verified |
+
+The deterministic [CLI](../../booknow/eternity-scheduling-demo.mjs) opens and closes only its own disposable office, runs fixed fictional scenarios, rejects arguments without echo and prints only safe state, date and calculated times. Booking DISABLED is explicit. Its [three tests](../../booknow/eternity-scheduling-demo.test.mjs) verify direct import and actual child CLI without environment inputs, network, listener or private record output.
+
+**Negative checks.** The [six adapter tests](../../booknow/eternity-scheduling.test.mjs) exercise exact binding (including changed valid-looking synthetic calendar/owner versus an independently anchored snapshot), foreign office/crew/zone, invalid service/revision/property before any snapshot read, missing/error/async/invalid data, observation boundaries, future and stale times, wrong day/clock, malformed/missing interval fields, accessors and proxies without invoking them, extra keys, no cached availability, mid-read disconnect, mutable method identity change, target/visit mutation, and selection changing after pure projection. Complete valid and checked-busy snapshots use the same existing scheduler. Caller is trusted and inputs are synthetic only; this neither authenticates arbitrary input nor proves actual data-provider provenance. Prior [local HTTP/overlap/recovery safeguards](g03-scheduling-safeguards.md) remain independently verified.
+
+**Checks and assignments.** Independent QA audited both separately assigned writers and passed 11/11 targeted tests (nine new and two earlier route-isolation checks), final CLI and formatting/whitespace checks. Lead ran the actual CLI, all 303 BookNow tests (294 prior plus nine new), four mocked existing approved BookNow scheduler tests (95 unrelated tests intentionally filtered out), 33 governance tests, scoped BookNow ESLint/Prettier, architecture and paired baseline/document consistency plus whitespace. Four new local modules/tests; no existing runtime path, shared TS scheduler, database schema, public preview, UI or provider code was changed. The CLI imports the existing source projection and ordinary synthetic office in Node 24; no normal Nest build or browser rerun was needed for the isolated private MJS change. SQLite/module detection warnings remain. No real booking, event, live data or production behavior was exercised.
+
+**Next proof.** The local bound read works; it offers time but cannot confirm, reserve, write a job, dispatch or calendar event, or establish a connected calendar's actual isolation. Separately approve one private isolated synthetic booking/job/event-mirror receipt and recovery exercise using the existing transactional ledger concept, same exact current office/selection/approval and latest valid snapshot at claim (not trusting earlier offered slots), explicit dispatcher acceptance state separate from provider mirror, overlap/lost-reply/replay and verified cancellation before capacity opens. This is still not authority for actual calendar event scope or live operations. G03 remains open, APP-035 sole Now, 30 baseline and three distinct multi-trade evidence checks, nine decisions open, APP-013 parked. External HOLD/release DISABLED. No scope deviation.

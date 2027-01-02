@@ -4,11 +4,11 @@
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
 
-**January 2, 2027 · G03 local scheduling boundary and safeguards verified; integration gap remains.** The prior live metadata match is unchanged and its temporary grant is removed. The existing private office is not a booking or availability route. Two new HTTP fixture tests established ordinary preview nonexposure and fail-closed capacity, and existing local overlap and recovery checks established one synthetic booking/job/event and original-receipt recovery. The shared scheduler still lacks a trusted office/calendar/version-bound snapshot input; no real Dispatch acceptance path is linked. G03 remains open; pilot and release stay on hold. No scope deviation.
+**January 2, 2027 · G03 private synthetic office-bound availability verified.** The new trusted local-only snapshot adapter validates the exact independently supplied fictional target, current office version, fixed approved synthetic diagnostic, complete and fresh fixture capacity, and uses the existing shared read-only scheduling projection. The fixed CLI reports the fictional opening, checked busy day or safe unavailable state; no request can create or hold a visit. No provider, real data, credential, live booking or Dispatch connection. Prior one-time live metadata match and grant removal remain independent evidence. G03 stays open; pilot and release remain on hold. No scope deviation.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The 3/3 multi-trade checks stay separate. Nine decisions including G03 remain open. Pilot activation and release stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
-[Scheduling safeguards](evidence/APP-035/g03-scheduling-safeguards.md) · [Earlier metadata evidence](evidence/APP-035/g03-local-connection.md) · [Review steps](booknow/README.md#g03--prepare-the-trusted-local-caller) · [Synthetic comparison](booknow/eternity-local-connection-compatibility.mjs)
+[Local office-bound availability](evidence/APP-035/g03-scheduling-connection.md) · [Scheduling safeguards](evidence/APP-035/g03-scheduling-safeguards.md) · [Earlier metadata evidence](evidence/APP-035/g03-local-connection.md) · [Review steps](booknow/README.md#g03--prepare-the-trusted-local-caller) · [Synthetic comparison](booknow/eternity-local-connection-compatibility.mjs)
 
 **Earlier G03 client review**
 
@@ -1206,7 +1206,7 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 ## Now
 
 - [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`, `SCR-BN-021`, `SCR-BN-022`, `SCR-BN-023`)
-  - G03 New local HTTP isolation and unknown-capacity checks, existing overlap/retry/mirror protections verified; no Eternity-to-scheduler or Dispatch acceptance integration. Prior exact metadata MATCHED and grant removed. Next separately approve private trusted snapshot adapter, no provider access. Pilot on hold.
+  - G03 Private synthetic office-bound read-only availability adapter and CLI verified. Exact reviewed target/current selection, approved fictional fixture, provenance, complete fresh day and shared projection required; unavailable fails closed. Prior live metadata MATCHED/grant removed remains separate. Next separately approve isolated local booking/job/mirror receipt and recovery proof; no connected provider. Pilot on hold.
 
 ## Next
 

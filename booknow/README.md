@@ -53,6 +53,17 @@ node --test booknow/approved-openings.test.mjs booknow/opening-confirmation.test
 
 The new tests exercise the existing ephemeral IPv4-loopback Cedar HTTP preview with disposable synthetic data, not a connected calendar. A checked busy travel interval returns an empty openings list; unknown, failed, malformed or foreign capacity returns 503 without reusing a prior slot. Ordinary Eternity and Dispatch routes are absent and customer-supplied binding fields are refused. Existing local booking/job/mirror checks preserve overlap, retry and reconciliation rules. No real Dispatch acceptance, integrated Eternity crew-day, provider free/busy or calendar event proof. See [evidence and first integration gap](../evidence/APP-035/g03-scheduling-safeguards.md). Booking remains disabled for Eternity.
 
+## G03 · Review the private synthetic availability connection
+
+From the focused backend root, use Node 24 (or a supported Node runtime with the existing TypeScript stripping support). No build, listener, credential, external account, real merchant data or arguments are needed:
+
+```sh
+node booknow/eternity-scheduling-demo.mjs
+node --test booknow/eternity-scheduling.test.mjs booknow/eternity-scheduling-demo.test.mjs
+```
+
+The operator review uses a disposable private Eternity office and an explicitly supplied fictional target, primary diagnostic revision 2, zero fee, fictional ZIP 00000, and a complete current synthetic snapshot. The adapter binds all eight selection fields, exact separate target/provenance and local fixture observation clock to the shared read-only scheduling projection. The fictional Jan 5 slot is 9:30–10:30 a.m. Eastern. Travel-only contention is a checked empty day; missing, failed, stale or foreign input is unavailable. Never present this as an actual merchant offer, verified provider availability, connected scheduler, or accepted appointment. The isolated app's earlier live metadata check was one-time and the grant was removed. Booking remains disabled, G03 stays open; no provider transport, public route, saved records or booking writes are introduced.
+
 ## G03 · Check the office connection
 
 Start with the [desktop sign-in page](../evidence/APP-035/g03-connect-desktop.png) and the simulated mobile results for a [match](../evidence/APP-035/g03-connect-match.png) and a [changed selection](../evidence/APP-035/g03-connect-stale.png). A match verifies calendar details for one check. It never enables booking. Review the [evidence and limits](../evidence/APP-035/g03-connect.md).
