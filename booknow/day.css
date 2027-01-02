@@ -72,6 +72,7 @@ body {
   margin-right: 6px;
   border-radius: 50%;
 }
+#mode.blocked,
 #office:has(#toggle.resume) #mode,
 .terms .heading > span {
   color: #754205;

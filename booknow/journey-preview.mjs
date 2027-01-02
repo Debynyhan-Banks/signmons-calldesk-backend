@@ -7,7 +7,10 @@ import { sampleApprovals } from "./eligibility-preview.mjs";
 import { CEDAR, openSetupStore } from "./setup-store.mjs";
 import { createSetupServer } from "./setup-preview.mjs";
 
-export function journeyPreview(dir, { calendar = false } = {}) {
+export function journeyPreview(
+  dir,
+  { recovery = false, calendar = recovery } = {},
+) {
   const setup = join(dir, "setup.sqlite");
   const journeyFile = join(dir, "visit.sqlite");
   const fresh = !existsSync(setup);
@@ -47,6 +50,7 @@ export function journeyPreview(dir, { calendar = false } = {}) {
       context: CEDAR,
       journeyFile,
       calendar,
+      recovery,
     });
     server.once("close", () => store.close());
     return server;
@@ -60,22 +64,24 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  // Use a separate office to review the repair alongside a running T17
-  // preview. Never let two versions of the server write the same records.
+  // Each reviewer has its own office. Never mix versions of saved records.
   const review = process.argv[2] === "--shared-pause";
-  const calendar = process.argv[2] === "--calendar";
-  const port = calendar ? 4192 : review ? 4191 : 4190;
+  const recovery = process.argv[2] === "--disconnect";
+  const calendar = recovery || process.argv[2] === "--calendar";
+  const port = recovery ? 4193 : calendar ? 4192 : review ? 4191 : 4190;
   const folder = review ? "shared-pause" : "journey";
   const dir = fileURLToPath(
     new URL(
-      calendar
-        ? "../tmp/booknow-s07/calendar/"
-        : "../tmp/booknow-s06/" + folder + "/",
+      recovery
+        ? "../tmp/booknow-s07/disconnect/"
+        : calendar
+          ? "../tmp/booknow-s07/calendar/"
+          : "../tmp/booknow-s06/" + folder + "/",
       import.meta.url,
     ),
   );
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const server = journeyPreview(dir, { calendar });
+  const server = journeyPreview(dir, { calendar, recovery });
   server.listen(port, "127.0.0.1", () => {
     const path = calendar
       ? "/calendar-demo/cedar-air"

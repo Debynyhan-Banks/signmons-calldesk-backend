@@ -113,7 +113,10 @@
       <p id="error" class="notice" tabindex="-1" role="alert" hidden></p>
       <div id="summary" hidden>
         <section aria-labelledby="details">
-          <h2 id="details">Calendar details</h2>
+          <div class="heading">
+            <h2 id="details">Calendar details</h2>
+            <span id="connectionState" hidden></span>
+          </div>
           <dl>
             <dt>Test connection</dt>
             <dd id="connection"></dd>
@@ -123,13 +126,23 @@
           <div class="destination">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="3" y="5" width="18" height="16" rx="3" />
-              <path d="M7 3v4m10-4v4M3 10h18M8 15l3 3 5-5" />
+              <path d="M7 3v4m10-4v4M3 10h18" />
+              <path id="mark" d="M8 15l3 3 5-5" />
             </svg>
             <div>
-              <p>Saved calendar</p>
+              <p id="calendarLabel">Saved calendar</p>
               <strong id="current"></strong>
             </div>
           </div>
+          <p id="impact" hidden></p>
+          <button
+            type="button"
+            id="disconnect"
+            aria-describedby="impact"
+            hidden
+          >
+            Simulate disconnect
+          </button>
           <p class="note">
             This demo uses sample calendars. No Google account is connected.
           </p>
@@ -137,7 +150,7 @@
         <section class="terms" aria-labelledby="choice">
           <form id="form" autocomplete="off">
             <fieldset aria-describedby="effect">
-              <legend id="choice">Choose a calendar</legend>
+              <legend id="choice" tabindex="-1">Choose a calendar</legend>
               <p id="effect"></p>
               <div id="options"></div>
             </fieldset>

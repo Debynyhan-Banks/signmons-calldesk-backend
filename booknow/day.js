@@ -9,6 +9,8 @@ const sources = {
   google: "Google (sample)",
 };
 const day = "2027-01-28T";
+const uuid =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const zone = "America/New_York";
 const clock = new Intl.DateTimeFormat("en-US", {
   hour: "numeric",
@@ -38,20 +40,28 @@ function validate(data, action) {
   const { version, state, reference, visit, visits, requests, paused, shared } =
     data;
   const booked = state === "BOOKED";
+  const recovery = Object.hasOwn(data, "calendarState");
   check(
     Object.keys(data).length ===
       (office ? 7 : 4) +
         Number(shared === true) +
-        Number(data.calendarSetup === true) &&
+        Number(data.calendarSetup === true) +
+        2 * Number(recovery) &&
+      (!recovery ||
+        (data.calendarSetup &&
+          typeof data.calendarVersion === "string" &&
+          uuid.test(data.calendarVersion) &&
+          ["ready", "disconnected", "unselected"].includes(
+            data.calendarState,
+          ))) &&
+      (!saved || recovery === Object.hasOwn(saved, "calendarState")) &&
       (data.calendarSetup === undefined ||
         (shared && data.calendarSetup === true)) &&
       (!saved || saved.calendarSetup === data.calendarSetup) &&
       (shared === undefined || (office && shared === true)) &&
       (!saved || shared === saved.shared) &&
       typeof version === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-        version,
-      ) &&
+      uuid.test(version) &&
       ["OPEN", "PAUSED", "BOOKED", "UNAVAILABLE"].includes(state) &&
       (booked
         ? typeof reference === "string" && /^BN-[0-9A-F]{8}$/.test(reference)
@@ -135,6 +145,7 @@ function showOffice({
   paused,
   shared,
   calendarSetup,
+  calendarState,
 }) {
   by("visits").replaceChildren(...visits.map(appointment));
   by("bookedCount").textContent = visits.length + " booked";
@@ -142,7 +153,14 @@ function showOffice({
   details(by("requests"), request);
   by("assignee").textContent = request.contact;
   by("deadline").textContent = "Today, " + time(request.due) + " Eastern";
-  by("mode").textContent = paused ? "Paused" : "On";
+  const blocked =
+    calendarState === "disconnected"
+      ? "Calendar disconnected"
+      : calendarState === "unselected"
+        ? "Calendar needed"
+        : "";
+  by("mode").textContent = paused ? "Paused" : blocked || "On";
+  by("mode").classList.toggle("blocked", Boolean(blocked));
   by("toggle").classList.toggle("resume", paused);
   by("toggle").textContent = paused
     ? "Resume online booking"
@@ -154,6 +172,20 @@ function showOffice({
     by("impact").textContent = paused
       ? "Both services are paused. Existing visits and requests stay in place."
       : "Pause to stop new bookings for both services. Existing visits and requests stay in place.";
+    if (blocked) {
+      by("toggle").textContent = paused
+        ? "Clear office pause"
+        : "Keep paused after setup";
+      const step =
+        calendarState === "disconnected"
+          ? "Reconnect the calendar"
+          : "Choose a calendar";
+      by("impact").textContent =
+        step +
+        (paused
+          ? " and clear the office pause to allow new bookings. Requests stay open."
+          : " to allow new bookings. Requests stay open. Set an office pause to keep bookings off afterward.");
+    }
   } else if (shared)
     by("impact").textContent = paused
       ? "This day and both services below are paused for new bookings. After you resume, customers must review the time and fee again."
@@ -230,6 +262,8 @@ async function update(action, focus = true) {
   let warning = "We couldn’t verify the latest status.";
   try {
     const payload = action ? { action, version: saved.version } : null;
+    if (action === "resume" && saved.calendarVersion)
+      payload.calendarVersion = saved.calendarVersion;
     if (action === "confirm") {
       payload.accepted = true;
       payload.revision = saved.visit.revision;
@@ -267,7 +301,9 @@ async function update(action, focus = true) {
           pause:
             "Online booking paused. Existing visits and requests are unchanged.",
           resume:
-            "Online booking resumed. Existing visits and requests are unchanged.",
+            data.calendarState && data.calendarState !== "ready"
+              ? "Office pause cleared. Booking is still paused until calendar setup is complete."
+              : "Online booking resumed. Existing visits and requests are unchanged.",
           confirm: "Test visit confirmed. Your booking reference is below.",
         }[action] ?? "Showing the latest sample schedule.";
       target.hidden = false;

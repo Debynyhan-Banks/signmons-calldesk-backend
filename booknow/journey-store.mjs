@@ -315,7 +315,11 @@ function prepare(db, ledger, fixture, snapshot) {
     // late confirmation cannot revive an already canceled booking.
     if (action !== "verify" && history[next - 1] === body.version)
       return current;
-    if (action === "confirm" && !current.records && control.paused)
+    if (
+      action === "confirm" &&
+      !current.records &&
+      (control.paused || control.disconnected)
+    )
       reject(409, "PAUSED");
     if (version !== body.version || next !== history.length + 1)
       reject(409, "STALE");
@@ -391,6 +395,10 @@ function prepare(db, ledger, fixture, snapshot) {
         available(),
       current,
     };
+    // Keep the reason and the account private. The manual office switch
+    // and a connection outage can independently stop new confirmations.
+    if (control.disconnected !== undefined)
+      result.bookingSuspended = control.disconnected;
     if (view === "office" && fixture.calendar)
       result.calendarName =
         row.calendarName ?? control.destination?.name ?? null;
@@ -416,6 +424,12 @@ function prepare(db, ledger, fixture, snapshot) {
     );
     db.exec("BEGIN IMMEDIATE");
     try {
+      if (control.disconnected !== undefined)
+        ensure(
+          fixture.calendar &&
+            typeof control.disconnected === "boolean" &&
+            (!control.disconnected || control.destination === null),
+        );
       if (fixture.calendar && control.destination !== null)
         ensure(control.verify(control.destination) === true);
       const row = loadReview(control);

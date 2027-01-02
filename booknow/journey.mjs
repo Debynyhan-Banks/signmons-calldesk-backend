@@ -72,7 +72,11 @@ export function journeySessions(store, context, base, sampleDay, bindings) {
         if (bindings) {
           // Crew 1 is the only qualified crew in these two sample offers.
           // Re-read inside the same lock on every access, including retries.
-          control.destination = bindings.forVisit(db, company, "crew-1");
+          if (bindings.connectionState) {
+            const connection = bindings.connectionState(db, company, "crew-1");
+            control.disconnected = connection.disconnected;
+            control.destination = connection.destination;
+          } else control.destination = bindings.forVisit(db, company, "crew-1");
           control.verify = (saved) =>
             bindings.verifyDestination(db, company, "crew-1", saved);
         }

@@ -17,11 +17,12 @@ function ensure(ok) {
   if (!ok) throw new Error("Unverified office day");
 }
 
-function validate(view, body) {
+function validate(view, body, needsCalendar) {
   const homeowner = view === "homeowner";
   const keys = homeowner
     ? ["action", "version", "revision", "accepted"]
     : ["action", "version"];
+  if (needsCalendar) keys.push("calendarVersion");
   if (
     !body ||
     typeof body !== "object" ||
@@ -30,6 +31,9 @@ function validate(view, body) {
     !keys.every((key) => Object.hasOwn(body, key)) ||
     typeof body.version !== "string" ||
     !uuid.test(body.version) ||
+    (needsCalendar &&
+      (typeof body.calendarVersion !== "string" ||
+        !uuid.test(body.calendarVersion))) ||
     (homeowner
       ? body.action !== "confirm" ||
         !Number.isSafeInteger(body.revision) ||
@@ -59,14 +63,19 @@ export function openDayStore(filename = ":memory:", readCapacity = () => true) {
 // The setup store owns this connection and its lifetime. An older reviewer
 // has only setup tables. Record initialization atomically so that loss of a
 // control or ledger can never silently initialize an open office on restart.
-export function sharedDay(store, context, readCapacity = () => true) {
+export function sharedDay(
+  store,
+  context,
+  readCapacity = () => true,
+  calendarState,
+) {
   return store.withOfficeLock((db) => {
     store.read(context, "cedar-air");
-    return prepareDay(db, readCapacity, true);
+    return prepareDay(db, readCapacity, true, calendarState);
   });
 }
 
-function prepareDay(db, readCapacity, shared) {
+function prepareDay(db, readCapacity, shared, calendarState) {
   const tables = db
     .prepare("SELECT name FROM sqlite_master WHERE type='table'")
     .all()
@@ -97,10 +106,10 @@ function prepareDay(db, readCapacity, shared) {
         CHECK ((confirmedVersion IS NULL) = (reference IS NULL))
       ) STRICT;
     `);
-  return prepare(db, ledger, readCapacity, fresh, shared);
+  return prepare(db, ledger, readCapacity, fresh, shared, calendarState);
 }
 
-function prepare(db, ledger, readCapacity, fresh, shared) {
+function prepare(db, ledger, readCapacity, fresh, shared, calendarState) {
   const { visit } = ledger;
   const { existing, waiting } = dayFixtures();
   const load = db.prepare("SELECT * FROM office_day WHERE company=?");
@@ -214,7 +223,7 @@ function prepare(db, ledger, readCapacity, fresh, shared) {
     return save(0, version, booking.reference, day.decision);
   }
 
-  function present(view, day) {
+  function present(view, day, connection) {
     const state = day.booking
       ? "BOOKED"
       : day.paused
@@ -230,6 +239,7 @@ function prepare(db, ledger, readCapacity, fresh, shared) {
     };
     if (view === "office") {
       if (shared) result.shared = true;
+      if (connection) Object.assign(result, connection);
       result.paused = Boolean(day.paused);
       result.visits = [{ ...existing }];
       if (day.booking) result.visits.push({ ...day.booking, ...online });
@@ -240,15 +250,23 @@ function prepare(db, ledger, readCapacity, fresh, shared) {
 
   function transact(view, body) {
     if (view !== "office" && view !== "homeowner") reject();
-    if (body !== undefined) validate(view, body);
+    const resume =
+      calendarState && view === "office" && body?.action === "resume";
+    if (body !== undefined) validate(view, body, resume);
     // Both office controls and customer agreements check the current version
     // under the same writer lock as the visit, job and calendar rows.
-    db.exec(body === undefined ? "BEGIN" : "BEGIN IMMEDIATE");
+    db.exec(body === undefined && !calendarState ? "BEGIN" : "BEGIN IMMEDIATE");
     try {
       const day = current();
+      // Clearing the pause on an old offline screen could reopen bookings
+      // if a second office just restored access. Always allow a fresh pause.
+      const connection = calendarState?.(db);
+      if (resume && connection.calendarVersion !== body.calendarVersion)
+        reject(409, "STALE");
       const response = present(
         view,
         body === undefined ? day : apply(day, body),
+        connection,
       );
       db.exec("COMMIT");
       return response;

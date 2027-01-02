@@ -52,12 +52,9 @@ function choice(account, id) {
   return account.calendars.find((item) => item.id === id);
 }
 
-// An event keeps the version it was booked against, even when the office
-// changes its selection. Changes and visit commits share the setup writer lock.
-function append(db, company, account, calendarId) {
+function fields(company, account, calendarId, version, connected) {
   const { tenantId, connectionId, ownerId } = account;
-  const version = randomUUID();
-  const fields = [
+  return [
     tenantId,
     company,
     crew,
@@ -65,15 +62,24 @@ function append(db, company, account, calendarId) {
     ownerId,
     calendarId,
     version,
+    ...(connected === undefined ? [] : [connected]),
   ];
+}
+
+// A disconnect retires the current selection and keeps its last choice for
+// display. Reconnecting always gets a fresh version, even on the same calendar.
+function append(db, company, account, calendarId, connected) {
+  const version = randomUUID();
+  const values = fields(company, account, calendarId, version, connected);
   const write = db.prepare(`INSERT INTO calendar_bindings
-    (tenantId,company,crew,connectionId,ownerId,calendarId,version,snapshot)
-    VALUES (?,?,?,?,?,?,?,?)`);
-  ensure(write.run(...fields, JSON.stringify(fields)).changes === 1);
+    (tenantId,company,crew,connectionId,ownerId,calendarId,version,
+      ${connected === undefined ? "" : "connected,"}snapshot)
+    VALUES (${values.map(() => "?").join(",")},?)`);
+  ensure(write.run(...values, JSON.stringify(values)).changes === 1);
   return version;
 }
 
-function verified(row, company, account) {
+function verified(row, company, account, recovery) {
   const { tenantId, connectionId, ownerId } = account;
   ensure(
     row &&
@@ -82,24 +88,24 @@ function verified(row, company, account) {
       row.crew === crew &&
       row.connectionId === connectionId &&
       row.ownerId === ownerId &&
-      uuid.test(row.version),
+      uuid.test(row.version) &&
+      (recovery
+        ? row.connected === 1 || row.connected === 0
+        : row.connected === undefined),
   );
-  const { calendarId, version } = row;
+  const { calendarId, version, connected } = row;
   ensure(
     row.snapshot ===
-      JSON.stringify([
-        tenantId,
-        company,
-        crew,
-        connectionId,
-        ownerId,
-        calendarId,
-        version,
-      ]),
+      JSON.stringify(fields(company, account, calendarId, version, connected)),
   );
-  if (calendarId === null) return null;
+  if (calendarId === null) {
+    ensure(connected !== 0);
+    return null;
+  }
   const calendar = choice(account, calendarId);
   ensure(calendar);
+  // Even a matching version cannot turn a disconnected row into a receipt.
+  if (connected === 0) return null;
   return {
     company,
     crew,
@@ -111,7 +117,7 @@ function verified(row, company, account) {
   };
 }
 
-function current(db, company, account) {
+function current(db, company, account, recovery) {
   ensure(db.isTransaction);
   db.exec(`CREATE TABLE IF NOT EXISTS calendar_bindings (
     sequence INTEGER PRIMARY KEY,
@@ -123,6 +129,7 @@ function current(db, company, account) {
     calendarId TEXT,
     version TEXT NOT NULL UNIQUE,
     active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+    ${recovery ? "connected INTEGER NOT NULL CHECK (connected IN (0,1))," : ""}
     snapshot TEXT NOT NULL
   ) STRICT;
   CREATE UNIQUE INDEX IF NOT EXISTS active_calendar ON calendar_bindings(tenantId) WHERE active=1`);
@@ -133,16 +140,35 @@ function current(db, company, account) {
   );
   let row = last.get(account.tenantId);
   if (!row) {
-    const initial = append(db, company, account, null);
+    // The two reviewers use separate directories. Never migrate or reinterpret
+    // the earlier reviewer's saved office when starting the recovery demo.
+    const hasConnectionState = db
+      .prepare(
+        "SELECT 1 FROM pragma_table_info('calendar_bindings') WHERE name='connected'",
+      )
+      .get();
+    ensure(Boolean(hasConnectionState) === recovery);
+    const initial = append(
+      db,
+      company,
+      account,
+      null,
+      recovery ? 1 : undefined,
+    );
     row = last.get(account.tenantId);
     ensure(row?.version === initial);
   }
   ensure(row.active === 1);
-  const destination = verified(row, company, account);
-  return { version: row.version, calendarId: row.calendarId, destination };
+  const destination = verified(row, company, account, recovery);
+  return {
+    version: row.version,
+    calendarId: row.calendarId,
+    destination,
+    connected: row.connected,
+  };
 }
 
-function view(company, account, { version, calendarId }) {
+function view(company, account, { version, calendarId, connected }) {
   const { businessName, owner, connection, calendars } = account;
   return {
     company,
@@ -153,10 +179,11 @@ function view(company, account, { version, calendarId }) {
     version,
     calendars: calendars.map((item) => ({ ...item })),
     calendarId,
+    ...(connected !== undefined && { connected: connected === 1 }),
   };
 }
 
-export function calendarBindings(store, context) {
+export function calendarBindings(store, context, { recovery = false } = {}) {
   function office(company) {
     store.read(context, company);
     const account = accounts.get(company);
@@ -165,49 +192,87 @@ export function calendarBindings(store, context) {
     return account;
   }
 
+  function selection(db, company, crewId) {
+    const account = office(company);
+    ensure(crewId === crew);
+    return current(db, company, account, recovery);
+  }
+
+  function write(company, body, change) {
+    return store.withOfficeLock((db) => {
+      const account = office(company);
+      const disconnect = change && body?.action === "disconnect";
+      const keys = ["version"];
+      if (change) keys.push("action");
+      if (!disconnect) keys.push("calendarId");
+      if (
+        !body ||
+        typeof body !== "object" ||
+        Array.isArray(body) ||
+        Object.keys(body).length !== keys.length ||
+        !keys.every((key) => Object.hasOwn(body, key)) ||
+        typeof body.version !== "string" ||
+        !uuid.test(body.version) ||
+        (change && !disconnect && body.action !== "reconnect") ||
+        (!disconnect &&
+          (typeof body.calendarId !== "string" ||
+            !/^[a-z][a-z0-9-]{0,63}$/.test(body.calendarId)))
+      )
+        reject(400, "INVALID_CALENDAR");
+      if (!disconnect && !choice(account, body.calendarId))
+        reject(404, "NOT_FOUND");
+      const before = current(db, company, account, recovery);
+      if (before.version !== body.version) reject(409, "STALE");
+      if (change) {
+        if (disconnect ? !before.destination : before.connected !== 0)
+          reject(409, "STALE");
+      } else {
+        if (before.connected === 0) reject(409, "STALE");
+        if (before.calendarId === body.calendarId)
+          return view(company, account, before);
+      }
+      const calendarId = disconnect ? before.calendarId : body.calendarId;
+      const connected = recovery ? Number(!disconnect) : undefined;
+      const retire = db.prepare(
+        "UPDATE calendar_bindings SET active=0 WHERE tenantId=? AND version=? AND active=1",
+      );
+      ensure(retire.run(account.tenantId, body.version).changes === 1);
+      const next = append(db, company, account, calendarId, connected);
+      const saved = current(db, company, account, recovery);
+      ensure(
+        saved.version === next &&
+          saved.calendarId === calendarId &&
+          saved.connected === connected,
+      );
+      return view(company, account, saved);
+    });
+  }
+
   return {
     read(company) {
       return store.withOfficeLock((db) => {
         const account = office(company);
-        return view(company, account, current(db, company, account));
+        return view(company, account, current(db, company, account, recovery));
       });
     },
     save(company, body) {
-      return store.withOfficeLock((db) => {
-        const account = office(company);
-        if (
-          !body ||
-          typeof body !== "object" ||
-          Array.isArray(body) ||
-          Object.keys(body).length !== 2 ||
-          !Object.hasOwn(body, "version") ||
-          !Object.hasOwn(body, "calendarId") ||
-          typeof body.version !== "string" ||
-          !uuid.test(body.version) ||
-          typeof body.calendarId !== "string" ||
-          !/^[a-z][a-z0-9-]{0,63}$/.test(body.calendarId)
-        )
-          reject(400, "INVALID_CALENDAR");
-        const { version, calendarId } = body;
-        if (!choice(account, calendarId)) reject(404, "NOT_FOUND");
-        const before = current(db, company, account);
-        if (before.version !== version) reject(409, "STALE");
-        if (before.calendarId === calendarId)
-          return view(company, account, before);
-        const retire = db.prepare(
-          "UPDATE calendar_bindings SET active=0 WHERE tenantId=? AND version=? AND active=1",
-        );
-        ensure(retire.run(account.tenantId, version).changes === 1);
-        const next = append(db, company, account, calendarId);
-        const saved = current(db, company, account);
-        ensure(saved.version === next && saved.calendarId === calendarId);
-        return view(company, account, saved);
-      });
+      return write(company, body, false);
     },
+    ...(recovery && {
+      changeConnection(company, body) {
+        return write(company, body, true);
+      },
+      connectionState(db, company, crewId) {
+        const { connected, destination, version } = selection(
+          db,
+          company,
+          crewId,
+        );
+        return { disconnected: connected === 0, destination, version };
+      },
+    }),
     forVisit(db, company, crewId) {
-      const account = office(company);
-      ensure(crewId === crew);
-      return current(db, company, account).destination;
+      return selection(db, company, crewId).destination;
     },
     verifyDestination(db, company, crewId, destination) {
       const account = office(company);
@@ -222,7 +287,7 @@ export function calendarBindings(store, context) {
           "SELECT * FROM calendar_bindings WHERE tenantId=? AND version=?",
         )
         .get(account.tenantId, destination.version);
-      const expected = verified(row, company, account);
+      const expected = verified(row, company, account, recovery);
       ensure(expected && isDeepStrictEqual({ ...destination }, expected));
       return true;
     },

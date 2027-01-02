@@ -718,7 +718,7 @@ async function visitHost(file, journey) {
     ? `
     import { journeyPreview } from ${JSON.stringify(runner.href)};
     import { dirname } from "node:path";
-    const server = journeyPreview(dirname(process.argv[1]),{calendar:${journey === "calendar"}});
+    const server = journeyPreview(dirname(process.argv[1]),{calendar:${journey === "calendar" || journey === "disconnect"}, recovery:${journey === "disconnect"}});
     process.once("disconnect",()=>server.close());
     server.listen(0,"127.0.0.1",()=>process.send(server.address().port));`
     : `import { createSetupServer } from ${JSON.stringify(preview.href)};
@@ -1716,8 +1716,12 @@ async function requestReview(call) {
   return result.data;
 }
 
-async function changeBooking(call, action, { version }) {
-  const result = await call(officeDay, "POST", { action, version });
+async function changeBooking(call, action, { version, calendarVersion }) {
+  const result = await call(officeDay, "POST", {
+    action,
+    version,
+    ...(action === "resume" && calendarVersion && { calendarVersion }),
+  });
   assert.equal(result.status, 200);
   assert.equal(result.data.shared, true);
   assert.equal(result.data.paused, action === "pause");
@@ -1900,6 +1904,231 @@ test("Calendar routing failure rolls back the appointment and a mismatched owner
     assert.doesNotMatch(JSON.stringify(result.data), /maple|cedar/i);
   }
   assert.equal((await restart(calendarPath)).data.calendarId, "cedar-main");
+});
+
+async function disconnectCalendar(call, { version, calendarId }) {
+  const reply = await call(calendarPath, "POST", {
+    action: "disconnect",
+    version,
+  });
+  assert.equal(reply.status, 200);
+  assert.equal(reply.data.connected, false);
+  assert.equal(reply.data.calendarId, calendarId);
+  assert.notEqual(reply.data.version, version);
+  return reply.data;
+}
+
+const reconnectCalendar = (call, { version }, calendarId) =>
+  call(calendarPath, "POST", { version, action: "reconnect", calendarId });
+
+test("Disconnect stops old reviews, allows request intake, and a reconnect never clears a manual pause", async (t) => {
+  const { open, stop, file } = visitProcesses(t, "disconnect");
+  const { call } = await open();
+  const desk = (await open()).call;
+  assert.equal((await desk(officeDay)).data.calendarState, "unselected");
+  const selected = await selectCalendar(
+    desk,
+    (await desk(calendarPath)).data,
+    "cedar-main",
+  );
+  const first = (
+    await call(pathA, "POST", verifyPath((await call(pathA)).data))
+  ).data;
+  const offline = await disconnectCalendar(desk, selected);
+  assert.equal(
+    (await call(pathA, "POST", confirmPath(first))).data.code,
+    "PAUSED",
+  );
+  const waiting = await requestReview(call);
+  assert.equal(waiting.state, "APPROVED");
+  assert.equal(waiting.available, false);
+  assert.equal(waiting.records, null);
+  const paths = [pathA, pathC];
+  const previous = [first, waiting].map(confirmPath);
+  await stop();
+  const restart = (await open()).call;
+  assert.deepEqual((await restart(calendarPath)).data, offline);
+  const day = (await restart(officeDay)).data;
+  assert.equal(day.calendarState, "disconnected");
+  assert.equal(day.paused, false);
+  const held = await changeBooking(restart, "pause", day);
+  const cleared = await changeBooking(restart, "resume", held);
+  assert.equal(cleared.calendarState, "disconnected");
+  for (const [i, path] of paths.entries()) {
+    const row = (await restart(path)).data;
+    assert.equal(row.bookingSuspended, true);
+    assert.equal(row.available, false);
+    assert.equal(row.reference, null);
+    assert.equal(row.paused, false);
+    assert.doesNotMatch(
+      JSON.stringify(row),
+      /calendar|cedar-main|Casey Reed|connectionId|ownerId/i,
+    );
+    assert.equal(
+      (await restart(path, "POST", previous[i])).data.code,
+      "PAUSED",
+    );
+    assert.deepEqual(savedVisitRows(file + (i ? ".c" : ".a")), [[], [], []]);
+  }
+  const beforeReconnect = await changeBooking(restart, "pause", cleared);
+  const recovered = await reconnectCalendar(restart, offline, "cedar-overflow");
+  assert.equal(recovered.status, 200);
+  assert.equal(recovered.data.connected, true);
+  const resume = { action: "resume", version: beforeReconnect.version };
+  assert.equal((await restart(officeDay, "POST", resume)).status, 400);
+  assert.equal(
+    (
+      await restart(officeDay, "POST", {
+        ...resume,
+        calendarVersion: beforeReconnect.calendarVersion,
+      })
+    ).data.code,
+    "STALE",
+  );
+  const stillPaused = (await restart(officeDay)).data;
+  assert.equal(stillPaused.calendarState, "ready");
+  assert.equal(stillPaused.paused, true);
+  for (const path of paths) {
+    const review = (await restart(path)).data;
+    assert.equal(review.bookingSuspended, false);
+    assert.equal(review.available, false);
+    assert.equal(
+      (await restart(path, "POST", confirmPath(review))).data.code,
+      "PAUSED",
+    );
+  }
+  await changeBooking(restart, "resume", stillPaused);
+  for (const [i, path] of paths.entries()) {
+    assert.equal((await restart(path, "POST", previous[i])).data.code, "STALE");
+    const fresh = (await restart(path)).data;
+    assert.equal(fresh.available, true);
+    if (i) assert.equal(fresh.requestId, waiting.requestId);
+    const confirmation = (await restart(path, "POST", confirmPath(fresh))).data;
+    assert.equal(confirmation.state, "BOOKED");
+    assert.equal(
+      (await restart(path.replace("homeowner", "office"))).data.calendarName,
+      "Cedar overflow",
+    );
+  }
+});
+
+test("Reconnect checks ownership and version on competing writers. Even an unseen outage to the same calendar requires agreement again", async (t) => {
+  const { open, file } = visitProcesses(t, "disconnect");
+  const { call } = await open();
+  const other = (await open()).call;
+  const selected = await selectCalendar(
+    call,
+    (await call(calendarPath)).data,
+    "cedar-main",
+  );
+  const reviews = [
+    (await call(pathA, "POST", verifyPath((await call(pathA)).data))).data,
+    await requestReview(other),
+  ];
+  const offline = await disconnectCalendar(call, selected);
+  assert.equal(
+    (await reconnectCalendar(other, offline, "maple-main")).status,
+    404,
+  );
+  assert.equal(
+    (await reconnectCalendar(other, selected, selected.calendarId)).status,
+    409,
+  );
+  assert.equal(
+    (
+      await other(calendarPath, "PUT", {
+        version: offline.version,
+        calendarId: "cedar-overflow",
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await other(calendarPath, "POST", {
+        version: offline.version,
+        action: "reconnect",
+        calendarId: "cedar-main",
+        ownerId: "maple-calendar-owner",
+      })
+    ).status,
+    400,
+  );
+  assert.deepEqual((await call(calendarPath)).data, offline);
+  const results = await Promise.all(
+    [call, other].map((send) =>
+      reconnectCalendar(send, offline, selected.calendarId),
+    ),
+  );
+  assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
+  const ready = results.find(({ status }) => status === 200).data;
+  assert.notEqual(ready.version, selected.version);
+  assert.deepEqual((await other(calendarPath)).data, ready);
+  for (const [i, path] of [pathA, pathC].entries()) {
+    const attempt = await call(path, "POST", confirmPath(reviews[i]));
+    assert.equal(attempt.data.code, "STALE");
+    assert.deepEqual(savedVisitRows(file + (i ? ".c" : ".a")), [[], [], []]);
+    const fresh = (await other(path)).data;
+    assert.notEqual(fresh.version, reviews[i].version);
+    assert.equal(fresh.state, reviews[i].state);
+  }
+});
+
+test("A racing disconnect and confirmation leave either one original visit or no visit, with safe offline replay and cancellation", async (t) => {
+  const { open, stop, file } = visitProcesses(t, "disconnect");
+  const { call } = await open();
+  const other = (await open()).call;
+  const selected = await selectCalendar(
+    call,
+    (await call(calendarPath)).data,
+    "cedar-main",
+  );
+  const old = confirmPath(
+    (await call(pathA, "POST", verifyPath((await call(pathA)).data))).data,
+  );
+  const [attempt, offline] = await Promise.all([
+    call(pathA, "POST", old),
+    disconnectCalendar(other, selected),
+  ]);
+  assert([200, 409].includes(attempt.status));
+  let agreement = old;
+  let booked = attempt.data;
+  if (attempt.status === 409) {
+    assert.equal(attempt.data.code, "PAUSED");
+    assert.deepEqual(savedVisitRows(file + ".a"), [[], [], []]);
+    const connected = await reconnectCalendar(call, offline, "cedar-main");
+    assert.equal(connected.status, 200);
+    agreement = confirmPath((await call(pathA)).data);
+    booked = (await call(pathA, "POST", agreement)).data;
+    await disconnectCalendar(other, connected.data);
+  }
+  assert.equal(booked.state, "BOOKED");
+  const original = savedVisitRows(file + ".a");
+  assert.deepEqual(
+    original.map((rows) => rows.length),
+    [1, 1, 1],
+  );
+  await stop();
+  const restart = (await open()).call;
+  const replay = (await restart(pathA, "POST", agreement)).data;
+  assert.equal(replay.reference, booked.reference);
+  assert.equal(replay.bookingSuspended, true);
+  assert.deepEqual(savedVisitRows(file + ".a"), original);
+  const cancel = cancelPath(replay);
+  const cancelled = (await restart(pathA, "POST", cancel)).data;
+  assert.equal(cancelled.state, "CANCELLED");
+  assert.equal(cancelled.available, false);
+  assert.deepEqual((await restart(pathA, "POST", cancel)).data, cancelled);
+  const off = (await restart(calendarPath)).data;
+  assert.equal(
+    (await reconnectCalendar(restart, off, "cedar-overflow")).status,
+    200,
+  );
+  const office = (await restart(startPath + "a/office")).data;
+  assert.equal(office.calendarName, "Cedar service visits");
+  assert.equal(office.records.event.eventId, original[2][0].eventId);
+  assert.equal(office.records.event.state, "CANCELLED");
+  assert.equal(office.reference, booked.reference);
 });
 
 test("One office blocks all three open reviews across processes and restart, including an unseen pause and resume", async (t) => {

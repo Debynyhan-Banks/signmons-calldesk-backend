@@ -145,10 +145,30 @@ export function createSetupServer({
   reminderFile,
   dayFile,
   journeyFile,
-  calendar = false,
+  recovery: connectionRecovery = false,
+  calendar = connectionRecovery,
   readDayCapacity,
 }) {
-  const bindings = calendar ? calendarBindings(store, context) : null;
+  if (connectionRecovery && !calendar)
+    throw new Error("Calendar settings required");
+  const bindings = calendar
+    ? calendarBindings(store, context, { recovery: connectionRecovery })
+    : null;
+  function calendarState(db) {
+    const { disconnected, destination, version } = bindings.connectionState(
+      db,
+      "cedar-air",
+      "crew-1",
+    );
+    return {
+      calendarState: disconnected
+        ? "disconnected"
+        : destination
+          ? "ready"
+          : "unselected",
+      calendarVersion: version,
+    };
+  }
   const samples = new Map();
   // Only Cedar's fictional office and the matching homeowner demo share
   // these days. Private offers and all saved setup data stay independent.
@@ -169,7 +189,12 @@ export function createSetupServer({
   let day;
   const sampleDay = () =>
     (day ??= journeyFile
-      ? sharedDay(store, context, calendar ? () => false : readDayCapacity)
+      ? sharedDay(
+          store,
+          context,
+          calendar ? () => false : readDayCapacity,
+          connectionRecovery ? calendarState : undefined,
+        )
       : openDayStore(dayFile, readDayCapacity));
   const journeys =
     journeyFile &&
@@ -234,9 +259,15 @@ export function createSetupServer({
         return await asset(res, "calendar.html", "text/html");
       }
       if (settings?.[1]) {
+        const company = settings[2];
+        if (req.method === "POST" && connectionRecovery)
+          return json(
+            res,
+            200,
+            bindings.changeConnection(company, await input(req)),
+          );
         if (!get && req.method !== "PUT")
           return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
-        const company = settings[2];
         return json(
           res,
           200,

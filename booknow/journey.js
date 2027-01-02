@@ -61,10 +61,18 @@ function validate(data, action) {
   } = data;
   const confirmed = state === "BOOKED" || state === "CANCELLED";
   const calendar = Object.hasOwn(data, "calendarName");
+  const recovery = Object.hasOwn(data, "bookingSuspended");
   const requested =
     requestOnly && path.indexOf(state) >= path.indexOf("REQUESTED");
   check(
-    Object.keys(data).length === (office ? 12 : 11) + Number(calendar) &&
+    Object.keys(data).length ===
+      (office ? 12 : 11) + Number(calendar) + Number(recovery) &&
+      (!recovery ||
+        (typeof data.bookingSuspended === "boolean" &&
+          (!office || calendar) &&
+          (!data.bookingSuspended ||
+            (!available &&
+              (!office || confirmed || data.calendarName === null))))) &&
       (!calendar ||
         (office &&
           (data.calendarName === null
@@ -116,6 +124,7 @@ function validate(data, action) {
     check(
       color === saved.color &&
         calendar === Object.hasOwn(saved, "calendarName") &&
+        recovery === Object.hasOwn(saved, "bookingSuspended") &&
         (!saved.reference || data.calendarName === saved.calendarName) &&
         exclusions === saved.exclusions &&
         (!saved.requestId || requestId === saved.requestId) &&
@@ -167,7 +176,14 @@ function brand(color, name) {
   document.title = by("title").textContent + " | " + name;
 }
 
-function outcome({ state, current, available, paused, calendarName }) {
+function outcome({
+  state,
+  current,
+  available,
+  paused,
+  calendarName,
+  bookingSuspended,
+}) {
   if (state === "CANCELLED")
     return [
       "Test visit canceled",
@@ -185,7 +201,18 @@ function outcome({ state, current, available, paused, calendarName }) {
       "Service changed",
       "These terms are out of date. No time is reserved.",
     ];
-  if (paused && (!requestOnly || state === "APPROVED"))
+  if (
+    office &&
+    bookingSuspended &&
+    !paused &&
+    (!requestOnly || state === "APPROVED")
+  )
+    return [
+      "Calendar disconnected",
+      (requestOnly ? "The request is still approved. " : "") +
+        "Reconnect in Calendar settings before confirming a time. No time is reserved.",
+    ];
+  if ((paused || bookingSuspended) && (!requestOnly || state === "APPROVED"))
     return [
       "Online booking paused",
       (requestOnly ? "The request is still approved. " : "") +
@@ -215,7 +242,7 @@ function outcome({ state, current, available, paused, calendarName }) {
       ],
       REQUESTED: [
         "Request received",
-        paused
+        paused || bookingSuspended
           ? "Approval lets the homeowner review a time later. No time is reserved."
           : "After approval, we’ll check for a time the homeowner can review. No time is reserved.",
       ],
@@ -287,6 +314,7 @@ function render(data) {
     records,
   } = data;
   const price = money(visit.feeCents);
+  const suspended = paused || data.bookingSuspended;
   const timed =
     Boolean(reference) ||
     (current && available && (!requestOnly || state === "APPROVED"));
@@ -295,7 +323,7 @@ function render(data) {
     ? reference || state === "APPROVED"
       ? "Office approved"
       : "Office approval required"
-    : state === "READY" && !paused
+    : state === "READY" && available
       ? "Book after phone verification"
       : "Direct booking";
   by("service").textContent = visit.serviceName;
@@ -319,12 +347,27 @@ function render(data) {
   by("calendarLabel").textContent = reference
     ? "Original calendar"
     : "Crew 1 calendar";
-  by("calendarName").textContent = data.calendarName ?? "None selected";
+  by("calendarName").textContent =
+    data.calendarName ??
+    (data.bookingSuspended ? "Disconnected" : "None selected");
+  by("connectionNote").hidden = !office || !data.bookingSuspended;
+  by("connectionNote").textContent =
+    office && data.bookingSuspended
+      ? reference
+        ? "Calendar disconnected. The original visit record is unchanged."
+        : paused
+          ? "Reconnect the calendar and resume office booking separately."
+          : "New bookings are paused until the calendar is reconnected."
+      : "";
   by("pauseControl").textContent = paused
     ? "Manage online booking (paused)"
     : "Manage online booking";
   by("pauseNote").hidden =
-    !paused || !requestOnly || !!reference || state === "APPROVED" || !current;
+    !suspended ||
+    !requestOnly ||
+    !!reference ||
+    state === "APPROVED" ||
+    !current;
   by("status").setAttribute(
     "aria-describedby",
     by("pauseNote").hidden ? "message" : "message pauseNote",
@@ -346,7 +389,7 @@ function render(data) {
   by("receipt").hidden = !reference;
   by("reference").textContent = reference ?? "";
   by("cancel").hidden = office || state !== "BOOKED";
-  by("impact").textContent = paused
+  by("impact").textContent = suspended
     ? "You can’t undo this cancellation. Online booking is paused, so you can’t book another time now."
     : "The crew can give this time to someone else. You can’t undo this cancellation.";
   by("decision").hidden = true;

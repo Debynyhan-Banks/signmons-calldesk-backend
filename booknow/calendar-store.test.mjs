@@ -29,13 +29,16 @@ function fixture(t) {
     for (const store of opened) store.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  function open(context = CEDAR, company = cedar) {
+  function open(context = CEDAR, company = cedar, recovery = false) {
     const store = openSetupStore(file);
     opened.add(store);
-    const api = calendarBindings(store, context);
+    const api = calendarBindings(store, context, { recovery });
     return {
       read: () => api.read(company),
       save: (body) => api.save(company, body),
+      change: (body) => api.changeConnection(company, body),
+      state: (crew = "crew-1") =>
+        store.withOfficeLock((db) => api.connectionState(db, company, crew)),
       visit: (crew = "crew-1") =>
         store.withOfficeLock((db) => api.forVisit(db, company, crew)),
       verify: (old, crew = "crew-1") =>
@@ -48,7 +51,11 @@ function fixture(t) {
       },
     };
   }
-  return { open, db };
+  return {
+    open,
+    db,
+    recover: (context, company) => open(context, company, true),
+  };
 }
 
 test("A fresh office has no destination. Only its owner and admins can select one and read it after restart", (t) => {
@@ -275,4 +282,207 @@ test("A damaged company label cannot redirect data or block the neighboring offi
   assert.deepEqual(b.read(), mapleBinding);
   assert.deepEqual(b.visit(), destination);
   assert(b.verify(destination));
+});
+
+const disconnect = ({ version }) => ({ version, action: "disconnect" });
+const reconnect = (selection) => ({ ...selection, action: "reconnect" });
+
+test("A disconnect survives restart. Returning to the same calendar requires a new explicit choice", (t) => {
+  const { recover } = fixture(t);
+  const owner = recover();
+  const initial = owner.read();
+  assert.equal(initial.connected, true);
+  assert.deepEqual(owner.state(), {
+    disconnected: false,
+    destination: null,
+    version: initial.version,
+  });
+  assert.throws(() => owner.change(disconnect(initial)), stale);
+  const saved = owner.save(main(initial));
+  const first = owner.visit();
+  assert.deepEqual(owner.state(), {
+    disconnected: false,
+    destination: first,
+    version: saved.version,
+  });
+  assert.throws(() => owner.change(reconnect(main(saved))), stale);
+  const lost = owner.change(disconnect(saved));
+  assert.notEqual(lost.version, saved.version);
+  assert.deepEqual(lost, { ...saved, version: lost.version, connected: false });
+  assert.equal(owner.visit(), null);
+  assert(owner.verify(first));
+  owner.close();
+  const editor = recover(admin);
+  assert.deepEqual(editor.read(), lost);
+  assert.deepEqual(editor.state(), {
+    disconnected: true,
+    destination: null,
+    version: lost.version,
+  });
+  assert.throws(
+    () => editor.verify({ ...first, version: lost.version }),
+    unverified,
+  );
+  assert.throws(() => editor.save(main(lost)), stale);
+  assert.throws(() => editor.save(overflow(lost)), stale);
+  assert.throws(() => editor.change(disconnect(lost)), stale);
+  assert.deepEqual(editor.read(), lost);
+  const restored = editor.change(reconnect(main(lost)));
+  assert(restored.connected);
+  assert.equal(
+    new Set([saved.version, lost.version, restored.version]).size,
+    3,
+  );
+  assert.deepEqual(editor.visit(), { ...first, version: restored.version });
+  editor.close();
+  const restarted = recover();
+  assert.deepEqual(restarted.read(), restored);
+  assert(restarted.verify(first));
+  assert.throws(
+    () => restarted.verify({ ...first, version: lost.version }),
+    unverified,
+  );
+});
+
+test("Only a current owner or admin can restore this office from its own permitted calendars", (t) => {
+  const { recover } = fixture(t);
+  const context = { ...admin };
+  const a = recover(context);
+  const b = recover(MAPLE, maple);
+  const other = b.save({ version: b.read().version, calendarId: "maple-main" });
+  const neighbor = b.visit();
+  const first = a.save(main(a.read()));
+  const old = a.visit();
+  const revoke = disconnect(first);
+  const wrong = recover(MAPLE, cedar);
+  assert.throws(() => wrong.change(revoke), missing);
+  context.role = "viewer";
+  assert.throws(() => a.change(revoke), denied);
+  assert.throws(() => a.state(), denied);
+  context.role = "admin";
+  assert.throws(() => a.state("crew-2"), unverified);
+  const lost = a.change(revoke);
+  const restore = reconnect(overflow(lost));
+  assert.throws(() => wrong.change(restore), missing);
+  context.role = "viewer";
+  assert.throws(() => a.change(restore), denied);
+  context.role = "admin";
+  assert.throws(
+    () => a.change({ ...restore, calendarId: other.calendarId }),
+    missing,
+  );
+  assert.deepEqual(a.read(), lost);
+  assert.deepEqual(b.read(), other);
+  assert.deepEqual(b.visit(), neighbor);
+  const changed = a.change(restore);
+  assert.equal(changed.calendarId, "cedar-overflow");
+  assert.deepEqual(a.state(), {
+    disconnected: false,
+    destination: a.visit(),
+    version: changed.version,
+  });
+  assert.equal(a.visit().calendarId, changed.calendarId);
+  assert(a.verify(old));
+  assert.deepEqual(b.read(), other);
+  assert.deepEqual(b.visit(), neighbor);
+});
+
+test("Old tabs, incomplete reconnects and extra identity fields cannot change a connection", (t) => {
+  const { recover } = fixture(t);
+  const a = recover(),
+    b = recover(admin);
+  const saved = a.save(main(a.read()));
+  for (const badBody of [
+    null,
+    [],
+    {},
+    "disconnect",
+    disconnect({ version: 0 }),
+    main(saved),
+    { ...disconnect(saved), calendarId: saved.calendarId },
+    { version: saved.version, action: "pause" },
+  ])
+    assert.throws(() => b.change(badBody), bad);
+  assert.deepEqual(b.read(), saved);
+  const lost = a.change(disconnect(saved));
+  const restore = reconnect(main(lost));
+  for (const badBody of [
+    { version: lost.version, action: "reconnect" },
+    { ...restore, calendarId: null },
+    { ...restore, calendarId: "" },
+    { ...restore, ownerId: "cedar-calendar-owner" },
+    { ...restore, connectionId: "cedar-connection" },
+    { ...restore, connected: true },
+    { ...restore, role: "owner" },
+    { ...restore, company: cedar },
+    { ...restore, crew: "crew-1" },
+  ])
+    assert.throws(() => b.change(badBody), bad);
+  assert.throws(() => b.save(restore), bad);
+  assert.throws(() => b.save(overflow(saved)), stale);
+  assert.throws(() => b.change(reconnect(main(saved))), stale);
+  assert.deepEqual(b.read(), lost);
+  const restored = a.change(restore);
+  assert.throws(() => b.change(disconnect(saved)), stale);
+  assert.throws(() => b.change(reconnect(overflow(lost))), stale);
+  assert.throws(() => b.change(restore), stale);
+  assert.deepEqual(b.read(), restored);
+});
+
+test("A failed reconnect rolls back. Owner, connection and state changes are checked again before reopening", (t) => {
+  const { recover, db } = fixture(t);
+  const office = recover();
+  const saved = office.save(main(office.read()));
+  const lost = office.change(disconnect(saved));
+  const restore = reconnect(main(lost));
+  db.exec(
+    "CREATE TRIGGER interrupt BEFORE INSERT ON calendar_bindings BEGIN SELECT RAISE(IGNORE); END",
+  );
+  assert.throws(() => office.change(restore), unverified);
+  db.exec("DROP TRIGGER interrupt");
+  assert.deepEqual(office.read(), lost);
+  assert.equal(office.visit(), null);
+  const read = db.prepare("SELECT * FROM calendar_bindings WHERE active=1");
+  const before = read.get();
+  for (const change of [
+    "connected=1",
+    "ownerId='maple-calendar-owner',snapshot=json_set(snapshot,'$[4]','maple-calendar-owner')",
+    "connectionId='maple-connection',snapshot=json_set(snapshot,'$[3]','maple-connection')",
+    "calendarId='maple-main',snapshot=json_set(snapshot,'$[5]','maple-main')",
+    "active=0",
+  ]) {
+    db.exec("UPDATE calendar_bindings SET " + change + " WHERE active=1");
+    assert.throws(() => office.read(), unverified);
+    assert.throws(() => office.state(), unverified);
+    assert.throws(() => office.change(restore), unverified);
+    db.prepare(
+      "UPDATE calendar_bindings SET active=1,connected=0,ownerId=?,connectionId=?,calendarId=?,snapshot=? WHERE version=?",
+    ).run(
+      before.ownerId,
+      before.connectionId,
+      before.calendarId,
+      before.snapshot,
+      before.version,
+    );
+    assert.deepEqual(office.read(), lost);
+  }
+  db.exec("DELETE FROM calendar_bindings WHERE active=1");
+  assert.throws(() => office.read(), unverified);
+  assert.throws(() => office.state(), unverified);
+  assert.throws(() => office.change(restore), unverified);
+});
+
+test("Legacy and recovery reviewers cannot silently reinterpret each other's saved choices", (t) => {
+  for (const recovery of [false, true]) {
+    const { open } = fixture(t);
+    const owner = open(CEDAR, cedar, recovery);
+    const saved = owner.save(main(owner.read()));
+    const expected = recovery ? owner.change(disconnect(saved)) : saved;
+    const wrong = open(CEDAR, cedar, !recovery);
+    assert.throws(() => wrong.read(), unverified);
+    assert.throws(() => wrong.visit(), unverified);
+    assert.throws(() => wrong.save(main(expected)), unverified);
+    assert.throws(() => open(MAPLE, maple, !recovery).read(), unverified);
+    assert.deepEqual(owner.read(), expected);
+  }
 });

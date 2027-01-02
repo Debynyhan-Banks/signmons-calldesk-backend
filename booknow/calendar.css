@@ -18,6 +18,44 @@ body[data-office="maple-air"] {
 #summary {
   grid-template-columns: 45% 55%;
 }
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#connectionState {
+  color: var(--pine);
+  background: var(--tint);
+  padding: 5px 10px;
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.offline #connectionState,
+.offline .destination {
+  background: #fff4dc;
+  color: #754205;
+  border-color: #edd4a5;
+}
+.offline #current,
+.offline .destination p {
+  color: inherit;
+}
+.offline .destination svg {
+  stroke: #754205;
+}
+#impact {
+  margin-top: 14px;
+}
+#disconnect {
+  margin-top: 10px;
+}
+#disconnect:disabled {
+  color: var(--muted);
+  border-color: var(--line);
+}
 dl {
   grid-template-columns: auto 1fr;
   gap: 13px 24px;
@@ -173,6 +211,10 @@ label:has(input:checked) {
   }
 }
 @media (max-width: 360px) {
+  #connectionState {
+    font-size: 13px;
+    padding-inline: 8px;
+  }
   legend {
     font-size: 19px;
   }
