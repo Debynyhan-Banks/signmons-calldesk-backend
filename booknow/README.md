@@ -85,6 +85,16 @@ npm test -- --runInBand --runTestsByPath src/scheduling/google-calendar-freebusy
 
 The mock guard requires a separately reviewed exact secondary target, current office selection, connection-bound verified identity and exact four-scope grant evidence supplied only by a future trusted caller. It first checks fresh metadata and then performs exactly one availability-only POST via injected transport. The documented [FreeBusy API](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) returns busy intervals for a bounded query. Checked empty is different from unverified capacity. Wrong target/window, per-calendar errors, unexpected groups, missing busy field, stale binding or timeout fail closed; neither raw response nor calendar/account identifiers or event contents are returned. The 24-hour maximum and two bounded reads are local evidence, not a promise of connected scheduling. No actual access or provider scope change occurred. Existing metadata OAuth remains unchanged; future consent and verified actual transport require a separate approval before the exact read and cleanup. G03 remains open; live booking disabled.
 
+## G03 · Review the one-time availability consent path
+
+The private availability-specific loopback operator and OAuth transport are separate from the metadata-only path. In a disposable checkout, use only the mocked tests:
+
+```sh
+npm test -- --runInBand --runTestsByPath src/scheduling/booknow-availability-oauth.spec.ts src/scheduling/booknow-availability-connect.spec.ts
+```
+
+Keep port 4219 free. Expect 15 passing tests; no real consent, account, credentials or provider required. The owner-authorized attended check is for the fixed exact test calendar and January 5, 8 AM–noon Eastern only. Google availability permission is not per-calendar; the app restricts the target. The actual operation requires the owner personally approving consent and temporary grant removal afterward. No event access, real booking or deployment. See [evidence](../evidence/APP-035/g03-availability-consent.md).
+
 ## G03 · Check the office connection
 
 Start with the [desktop sign-in page](../evidence/APP-035/g03-connect-desktop.png) and the simulated mobile results for a [match](../evidence/APP-035/g03-connect-match.png) and a [changed selection](../evidence/APP-035/g03-connect-stale.png). A match verifies calendar details for one check. It never enables booking. Review the [evidence and limits](../evidence/APP-035/g03-connect.md).
