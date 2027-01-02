@@ -2,6 +2,17 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 7 · Compare two businesses
+
+From the focused backend, run `node booknow/comparison-preview.mjs` with Node 24. Each loopback address represents one fictional office. Both offer **Heating & cooling diagnostic**. The first launch saves two different approval and calendar decisions. Later launches keep them. Never publish these unauthenticated examples.
+
+1. Open [Cedar & Air](http://127.0.0.1:4194/company-demo/cedar-air/homeowner) and [Maple Air](http://127.0.0.1:4195/company-demo/maple-air/homeowner) in separate tabs. Verify each sample phone with **246810**.
+2. Cedar offers 60 minutes for $99 in Eastern time. Review, check the agreement and select **Confirm test visit**. In **Office view**, compare the booking, job and event references. The original calendar should be **Cedar service visits**.
+3. Maple offers 90 minutes for $125 in Central time. Select **Request a visit**. The sample notice shows a request number and no reserved time. Select **Office view**, **Approve request**, then **Homeowner view**. Review the time and fee, check the agreement and confirm. In **Office view**, check the separate booking number and **Maple overflow**. The customer notices are previews only.
+4. Open **Calendar settings** in either office. Pause one office or simulate a disconnect. Refresh the other office. Its settings, notices and receipt should be unchanged. In a fresh example you can pause Maple before booking Cedar. To reopen Maple, reconnect explicitly if necessary, then clear its office pause. An older review requires fresh agreement.
+
+Each office has one example visit. To repeat without touching the saved walkthrough, use `node booknow/comparison-browser-qa.mjs` with the [local checks](#local-checks) environment. Keep the stopped `tmp/booknow-s07/comparison/` directory together. Preserve all files on an unexpected error. See [T21 evidence](../evidence/APP-035/t21.md).
+
 ## Sprint 7 · Recover a disconnect
 
 Run `node booknow/journey-preview.mjs --disconnect` from the focused backend using Node 24. Stay on **4193**. This separate office uses a simulated connection and two sample calendars. No Google sign-in, real appointment, message or payment.
@@ -252,6 +263,7 @@ node booknow/journey-browser-qa.mjs
 node booknow/shared-pause-browser-qa.mjs
 node booknow/calendar-browser-qa.mjs
 node booknow/disconnect-browser-qa.mjs
+node booknow/comparison-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

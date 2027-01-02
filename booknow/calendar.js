@@ -7,6 +7,7 @@ const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 let saved;
 let recovery;
+let comparison;
 let busy = false;
 
 function check(ok) {
@@ -23,10 +24,20 @@ function validate(data, requested) {
   const { businessName, connection, owner, calendars, calendarId, version } =
     data;
   const hasConnection = Object.hasOwn(data, "connected");
+  const paired = Object.hasOwn(data, "officeVersion");
   check(
     ["cedar-air", "maple-air"].includes(company) &&
       data.company === company &&
-      Object.keys(data).length === 8 + Number(hasConnection) &&
+      Object.keys(data).length ===
+        8 + Number(hasConnection) + 2 * Number(paired) &&
+      (comparison === undefined || paired === comparison) &&
+      (!paired ||
+        (hasConnection &&
+          typeof data.paused === "boolean" &&
+          typeof data.officeVersion === "string" &&
+          uuid.test(data.officeVersion) &&
+          businessName ===
+            (office === "cedar" ? "Cedar & Air" : "Maple Air"))) &&
       (recovery === undefined || recovery === hasConnection) &&
       (!hasConnection ||
         (typeof data.connected === "boolean" &&
@@ -48,10 +59,18 @@ function validate(data, requested) {
   );
   if (requested) {
     const disconnect = requested.action === "disconnect";
+    const toggle = Object.hasOwn(requested, "officeVersion");
     check(
-      calendarId === (disconnect ? saved.calendarId : requested.calendarId) &&
-        (!hasConnection || data.connected === !disconnect) &&
-        version !== saved.version &&
+      calendarId ===
+        (disconnect || toggle ? saved.calendarId : requested.calendarId) &&
+        (toggle
+          ? paired &&
+            data.connected === saved.connected &&
+            data.paused === (requested.action === "pause") &&
+            data.officeVersion !== saved.officeVersion &&
+            version === saved.version
+          : (!hasConnection || data.connected === !disconnect) &&
+            version !== saved.version) &&
         ["businessName", "connection", "owner"].every(
           (key) => data[key] === saved[key],
         ) &&
@@ -62,6 +81,7 @@ function validate(data, requested) {
     );
   }
   recovery = hasConnection;
+  comparison = paired;
 }
 
 function selection() {
@@ -71,7 +91,10 @@ function selection() {
 function reviewLinks(visible) {
   by("review").hidden = !visible;
   for (const view of ["homeowner", "office"]) {
-    if (visible) by(view).href = "/journey-demo/" + company + "/a/" + view;
+    if (visible)
+      by(view).href = comparison
+        ? "/company-demo/" + company + "/" + view
+        : "/journey-demo/" + company + "/a/" + view;
     else by(view).removeAttribute("href");
   }
 }
@@ -90,7 +113,10 @@ function showChoice() {
   by("disconnect").disabled = Boolean(dirty);
   by("impact").hidden = !offline && by("disconnect").hidden;
   by("save").disabled = !dirty;
-  reviewLinks(saved.calendarId && !dirty && company === "cedar-air");
+  by("officeToggle").disabled = Boolean(dirty);
+  reviewLinks(
+    saved.calendarId && !dirty && (comparison || company === "cedar-air"),
+  );
   if (offline) {
     by("status").textContent = selected
       ? "BookNow will verify access to " + selected.name + "."
@@ -131,7 +157,27 @@ function render(data, action) {
     ? "Reconnect a calendar"
     : "Choose a calendar";
   by("save").textContent = offline ? "Check and reconnect" : "Save calendar";
-  if (cedar) {
+  by("officeControl").hidden = !comparison;
+  if (comparison) {
+    const request = cedar ? "" : " You can still receive requests.";
+    by("impact").textContent =
+      (offline
+        ? "New bookings are paused."
+        : "A disconnect stops new bookings.") + request;
+    by("effect").textContent =
+      "Only new visits use this calendar. Existing visits stay in place." +
+      (offline ? " Reconnecting preserves any office pause." : "");
+    by("officeStatus").textContent = data.paused
+      ? "Office pause is on"
+      : "Office pause is off";
+    by("officeToggle").textContent = offline
+      ? data.paused
+        ? "Clear office pause"
+        : "Keep paused after setup"
+      : data.paused
+        ? "Resume online booking"
+        : "Pause online booking";
+  } else if (cedar) {
     by("impact").textContent = offline
       ? "New bookings are paused. Customers can still request tune-ups. Existing visits stay on their original calendar."
       : "A disconnect pauses new bookings. Customers can still request tune-ups. Existing visits stay in place.";
@@ -162,6 +208,12 @@ function render(data, action) {
     }),
   );
   showChoice();
+  if (action === "pause" || action === "resume")
+    by("status").textContent = data.paused
+      ? "Office pause saved. Existing visits stay in place."
+      : offline
+        ? "Office pause cleared. The calendar is still disconnected."
+        : "Online booking resumed.";
   if (action === "reconnect")
     by("status").textContent =
       "Reconnected " + by("current").textContent + " for " + saved.crew + ".";
@@ -182,15 +234,19 @@ async function update(requested, focus = true) {
   by("loading").textContent =
     {
       disconnect: "Simulating a disconnect…",
+      pause: "Pausing online booking…",
+      resume: "Checking office and calendar settings…",
       reconnect: "Checking calendar access…",
     }[action] ?? loading;
   by("loading").hidden = false;
   let target = by("status");
-  let warning = action
-    ? "We couldn’t verify the connection. Select Refresh to check its status before trying again."
-    : requested
-      ? "We couldn’t verify the save. Select Refresh to check the saved calendar before trying again."
-      : "We couldn’t verify this office’s calendar settings. Select Refresh to check again.";
+  let warning = requested?.officeVersion
+    ? "We couldn’t verify the office pause. Select Refresh to check the saved status."
+    : action
+      ? "We couldn’t verify the connection. Select Refresh to check its status before trying again."
+      : requested
+        ? "We couldn’t verify the save. Select Refresh to check the saved calendar before trying again."
+        : "We couldn’t verify this office’s calendar settings. Select Refresh to check again.";
   try {
     const response = await fetch("/api" + location.pathname, {
       ...(requested && {
@@ -203,9 +259,11 @@ async function update(requested, focus = true) {
     });
     const data = await response.json();
     if (response.status === 409 && data.code === "STALE") {
-      warning = recovery
-        ? "Calendar settings changed. Select Refresh to review the connection before trying again."
-        : "The saved calendar changed. Your selection wasn’t saved. Select Refresh to review the latest settings.";
+      warning = comparison
+        ? "The office or calendar changed. Select Refresh to check both before trying again."
+        : recovery
+          ? "Calendar settings changed. Select Refresh to review the connection before trying again."
+          : "The saved calendar changed. Your selection wasn’t saved. Select Refresh to review the latest settings.";
     } else if (response.status === 403 || response.status === 404) {
       warning =
         "This calendar is unavailable to this office. Ask an owner or admin to check access, then select Refresh.";
@@ -213,7 +271,8 @@ async function update(requested, focus = true) {
     check(response.status === 200);
     validate(data, requested);
     render(data, action);
-    if (data.connected === false) target = by("choice");
+    if (data.connected === false && !requested?.officeVersion)
+      target = by("choice");
   } catch {
     saved = null;
     by("main").dataset.state = "ERROR";
@@ -228,6 +287,7 @@ async function update(requested, focus = true) {
       "crew",
       "status",
       "connectionState",
+      "officeStatus",
       "impact",
     ])
       by(key).textContent = "";
@@ -253,6 +313,13 @@ by("form").addEventListener("submit", (event) => {
   if (!saved.calendars.some((item) => item.id === calendarId)) return;
   if (saved.connected === false) update({ action: "reconnect", calendarId });
   else if (calendarId !== saved.calendarId) update({ calendarId });
+});
+by("officeToggle").addEventListener("click", () => {
+  if (comparison && saved && !by("officeToggle").disabled)
+    update({
+      action: saved.paused ? "resume" : "pause",
+      officeVersion: saved.officeVersion,
+    });
 });
 by("disconnect").addEventListener("click", () => {
   if (saved?.connected && saved.calendarId && !by("disconnect").disabled)

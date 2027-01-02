@@ -5,6 +5,36 @@
 body {
   overflow-wrap: anywhere;
 }
+body[data-office="maple-air"] {
+  --pine: #92420e;
+  --brand: var(--pine);
+  --ink: #492b16;
+  --muted: #685746;
+  --line: #e3d9c9;
+  --tint: #fbf7ef;
+  color: var(--ink);
+}
+[data-office="maple-air"] .banner svg {
+  filter: sepia(0.85) saturate(1.8) hue-rotate(-19deg);
+}
+[data-office="maple-air"] #example,
+[data-office="maple-air"] [data-state="BOOKED"] #receipt {
+  background: #f6e5cf;
+}
+[data-office="maple-air"] #confirm:disabled {
+  background: #eee5d8;
+  color: var(--muted);
+}
+[data-office="maple-air"] button,
+[data-office="maple-air"] #code {
+  border-color: #b8a38e;
+}
+[data-office] #method {
+  color: var(--pine);
+}
+[data-office] #choices:has(#method:empty) {
+  display: none;
+}
 .brand {
   justify-content: start;
 }
@@ -196,6 +226,41 @@ body {
 #records {
   border-top: 1px solid var(--line);
 }
+#noticePreview {
+  grid-column: 1/-1;
+  border-top: 1px solid var(--line);
+  padding: 18px var(--gutter);
+}
+#noticePreview div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+#noticeTitle {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+#noticePreview div span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 2px 9px;
+}
+#notice {
+  margin-top: 10px;
+  border-left: 3px solid var(--pine);
+  padding-left: 12px;
+  color: var(--ink);
+  max-width: 74ch;
+  text-wrap: balance;
+}
+#notice span {
+  white-space: nowrap;
+}
 #records li span {
   justify-self: end;
 }
@@ -248,6 +313,12 @@ body {
     font-size: 13px;
   }
   #duration {
+    font-size: 14px;
+  }
+  #noticePreview {
+    padding-block: 15px;
+  }
+  #notice {
     font-size: 14px;
   }
   .fee {

@@ -1,8 +1,16 @@
 # Signmons Backend Execution Board
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S07-T20` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S07-T21` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
+
+**January 1, 2027 · T21 ready for review.** Debynyhan Banks said “i reviewed and approve proceed with sprint 7.3” after T20. T20 accepted. Cedar and Maple now offer the same named diagnostic under different rules. Each retained its own approved settings, branding, notices and calendar destination through restart. T21 and Sprint 7 await owner review. No scope deviation.
+
+**Progress.** Sprint 7 has 3/3 tasks verified locally. BookNow has 21/30 planned tasks verified locally (70% by count) and 3/3 separate multi-trade checks. Stop for review. Sprint 8 and T22 remain planned. No pilot or external action. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Comparison evidence](evidence/APP-035/t21.md) · [Review steps](booknow/README.md#sprint-7--compare-two-businesses) · [Cedar](evidence/APP-035/pair-cedar-office.png) · [Maple](evidence/APP-035/pair-maple-office.png)
+
+**Earlier T20 checkpoint**
 
 **January 1, 2027 · T20 ready for review.** Debynyhan Banks said “i reviewed and approve sprint 7 and section 3” after T19. T19 is accepted. The owner authorized Section 3. Work I27 requires T20 first. This checkpoint delivers that prerequisite only. T20 awaits review. T21 is authorized and remains unstarted. No scope deviation.
 
@@ -1083,8 +1091,8 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 
 ## Now
 
-- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`)
-  - Sprint 7 T19 accepted. T20 calendar recovery verified locally, awaiting review. T21 authorized as the next section and still unstarted. Real pilot on hold.
+- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`)
+  - Sprint 7 T20 accepted. T21 verified locally for two sample businesses. Sprint 7 awaits review. Sprint 8 is unstarted. Real pilot on hold.
 
 ## Next
 

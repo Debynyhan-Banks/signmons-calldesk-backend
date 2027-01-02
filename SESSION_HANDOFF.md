@@ -1,6 +1,14 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S07-T20` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S07-T21` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T21 ready for review.** Debynyhan Banks said “i reviewed and approve proceed with sprint 7.3” after T20. T20 accepted. Cedar and Maple now offer the same named diagnostic under different rules. Each retained its own approved settings, branding, notices and calendar destination through restart. T21 and Sprint 7 await owner review. No scope deviation.
+
+**Progress.** Sprint 7 has 3/3 tasks verified locally. BookNow has 21/30 planned tasks verified locally (70% by count) and 3/3 separate multi-trade checks. Stop for review. Sprint 8 and T22 remain planned. No pilot or external action. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Comparison evidence](evidence/APP-035/t21.md) · [Review steps](booknow/README.md#sprint-7--compare-two-businesses) · [Cedar](evidence/APP-035/pair-cedar-office.png) · [Maple](evidence/APP-035/pair-maple-office.png)
+
+**Earlier T20 checkpoint**
 
 **January 1, 2027 · T20 ready for review.** Debynyhan Banks said “i reviewed and approve sprint 7 and section 3” after T19. T19 is accepted. The owner authorized Section 3. Work I27 requires T20 first. This checkpoint delivers that prerequisite only. T20 awaits review. T21 is authorized and remains unstarted. No scope deviation.
 

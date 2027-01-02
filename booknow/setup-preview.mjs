@@ -72,6 +72,8 @@ const cedarPages = new Map([
 ]);
 const dayRoute = /^\/api\/day-demo\/cedar-air\/(office|homeowner)$/;
 const calendarRoute = /^(\/api)?\/calendar-demo\/(cedar-air|maple-air)$/;
+const comparisonRoute =
+  /^(\/api)?\/company-demo\/(cedar-air|maple-air)\/(office|homeowner)$/;
 const journeyRoute =
   /^(\/api)?\/journey-demo\/cedar-air\/(a|c)\/(office|homeowner)$/;
 const reminderRoute = /^\/api\/reminder-demo\/cedar-air\/(basic|plus)$/;
@@ -145,6 +147,7 @@ export function createSetupServer({
   reminderFile,
   dayFile,
   journeyFile,
+  comparison,
   recovery: connectionRecovery = false,
   calendar = connectionRecovery,
   readDayCapacity,
@@ -198,7 +201,14 @@ export function createSetupServer({
       : openDayStore(dayFile, readDayCapacity));
   const journeys =
     journeyFile &&
-    journeySessions(store, context, journeyFile, sampleDay, bindings);
+    journeySessions(
+      store,
+      context,
+      journeyFile,
+      comparison ? () => comparison : sampleDay,
+      bindings,
+      comparison?.company,
+    );
   const sampleReminders = () => (reminders ??= openReminderStore(reminderFile));
   const scenarios = [
     [recoveryRoute, officeRecovery, "INVALID_RECOVERY"],
@@ -233,13 +243,14 @@ export function createSetupServer({
         req.url,
       );
     const journey = journeys && journeyRoute.exec(req.url);
+    const paired = comparison && comparisonRoute.exec(req.url);
     const settings = bindings && calendarRoute.exec(req.url);
     const calendarPage = get && settings && !settings[1];
     const cedarPage =
       get &&
       (journey && !journey[1] ? "journey.html" : cedarPages.get(req.url));
     const navigation =
-      (page || cedarPage || calendarPage) &&
+      (page || cedarPage || calendarPage || (get && paired && !paired[1])) &&
       req.headers["sec-fetch-mode"] === "navigate" &&
       req.headers["sec-fetch-dest"] === "document";
     if (
@@ -254,6 +265,31 @@ export function createSetupServer({
     try {
       if (get && assets.has(req.url))
         return await asset(res, ...assets.get(req.url));
+      if (comparison) {
+        const match = paired || settings;
+        if (!match || match[2] !== comparison.company)
+          return json(res, 404, { code: "NOT_FOUND" });
+        store.read(context, comparison.company);
+        if (!match[1]) {
+          if (!get) return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
+          return await asset(
+            res,
+            paired ? "journey.html" : "calendar.html",
+            "text/html",
+          );
+        }
+        if (
+          !get &&
+          req.method !== "POST" &&
+          !(settings && req.method === "PUT")
+        )
+          return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
+        const body = get ? undefined : await input(req);
+        if (settings)
+          return json(res, 200, comparison.calendar(req.method, body));
+        const result = journeys.handle(comparison.key, paired[3], body);
+        return json(res, 200, { ...result, notice: comparison.notice(result) });
+      }
       if (calendarPage) {
         store.read(context, settings[2]);
         return await asset(res, "calendar.html", "text/html");

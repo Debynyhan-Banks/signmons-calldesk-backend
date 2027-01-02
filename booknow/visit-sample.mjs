@@ -10,15 +10,22 @@ const home = {
   urgency: "STANDARD",
   system: "HEATING",
 };
+const mapleHome = { ...home, zip: "60601", addressId: "maple-home" };
 
 function after(iso, minutes) {
   return new Date(Date.parse(iso) + minutes * 60_000).toISOString();
 }
 
-// Each example is an independent crew day during Eastern standard time.
-function crewDay(records, days, extraBusy, inbox) {
+// The two comparison visits are in January. Maple's Central crew starts
+// one hour later in UTC than the same local shift at Cedar.
+function crewDay(records, days, extraBusy, inbox, office = company) {
   const day = sampleSchedule();
-  const shift = (value) => after(value, days * 24 * 60);
+  const maple = office === "maple-air";
+  if (maple) {
+    day.company = office;
+    day.timeZone = "America/Chicago";
+  }
+  const shift = (value) => after(value, days * 24 * 60 + (maple ? 60 : 0));
   day.now = shift(day.now);
   day.date = day.now.slice(0, 10);
   for (const key of ["officeWork", "calendarBusy", "protectedTime", "requests"])
@@ -27,9 +34,11 @@ function crewDay(records, days, extraBusy, inbox) {
       item.end = shift(item.end);
     }
   if (inbox) {
-    // Thursday's office offers a 75-minute tune-up and 30 minutes of travel
-    // before protected time at 11:15. No request is itself a calendar block.
-    day.protectedTime[0].start = "2027-01-21T16:15:00.000Z";
+    // The 75-minute tune-up ends at 10:45 Eastern. Maple's 90-minute
+    // diagnostic ends at 11:00 Central. Each needs 30 minutes of travel.
+    day.protectedTime[0].start = maple
+      ? "2027-01-21T17:30:00.000Z"
+      : "2027-01-21T16:15:00.000Z";
     day.requests = [];
   }
   day.calendarBusy.push(...extraBusy);
@@ -101,20 +110,27 @@ export function visitSample(sample) {
 
 // Reuse the same address, crew, travel allowance and availability checks for
 // a service approved through the local editor. Each rule has one fixture day.
-export function journeyVisit(approval) {
+export function journeyVisit(approval, office = company) {
   const inbox = approval.terms.rule === "C";
-  return approvedVisit(approval, inbox ? 16 : 7, inbox);
+  if (office !== company && !(office === "maple-air" && inbox))
+    throw new Error("Unknown journey office");
+  return approvedVisit(approval, inbox ? 16 : 7, inbox, office);
 }
 
-function approvedVisit({ revision, terms }, days, inbox) {
+function approvedVisit({ revision, terms }, days, inbox, office = company) {
   const { businessName, serviceName, feeCents, timeZone, durationMinutes } =
     terms;
+  const maple = office === "maple-air";
+  const household = maple ? mapleHome : home;
   // The office offers its crew for this request only. Keep the approved
   // service on rule C with no instant booking calendar.
   const calendarOwner = inbox ? "crew-1" : terms.calendarOwner;
-  const start = after("2027-01-05T14:30:00.000Z", days * 24 * 60);
+  const start = after(
+    "2027-01-05T14:30:00.000Z",
+    days * 24 * 60 + (maple ? 60 : 0),
+  );
   const visit = {
-    company,
+    company: office,
     businessName,
     serviceName,
     revision,
@@ -126,12 +142,12 @@ function approvedVisit({ revision, terms }, days, inbox) {
 
   function available(records, extraBusy = []) {
     const required = inbox ? "OFFICE_REVIEW" : "ELIGIBLE";
-    if (checkEligibility({ company, terms, ...home }) !== required)
+    if (checkEligibility({ company: office, terms, ...household }) !== required)
       throw new Error("Ineligible sample visit");
     const { openings } = calculateOpenings(
-      crewDay(records, days, extraBusy, inbox),
+      crewDay(records, days, extraBusy, inbox, office),
       {
-        company,
+        company: office,
         calendarOwner,
         timeZone,
         durationMinutes,

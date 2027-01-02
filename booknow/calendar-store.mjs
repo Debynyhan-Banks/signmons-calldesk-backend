@@ -198,69 +198,76 @@ export function calendarBindings(store, context, { recovery = false } = {}) {
     return current(db, company, account, recovery);
   }
 
-  function write(company, body, change) {
-    return store.withOfficeLock((db) => {
-      const account = office(company);
-      const disconnect = change && body?.action === "disconnect";
-      const keys = ["version"];
-      if (change) keys.push("action");
-      if (!disconnect) keys.push("calendarId");
-      if (
-        !body ||
-        typeof body !== "object" ||
-        Array.isArray(body) ||
-        Object.keys(body).length !== keys.length ||
-        !keys.every((key) => Object.hasOwn(body, key)) ||
-        typeof body.version !== "string" ||
-        !uuid.test(body.version) ||
-        (change && !disconnect && body.action !== "reconnect") ||
-        (!disconnect &&
-          (typeof body.calendarId !== "string" ||
-            !/^[a-z][a-z0-9-]{0,63}$/.test(body.calendarId)))
-      )
-        reject(400, "INVALID_CALENDAR");
-      if (!disconnect && !choice(account, body.calendarId))
-        reject(404, "NOT_FOUND");
-      const before = current(db, company, account, recovery);
-      if (before.version !== body.version) reject(409, "STALE");
-      if (change) {
-        if (disconnect ? !before.destination : before.connected !== 0)
-          reject(409, "STALE");
-      } else {
-        if (before.connected === 0) reject(409, "STALE");
-        if (before.calendarId === body.calendarId)
-          return view(company, account, before);
-      }
-      const calendarId = disconnect ? before.calendarId : body.calendarId;
-      const connected = recovery ? Number(!disconnect) : undefined;
-      const retire = db.prepare(
-        "UPDATE calendar_bindings SET active=0 WHERE tenantId=? AND version=? AND active=1",
-      );
-      ensure(retire.run(account.tenantId, body.version).changes === 1);
-      const next = append(db, company, account, calendarId, connected);
-      const saved = current(db, company, account, recovery);
-      ensure(
-        saved.version === next &&
-          saved.calendarId === calendarId &&
-          saved.connected === connected,
-      );
-      return view(company, account, saved);
-    });
+  function writeLocked(db, company, body, change) {
+    ensure(db.isTransaction && (!change || recovery));
+    const account = office(company);
+    const disconnect = change && body?.action === "disconnect";
+    const keys = ["version"];
+    if (change) keys.push("action");
+    if (!disconnect) keys.push("calendarId");
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      Object.keys(body).length !== keys.length ||
+      !keys.every((key) => Object.hasOwn(body, key)) ||
+      typeof body.version !== "string" ||
+      !uuid.test(body.version) ||
+      (change && !disconnect && body.action !== "reconnect") ||
+      (!disconnect &&
+        (typeof body.calendarId !== "string" ||
+          !/^[a-z][a-z0-9-]{0,63}$/.test(body.calendarId)))
+    )
+      reject(400, "INVALID_CALENDAR");
+    if (!disconnect && !choice(account, body.calendarId))
+      reject(404, "NOT_FOUND");
+    const before = current(db, company, account, recovery);
+    if (before.version !== body.version) reject(409, "STALE");
+    if (change) {
+      if (disconnect ? !before.destination : before.connected !== 0)
+        reject(409, "STALE");
+    } else {
+      if (before.connected === 0) reject(409, "STALE");
+      if (before.calendarId === body.calendarId)
+        return view(company, account, before);
+    }
+    const calendarId = disconnect ? before.calendarId : body.calendarId;
+    const connected = recovery ? Number(!disconnect) : undefined;
+    const retire = db.prepare(
+      "UPDATE calendar_bindings SET active=0 WHERE tenantId=? AND version=? AND active=1",
+    );
+    ensure(retire.run(account.tenantId, body.version).changes === 1);
+    const next = append(db, company, account, calendarId, connected);
+    const saved = current(db, company, account, recovery);
+    ensure(
+      saved.version === next &&
+        saved.calendarId === calendarId &&
+        saved.connected === connected,
+    );
+    return view(company, account, saved);
+  }
+
+  function readLocked(db, company) {
+    const account = office(company);
+    return view(company, account, current(db, company, account, recovery));
   }
 
   return {
+    readLocked,
+    writeLocked,
     read(company) {
-      return store.withOfficeLock((db) => {
-        const account = office(company);
-        return view(company, account, current(db, company, account, recovery));
-      });
+      return store.withOfficeLock((db) => readLocked(db, company));
     },
     save(company, body) {
-      return write(company, body, false);
+      return store.withOfficeLock((db) =>
+        writeLocked(db, company, body, false),
+      );
     },
     ...(recovery && {
       changeConnection(company, body) {
-        return write(company, body, true);
+        return store.withOfficeLock((db) =>
+          writeLocked(db, company, body, true),
+        );
       },
       connectionState(db, company, crewId) {
         const { connected, destination, version } = selection(

@@ -49,9 +49,20 @@ body[data-office="maple-air"] {
 #impact {
   margin-top: 14px;
 }
+#officeControl {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+#officeStatus {
+  color: var(--ink);
+  font-weight: 650;
+}
+#officeToggle,
 #disconnect {
   margin-top: 10px;
 }
+#officeToggle:disabled,
 #disconnect:disabled {
   color: var(--muted);
   border-color: var(--line);

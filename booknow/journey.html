@@ -30,7 +30,7 @@
     <main id="main" aria-busy="true">
       <div class="banner">
         <h1 id="title">Your visit</h1>
-        <p>Sample home · 44113</p>
+        <p id="location">Sample home</p>
         <svg viewBox="0 0 450 148" aria-hidden="true">
           <defs>
             <path
@@ -110,7 +110,7 @@
         </p></noscript
       >
       <div id="choices">
-        <div role="group" aria-label="Sample service">
+        <div id="services" role="group" aria-label="Sample service" hidden>
           <a id="a">Diagnostic</a>
           <a id="c">Tune-up</a>
         </div>
@@ -119,7 +119,7 @@
       <p id="loading" role="status">Checking your sample visit…</p>
       <div id="error" class="notice" role="alert" tabindex="-1" hidden>
         <p id="warning"></p>
-        <a id="setup" href="/setup/cedar-air" hidden>Open sample setup</a>
+        <a id="setup" hidden>Open sample setup</a>
       </div>
       <div id="summary" hidden>
         <section aria-labelledby="service">
@@ -140,16 +140,14 @@
           </div>
           <p id="exclusions"></p>
           <p class="note" id="source" hidden>Source · Website (sample)</p>
-          <a id="pauseControl" href="/day-demo/cedar-air/office" hidden></a>
+          <a id="pauseControl" hidden></a>
           <div id="destination" hidden>
             <p>
               <span id="calendarLabel"></span> ·
               <strong id="calendarName"></strong>
             </p>
             <p id="connectionNote" class="note" hidden></p>
-            <a id="calendarSetup" href="/calendar-demo/cedar-air"
-              >Calendar settings</a
-            >
+            <a id="calendarSetup">Calendar settings</a>
           </div>
         </section>
         <section class="terms" aria-labelledby="status">
@@ -214,6 +212,13 @@
             </button>
           </div>
         </section>
+        <aside id="noticePreview" aria-labelledby="noticeTitle" hidden>
+          <div>
+            <h2 id="noticeTitle">Sample customer notice</h2>
+            <span>Not sent</span>
+          </div>
+          <p id="notice"></p>
+        </aside>
       </div>
       <div id="records" hidden>
         <h2>Office records</h2>

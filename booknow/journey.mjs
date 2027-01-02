@@ -4,30 +4,49 @@ import { isDeepStrictEqual } from "node:util";
 import { journeyApproval, openJourneyStore } from "./journey-store.mjs";
 import { journeyVisit } from "./visit-sample.mjs";
 
-const company = "cedar-air";
-
-function matches(approved, rule) {
+function matches(approved, rule, company) {
   const t = approved?.terms;
+  const maple = company === "maple-air";
+  const diagnostic = rule === "A" || maple;
   return (
     t?.rule === rule &&
     t.tradeId === "hvac" &&
-    t.templateId === (rule === "A" ? "diagnostic-v1" : "hvac-tuneup-v1") &&
-    t.durationMinutes === (rule === "A" ? 60 : 75) &&
-    t.timeZone === "America/New_York" &&
-    t.zip === "44113" &&
+    t.templateId === (diagnostic ? "diagnostic-v1" : "hvac-tuneup-v1") &&
+    t.durationMinutes === (maple ? 90 : diagnostic ? 60 : 75) &&
+    t.timeZone === (maple ? "America/Chicago" : "America/New_York") &&
+    t.zip === (maple ? "60601" : "44113") &&
     t.visitType === "service" &&
     t.questionIds.length === 0
   );
 }
 
-function select(rows, rule) {
-  const options = rows.filter(({ approved }) => matches(approved, rule));
-  return options.length === 1 ? options[0] : null;
-}
-
-export function journeySessions(store, context, base, sampleDay, bindings) {
+export function journeySessions(
+  store,
+  context,
+  base,
+  sampleDay,
+  bindings,
+  comparisonCompany,
+) {
+  const comparing = comparisonCompany !== undefined;
+  const company = comparing ? comparisonCompany : "cedar-air";
+  if (
+    comparing &&
+    (!["cedar-air", "maple-air"].includes(company) ||
+      !bindings?.connectionState)
+  )
+    throw new Error("Unverified comparison office");
   const sessions = new Map();
   const services = () => store.list(context, company);
+
+  function select(rows, rule) {
+    const options = rows.filter(
+      ({ serviceId, approved }) =>
+        (!comparing || serviceId === "primary") &&
+        matches(approved, rule, company),
+    );
+    return options.length === 1 ? options[0] : null;
+  }
 
   function open(key, rows) {
     const filename = base === ":memory:" ? base : base + "." + key;
@@ -43,10 +62,15 @@ export function journeySessions(store, context, base, sampleDay, bindings) {
     const approval = pin
       ? store.readApproval(context, company, pin.revision, serviceId)
       : chosen.approved;
-    if (!matches(approval, rule)) throw new Error("Unverified saved approval");
+    if (
+      (comparing && serviceId !== "primary") ||
+      !matches(approval, rule, company)
+    )
+      throw new Error("Unverified saved approval");
     const { color, exclusions } = approval.terms;
     return openJourneyStore(filename, {
-      ...journeyVisit(approval),
+      ...journeyVisit(approval, company),
+      comparisonCompany,
       rule,
       serviceId,
       calendar: Boolean(bindings),
@@ -64,11 +88,18 @@ export function journeySessions(store, context, base, sampleDay, bindings) {
 
   return {
     handle(key, view, body) {
+      // Only the server-supplied office chooses the comparison path. Neither
+      // a matching service name nor a route key can select the other office.
+      if (comparing && key !== (company === "cedar-air" ? "a" : "c"))
+        throw Object.assign(new Error("Unknown service"), {
+          status: 404,
+          code: "NOT_FOUND",
+        });
       const day = sampleDay();
       return store.withOfficeLock((db) => {
         // Recheck the trusted local office even when the store is cached.
         const rows = services();
-        const control = day.control();
+        const control = day.control(db);
         if (bindings) {
           // Crew 1 is the only qualified crew in these two sample offers.
           // Re-read inside the same lock on every access, including retries.

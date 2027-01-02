@@ -73,10 +73,17 @@ export function journeyApproval(filename) {
 }
 
 export function openJourneyStore(filename = ":memory:", fixture) {
-  const { rule, serviceId, visit, crew, color, exclusions } = fixture;
+  const { rule, serviceId, visit, crew, color, exclusions, comparisonCompany } =
+    fixture;
   ensure(
     (rule === "A" || rule === "C") &&
-      visit.company === "cedar-air" &&
+      (comparisonCompany === undefined
+        ? visit.company === "cedar-air"
+        : fixture.calendar &&
+          serviceId === "primary" &&
+          visit.company === comparisonCompany &&
+          ((comparisonCompany === "cedar-air" && rule === "A") ||
+            (comparisonCompany === "maple-air" && rule === "C"))) &&
       crew === "crew-1",
   );
   // Approval and household agreement must refer to the same saved request.
@@ -84,6 +91,7 @@ export function openJourneyStore(filename = ":memory:", fixture) {
     JSON.stringify({
       rule,
       serviceId,
+      comparisonCompany,
       visit,
       crew,
       color,
@@ -227,6 +235,7 @@ function prepare(db, ledger, fixture, snapshot) {
         const { eventId: routed, ...saved } = rows[0];
         ensure(
           routed === eventId &&
+            saved.company === visit.company &&
             saved.version === calendarVersion &&
             control.verify(saved) === true,
         );
@@ -431,7 +440,10 @@ function prepare(db, ledger, fixture, snapshot) {
             (!control.disconnected || control.destination === null),
         );
       if (fixture.calendar && control.destination !== null)
-        ensure(control.verify(control.destination) === true);
+        ensure(
+          control.destination?.company === visit.company &&
+            control.verify(control.destination) === true,
+        );
       const row = loadReview(control);
       const current = isCurrent() === true;
       const result = present(

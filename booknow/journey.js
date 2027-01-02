@@ -1,10 +1,18 @@
 "use strict";
 
 const by = (id) => document.getElementById(id);
-const base = "/journey-demo/cedar-air/";
-const [rule, perspective] = location.pathname.slice(base.length).split("/");
+const [, demo, company, service, view] = location.pathname.split("/");
+const comparison = demo === "company-demo";
+const maple = comparison && company === "maple-air";
+const base = "/" + demo + "/" + company + "/";
+const rule = comparison ? (maple ? "c" : "a") : service;
+const perspective = comparison ? service : view;
 const office = perspective === "office";
 const requestOnly = rule === "c";
+const zone = maple ? "America/Chicago" : "America/New_York";
+const calendars = maple
+  ? ["Maple service visits", "Maple overflow"]
+  : ["Cedar service visits", "Cedar overflow"];
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const path = [
@@ -43,8 +51,42 @@ function match(row, expected) {
   );
 }
 
+// The two sample businesses deliberately offer the same service. Do not
+// display a substituted price, letterhead or notice from the other office.
+function checkCompany({
+  visit,
+  color,
+  exclusions,
+  notice,
+  state,
+  reference,
+  requestId,
+}) {
+  check(
+    (maple || company === "cedar-air") &&
+      visit.businessName === (maple ? "Maple Air" : "Cedar & Air") &&
+      visit.serviceName === "Heating & cooling diagnostic" &&
+      visit.feeCents === (maple ? 12500 : 9900) &&
+      color === (maple ? "#92420e" : "#176650") &&
+      exclusions ===
+        (maple
+          ? "Parts and repairs are extra."
+          : "Repairs are quoted separately."),
+  );
+  if (state === "READY" || state === "VERIFIED") return check(notice === null);
+  check(
+    typeof notice === "string" &&
+      notice.startsWith(visit.businessName + " · ") &&
+      notice.includes(visit.serviceName) &&
+      !(maple ? /cedar|\b44113\b|eastern/i : /maple|\b60601\b|central/i).test(
+        notice,
+      ),
+  );
+  const references = notice.match(/\b(?:RQ|BN)-[A-F0-9]{8}\b/g);
+  check(references?.length === 1 && references[0] === (reference ?? requestId));
+}
+
 // Check each office row against the actual terms and the saved reference.
-// Only one sample household and two fixed Eastern crew days are in scope.
 function validate(data, action) {
   const {
     state,
@@ -66,7 +108,12 @@ function validate(data, action) {
     requestOnly && path.indexOf(state) >= path.indexOf("REQUESTED");
   check(
     Object.keys(data).length ===
-      (office ? 12 : 11) + Number(calendar) + Number(recovery) &&
+      (office ? 12 : 11) +
+        Number(calendar) +
+        Number(recovery) +
+        Number(comparison) &&
+      Object.hasOwn(data, "notice") === comparison &&
+      (!comparison || recovery) &&
       (!recovery ||
         (typeof data.bookingSuspended === "boolean" &&
           (!office || calendar) &&
@@ -77,9 +124,7 @@ function validate(data, action) {
         (office &&
           (data.calendarName === null
             ? !confirmed && !available
-            : ["Cedar service visits", "Cedar overflow"].includes(
-                data.calendarName,
-              )))) &&
+            : calendars.includes(data.calendarName)))) &&
       data.rule === rule.toUpperCase() &&
       path.includes(state) &&
       typeof version === "string" &&
@@ -101,7 +146,7 @@ function validate(data, action) {
   );
   check(
     Object.keys(visit).length === 8 &&
-      visit.company === "cedar-air" &&
+      visit.company === company &&
       typeof visit.businessName === "string" &&
       visit.businessName.trim() &&
       typeof visit.serviceName === "string" &&
@@ -111,14 +156,21 @@ function validate(data, action) {
       Number.isSafeInteger(visit.feeCents) &&
       visit.feeCents >= 0 &&
       visit.feeCents <= 999999 &&
-      visit.timeZone === "America/New_York" &&
+      visit.timeZone === zone &&
       visit.start ===
-        (requestOnly
-          ? "2027-01-21T14:30:00.000Z"
-          : "2027-01-12T14:30:00.000Z") &&
+        (maple
+          ? "2027-01-21T15:30:00.000Z"
+          : requestOnly
+            ? "2027-01-21T14:30:00.000Z"
+            : "2027-01-12T14:30:00.000Z") &&
       visit.end ===
-        (requestOnly ? "2027-01-21T15:45:00.000Z" : "2027-01-12T15:30:00.000Z"),
+        (maple
+          ? "2027-01-21T17:00:00.000Z"
+          : requestOnly
+            ? "2027-01-21T15:45:00.000Z"
+            : "2027-01-12T15:30:00.000Z"),
   );
+  if (comparison) checkCompany(data);
   if (saved) {
     match(visit, saved.visit);
     check(
@@ -279,7 +331,7 @@ const money = (cents) =>
     minimumFractionDigits: cents % 100 ? 2 : 0,
   });
 const clock = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/New_York",
+  timeZone: zone,
   hour: "numeric",
   minute: "2-digit",
 });
@@ -287,7 +339,7 @@ const interval = (visit) =>
   clock.format(new Date(visit.start)) +
   " – " +
   clock.format(new Date(visit.end)) +
-  " Eastern";
+  (maple ? " Central" : " Eastern");
 
 function record(name, row) {
   const item = by("row").content.firstElementChild.cloneNode(true);
@@ -298,6 +350,23 @@ function record(name, row) {
   item.querySelector("span").textContent =
     row.state === "BOOKED" ? "Booked" : "Canceled";
   return item;
+}
+
+// Keep the reference and local time legible as one unit on narrow screens.
+function showNotice(notice) {
+  const parts =
+    notice?.split(
+      /(\b(?:RQ|BN)-[A-F0-9]{8}\b|\d{1,2}:\d{2} [AP]M (?:Eastern|Central))/,
+    ) ?? [];
+  by("notice").replaceChildren(
+    ...parts.map((text, index) => {
+      if (index % 2 === 0) return text;
+      const unit = document.createElement("span");
+      unit.textContent = text;
+      return unit;
+    }),
+  );
+  by("noticePreview").hidden = !notice;
 }
 
 function render(data) {
@@ -327,8 +396,8 @@ function render(data) {
       ? "Book after phone verification"
       : "Direct booking";
   by("service").textContent = visit.serviceName;
-  by("duration").textContent =
-    (requestOnly ? "75" : "60") + " minutes · One system";
+  const minutes = (Date.parse(visit.end) - Date.parse(visit.start)) / 60000;
+  by("duration").textContent = minutes + " minutes · One system";
   by("schedule").hidden = !timed;
   by("date").textContent = timed
     ? new Date(visit.start).toLocaleDateString("en-US", {
@@ -342,7 +411,7 @@ function render(data) {
   by("fee").textContent = price;
   by("exclusions").textContent = exclusions;
   by("source").hidden = !office;
-  by("pauseControl").hidden = !office;
+  by("pauseControl").hidden = !office || comparison;
   by("destination").hidden = !office || !Object.hasOwn(data, "calendarName");
   by("calendarLabel").textContent = reference
     ? "Original calendar"
@@ -388,6 +457,7 @@ function render(data) {
     "I agree to this time and the " + price + " fee due at the visit.";
   by("receipt").hidden = !reference;
   by("reference").textContent = reference ?? "";
+  showNotice(data.notice);
   by("cancel").hidden = office || state !== "BOOKED";
   by("impact").textContent = suspended
     ? "You can’t undo this cancellation. Online booking is paused, so you can’t book another time now."
@@ -415,6 +485,7 @@ async function update(action, fields, focus = true) {
   busy = true;
   by("main").setAttribute("aria-busy", "true");
   by("method").textContent = "";
+  showNotice(null);
   by("error").hidden = by("summary").hidden = by("records").hidden = true;
   by("loading").hidden = false;
   by("accepted").checked = false;
@@ -440,8 +511,12 @@ async function update(action, fields, focus = true) {
       typeof data.code === "string" &&
       Object.hasOwn(conflicts, data.code)
     ) {
-      warning = conflicts[data.code];
-      setup = data.code === "SETUP_REQUIRED";
+      if (comparison && data.code === "SETUP_REQUIRED")
+        warning = "The office hasn’t approved this service.";
+      else {
+        warning = conflicts[data.code];
+        setup = data.code === "SETUP_REQUIRED";
+      }
     }
     check(response.status === 200);
     validate(data, action);
@@ -469,9 +544,19 @@ async function update(action, fields, focus = true) {
 }
 
 by("title").textContent = office ? "Office review" : "Your visit";
-for (const id of ["a", "c"]) by(id).href = base + id + "/" + perspective;
-by(rule).setAttribute("aria-current", "page");
-by("switch").href = base + rule + "/" + (office ? "homeowner" : "office");
+by("location").textContent = "Sample home · " + (maple ? "60601" : "44113");
+if (comparison) {
+  document.body.dataset.office = company;
+} else {
+  by("services").hidden = false;
+  for (const id of ["a", "c"]) by(id).href = base + id + "/" + perspective;
+  by(rule).setAttribute("aria-current", "page");
+  by("setup").href = "/setup/cedar-air";
+  by("pauseControl").href = "/day-demo/cedar-air/office";
+}
+if (office) by("calendarSetup").href = "/calendar-demo/" + company;
+by("switch").href =
+  base + (comparison ? "" : rule + "/") + (office ? "homeowner" : "office");
 by("switch").textContent = office ? "Homeowner view" : "Office view";
 by("refresh").onclick = () => update();
 by("code").oninput = () => codeError(false);
