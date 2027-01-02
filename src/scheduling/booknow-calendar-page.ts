@@ -26,7 +26,10 @@ const pages = {
   CANCELLED: ["Check cancelled", "BookNow did not confirm a calendar."],
 } as const;
 
-export function renderCalendarPage(stage: keyof typeof pages): string {
+export function renderCalendarPage(
+  stage: keyof typeof pages,
+  calendarName?: "Eternity-BookNow Test",
+): string {
   const [heading, detail] = pages[stage];
   const start = stage === "START";
   const controls = `<div class="actions">
@@ -51,6 +54,8 @@ header { display: flex; align-items: center; gap: .9rem; padding: 1.25rem var(--
   background: #103d33; color: white; border-radius: 1.2rem 1.2rem 0 0; font: 600 1.4rem Georgia, serif }
 svg { flex: none }
 .content { padding: var(--pad) }
+.office { margin: 1rem 0; padding: .8rem 1rem; background: #f0f6f1; border: 1px solid #d5e2d9; border-radius: .75rem }
+.office span { display: block; color: #39594f; font-size: .92rem }
 h1 { font-size: clamp(1.6rem, 5vw, 2rem); letter-spacing: -.035em; line-height: 1.14; text-wrap: balance }
 p, h1 { margin: 0 }
 p + p, h1 + p { margin-top: .9rem }
@@ -77,6 +82,7 @@ button:focus-visible { outline: 3px solid #995311; outline-offset: 4px }
   </header>
   <div class="content">
     <h1>${heading}</h1>
+    ${calendarName ? `<div class="office"><strong>${calendarName}</strong><span>Crew 1 · Eastern time</span></div>` : ""}
     <p>${detail}</p>
     <p class="scope"><strong>One-time, read-only check.</strong> BookNow does not read or change events or keep access. Google may remember your permission.</p>
     ${start ? controls : "<p>You can close this tab.</p>"}

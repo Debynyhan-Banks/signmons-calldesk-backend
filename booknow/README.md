@@ -2,6 +2,29 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## G03 · Prepare the Eternity test office
+
+The local office selects **Eternity-BookNow Test** for Crew 1 in Eastern time. Review the [desktop](../evidence/APP-035/g03-office-desktop.png) and [phone](../evidence/APP-035/g03-office-mobile.png) screens. The operator can check the destination before continuing. The label is local. Google access and ownership remain unverified.
+
+Use Node 24 in a disposable checkout with backend dependencies installed. The build replaces `dist`. To see the settings without opening a browser or starting a listener, run these commands from the backend root.
+
+```sh
+npm run build
+node booknow/eternity-calendar.mjs
+```
+
+Look for the office, test calendar, **http://127.0.0.1:4219/oauth2/callback** and **Google access unverified. Booking disabled.** This is the proposed redirect for a separate BookNow test client. The command does not register it. Leave the Firebase settings unchanged.
+
+For the [offline checks](../evidence/APP-035/g03-office.md), run the following commands in order. The final command uses local Playwright and Chromium as described [below](#g03--check-the-office-connection).
+
+```sh
+node --test booknow/eternity-office.test.mjs
+node booknow/eternity-calendar-compatibility.mjs
+node booknow/calendar-connection-browser-qa.mjs
+```
+
+The checks use temporary offices and simulated responses. Expect the fixed callback and disconnect checks to pass, then Cedar and Eternity at 1440, 390 and 320 px. No sign-in, user input or calendar configuration is needed. Keep port 4219 free for these checks. A busy port stops the test. The listener never switches to another port for Eternity.
+
 ## G03 · Check the office connection
 
 Start with the [desktop sign-in page](../evidence/APP-035/g03-connect-desktop.png) and the simulated mobile results for a [match](../evidence/APP-035/g03-connect-match.png) and a [changed selection](../evidence/APP-035/g03-connect-stale.png). A match verifies calendar details for one check. It never enables booking. Review the [evidence and limits](../evidence/APP-035/g03-connect.md).
@@ -18,7 +41,7 @@ node booknow/calendar-connection-browser-qa.mjs
 2. Expect passes at 1440, 390 and 320 px. The browser test replaces the Google redirect with a local callback and supplies fictional responses. For screenshots set `BOOKNOW_CONNECT_SHOTS` to an empty local directory.
 3. Compare the matching screen with the changed-selection screen. A different account stops before a calendar lookup. Cancel ends the check without a sign-in. No test should open Google or ask for credentials.
 
-The [operator entry point](../src/scheduling/booknow-calendar-connect.ts) has no default launcher, public route or link from the sample offices. A trusted caller supplies the reviewed target, an authorized office reader, a Google web client and a loopback port. The browser cannot select a tenant or provide a calendar ID. Future connected use needs an independently verified office mapping, a matching registered callback and separate authorization. Never supply real settings to the examples.
+The [operator entry point](../src/scheduling/booknow-calendar-connect.ts) has no default launcher, public route or link from the sample offices. A trusted caller supplies the reviewed target, an authorized office reader, and a Google web client. The operator port is fixed at 4219. Only the two sample offices may request an automatically assigned port for disposable tests. The browser cannot select a tenant or provide a calendar ID. Future connected use needs an independently verified office mapping, a matching registered callback and separate authorization. Never supply real settings to the examples.
 
 ## G03 · Verify the test calendar selection
 

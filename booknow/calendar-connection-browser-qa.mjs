@@ -3,6 +3,11 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { startEternityCalendarCheck } from "./eternity-calendar.mjs";
+import {
+  openEternityTestOffice,
+  ETERNITY_TEST_SELECTION,
+} from "./eternity-office.mjs";
 
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE ?? "playwright"
@@ -44,6 +49,7 @@ async function exercise(
   browser,
   [size, width, height],
   [name, outcome, heading, count],
+  pilot,
 ) {
   const mobile = width < 600;
   const context = await browser.newContext({
@@ -55,6 +61,16 @@ async function exercise(
   context.setDefaultTimeout(7000);
   const calls = [];
   let current = selection;
+  const office = pilot
+    ? openEternityTestOffice()
+    : {
+        selectionForCheck(company) {
+          return company === selection.company ? current : null;
+        },
+        disconnect() {
+          current = null;
+        },
+      };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     calls.push(url);
@@ -74,7 +90,7 @@ async function exercise(
         email_verified: true,
       });
     if (url !== endpoints[2]) throw new Error("Unexpected provider request");
-    if (name === "stale") current = null;
+    if (name === "stale") office.disconnect();
     return Response.json({
       kind: "calendar#calendarListEntry",
       id: target.googleCalendarId,
@@ -86,20 +102,30 @@ async function exercise(
 
   let run;
   try {
-    run = await startBookNowCalendarConnection({
-      port: 0,
-      client: {
-        clientId: "12345-fictional.apps.googleusercontent.com",
-        clientSecret: "fictional-secret",
-      },
-      target,
-      office: {
-        selectionForCheck(company) {
-          return company === selection.company ? current : null;
-        },
-      },
-    });
+    const client = {
+      clientId: "12345-fictional.apps.googleusercontent.com",
+      clientSecret: "fictional-secret",
+    };
+    run = pilot
+      ? await startEternityCalendarCheck({
+          office,
+          client,
+          target: {
+            ...ETERNITY_TEST_SELECTION,
+            version: office.selectionForCheck("eternity").version,
+            googleCalendarId: target.googleCalendarId,
+            dataOwner: target.dataOwner,
+            purpose: "dedicated-test",
+          },
+        })
+      : await startBookNowCalendarConnection({
+          port: 0,
+          client,
+          office,
+          target,
+        });
     const { origin } = new URL(run.url);
+    if (pilot) assert.equal(origin, "http://127.0.0.1:4219");
     assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
     const result = new URL("./result", run.url).href;
     const cancel = name === "cancel";
@@ -160,7 +186,7 @@ async function exercise(
       assert.equal(await page.evaluate(() => globalThis.innerWidth), width);
       assert(
         await page
-          .locator("html, main, h1, p, button")
+          .locator("html, main, .office, h1, p, button")
           .evaluateAll((nodes) =>
             nodes.every((node) => node.scrollWidth <= node.clientWidth + 1),
           ),
@@ -168,12 +194,27 @@ async function exercise(
       );
       assert.doesNotMatch(
         await page.content(),
-        /fictional-|@example\.test|@group\.calendar|cedar-air/i,
+        /fictional-|@example\.test|@group\.calendar|cedar-air|eternity-test-owner|eternity-test-connection|dispatch/i,
       );
+      const label = page.locator(".office");
+      assert.equal(await label.count(), pilot ? 1 : 0);
+      if (pilot) {
+        assert.equal(
+          await label.locator("strong").innerText(),
+          "Eternity-BookNow Test",
+        );
+        assert.equal(
+          await label.locator("span").innerText(),
+          "Crew 1 · Eastern time",
+        );
+      }
       assert.deepEqual(errors, []);
       if (shots && shot)
         await page.screenshot({
-          path: join(shots, size + "-" + shot + ".png"),
+          path: join(
+            shots,
+            (pilot ? "eternity-" : "") + size + "-" + shot + ".png",
+          ),
           fullPage: true,
         });
     }
@@ -202,6 +243,7 @@ async function exercise(
     assert.deepEqual(calls, endpoints.slice(0, count));
   } finally {
     run?.close();
+    if (pilot) office.close();
     globalThis.fetch = originalFetch;
     await context.close();
   }
@@ -221,10 +263,13 @@ try {
     ["mobile", 390, 844],
     ["small", 320, 720],
   ]) {
-    for (const scenario of cases) await exercise(browser, viewport, scenario);
+    for (const pilot of [false, true]) {
+      for (const scenario of cases)
+        await exercise(browser, viewport, scenario, pilot);
+    }
     console.log(
       viewport[1] +
-        "px passed. Match, cancellation, stale selection and wrong account with simulated Google replies.",
+        "px passed for Cedar and Eternity. Match, cancellation, stale selection and wrong account with simulated Google replies.",
     );
   }
 } finally {

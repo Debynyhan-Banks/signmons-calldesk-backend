@@ -18,13 +18,21 @@ import {
   isTestCalendarId,
 } from "./google-calendar-list-reader";
 
+const loopback = "127.0.0.1";
+const operatorPort = 4219;
+const callback = "/oauth2/callback";
+export const BOOKNOW_CALENDAR_CALLBACK = `http://${loopback}:${operatorPort}${callback}`;
+
 type Settings = {
   target: BookNowCalendarTarget;
   office: {
     selectionForCheck(company: string): BookNowCalendarSelection | null;
   };
   client: { clientId: string; clientSecret: string };
-  port: number;
+  // Only the fixed pilot profile may display a local calendar label.
+  calendarName?: "Eternity-BookNow Test";
+  // Omit for the operator. Only disposable QA offices may request port zero.
+  port?: number;
 };
 type Outcome =
   | Awaited<ReturnType<typeof checkBookNowCalendar>>["outcome"]
@@ -52,7 +60,7 @@ function reply(
 // Called by a trusted office process only. The caller owns both the independently
 // reviewed target and the authoritative read. No HTTP input may supply either.
 export async function startBookNowCalendarConnection(settings: Settings) {
-  const { port, office } = settings;
+  const { port = operatorPort, office, calendarName } = settings;
   const client = { ...settings.client };
   const target = { ...settings.target };
   const current = () => office.selectionForCheck(target.company);
@@ -69,10 +77,17 @@ export async function startBookNowCalendarConnection(settings: Settings) {
       reviewed.googleCalendarId === target.googleCalendarId
     );
   }
+  const disposable =
+    port === 0 &&
+    (target.company === "cedar-air" || target.company === "maple-air");
   if (
-    !Number.isSafeInteger(port) ||
-    port < 0 ||
-    port > 65535 ||
+    (port !== operatorPort && !disposable) ||
+    (calendarName !== undefined &&
+      (calendarName !== "Eternity-BookNow Test" ||
+        target.company !== "eternity" ||
+        target.calendarId !== "eternity-booknow-test" ||
+        target.crew !== "crew-1" ||
+        target.timeZone !== "America/New_York")) ||
     !/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(client.clientId) ||
     typeof client.clientSecret !== "string" ||
     !client.clientSecret.trim() ||
@@ -83,7 +98,6 @@ export async function startBookNowCalendarConnection(settings: Settings) {
 
   const root = "/check/" + randomBytes(24).toString("base64url");
   const start = root + "/start";
-  const callback = "/oauth2/callback";
   const resultPath = root + "/result";
   const controller = new AbortController();
   let phase: "ready" | "waiting" | "checking" | "done" = "ready";
@@ -175,10 +189,10 @@ export async function startBookNowCalendarConnection(settings: Settings) {
       return reply(res, 400);
     const path = req.url ?? "";
     if (req.method === "GET" && path === resultPath && verdict)
-      return reply(res, 200, renderCalendarPage(verdict));
+      return reply(res, 200, renderCalendarPage(verdict, calendarName));
 
     if (phase === "ready" && req.method === "GET" && path === start)
-      return reply(res, 200, renderCalendarPage("START"));
+      return reply(res, 200, renderCalendarPage("START", calendarName));
     if (
       phase === "ready" &&
       req.method === "POST" &&
@@ -189,7 +203,10 @@ export async function startBookNowCalendarConnection(settings: Settings) {
       phase = "checking";
       try {
         if (!selected()) return complete(res, "STALE");
-        consent = await beginGoogleCalendarConsent(client, origin + callback);
+        consent = await beginGoogleCalendarConsent(
+          client,
+          disposable ? origin + callback : BOOKNOW_CALENDAR_CALLBACK,
+        );
       } catch {
         return complete(res, "UNAVAILABLE");
       }
@@ -242,15 +259,21 @@ export async function startBookNowCalendarConnection(settings: Settings) {
   }
 
   let origin = "";
-  server.listen(port, "127.0.0.1");
+  // A busy operator port must fail here, never redirect to an unregistered port.
+  server.listen(port, loopback);
   await once(server, "listening");
   server.on("error", close);
   const address = server.address();
-  if (!address || typeof address === "string") {
+  if (
+    !address ||
+    typeof address === "string" ||
+    address.address !== loopback ||
+    (!disposable && address.port !== operatorPort)
+  ) {
     close();
     throw new Error("Calendar check unavailable");
   }
-  origin = "http://127.0.0.1:" + address.port;
+  origin = `http://${loopback}:${address.port}`;
   timer = setTimeout(close, 5 * 60_000);
   return { url: origin + start, result, close };
 }

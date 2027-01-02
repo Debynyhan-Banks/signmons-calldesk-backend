@@ -1,6 +1,24 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G03-CONNECT` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G03-OFFICE` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 2, 2027 · Eternity test office ready for review.** Debynyhan Banks said “great proceed” after the recommendation to prepare Eternity’s local configuration and fixed callback. The local office selects Eternity-BookNow Test for Crew 1 in Eastern time. The operator uses `http://127.0.0.1:4219/oauth2/callback`. The redirect remains unregistered by this work. All Google replies were simulated. No scope deviation.
+
+**Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The 3/3 multi-trade checks stay separate. Nine decisions including G03 remain open. Pilot activation and release stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Evidence](evidence/APP-035/g03-office.md) · [Review steps](booknow/README.md#g03--prepare-the-eternity-test-office) · [Independent comparison](booknow/eternity-calendar-compatibility.mjs)
+
+**Result.** The private office holds one local calendar choice in memory. A fresh version prevents reuse across sessions. The operator sees the calendar label, crew and time zone before continuing. An occupied port stops sign-in. A changed office selection or disconnect cannot produce a match. No demo catalog change, real business terms, saved office data, credentials, Google access, calendar events, website work or deployment.
+
+**Review.** Compare the desktop and phone evidence. From a disposable Node 24 checkout with dependencies installed run `npm run build` then `node booknow/eternity-calendar.mjs`. Confirm the name, fixed callback and disabled booking. Run `node booknow/eternity-calendar-compatibility.mjs` and then `node booknow/calendar-connection-browser-qa.mjs` with local Playwright and Chrome. No sign-in is required.
+
+**Checks.** Independent QA and the lead verified the compiled office with six simulated Google requests. Consent and exchange used the identical callback. The busy port, stale version, foreign calendar, repeated callback and disconnect cases passed. The lead verified 24 browser cases across two offices and three widths. Node 24.12.0 passed 277 BookNow tests twice, 2,808 backend tests in 140 suites, five compiled comparisons, 32 Chrome suites and 33 governance tests. Prisma validation, lint, formatting, clean build, architecture, frozen baseline, paired documentation, link and whitespace checks passed. Three optional database tests skipped. SQLite and module detection warnings remain.
+
+**Scope and rollback.** Configuration supplies a test label, local identifiers and temporary service terms only. No public route or stored Google ID. A trusted caller still needs an independently reviewed calendar ID, data owner, selection version and client. Closing the office discards its database. Closing the check releases the port. No migration, real merchant onboarding or provider change to undo. No planner decision closed. Stripe stays deferred.
+
+**Handoff.** The earlier office flow at `29cff6f` used disposable ports. The owner’s screenshots at `ba4fff0` showed a Firebase redirect and no visible BookNow match. This local change addresses the missing office and fixed address. There is no new connected result. Stop for owner review. The next decision for Debynyhan Banks is whether to authorize a read-only check for an existing Signmons nonproduction Google Cloud project and a suitable test web client. Preserve Firebase. No further local rehearsal can establish registration. A new client, any credentials, consent and a BookNow metadata read require separate authority. Verify calendar isolation before any event test. Keep Dispatch excluded.
+
+**Earlier G03 client review**
 
 **January 2, 2027 · G03 client review.** The owner’s screenshots show a Google web client with a Signmons Firebase redirect. No matching BookNow callback is visible. The current office reader has no Eternity entry. Leave Firebase unchanged. BookNow access and calendar isolation remain unverified. Keep Dispatch excluded. Pilot and release remain on hold.
 

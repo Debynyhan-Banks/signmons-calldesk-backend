@@ -2,7 +2,7 @@
 // is never evidence that an office can write to a calendar.
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { CEDAR, MAPLE } from "./setup-store.mjs";
+import { CEDAR, MAPLE, openDemoStore } from "./setup-store.mjs";
 
 const crew = "crew-1";
 const uuid =
@@ -189,9 +189,74 @@ function view(company, account, { version, calendarId, connected }) {
 }
 
 export function calendarBindings(store, context, { recovery = false } = {}) {
+  return bindings(store, context, recovery, accounts);
+}
+
+// Only the disposable store opened here can see the one-calendar fixture.
+// Never extend the saved offices' catalog or expose a settings or visit API.
+export function openCalendarFixture(selection, calendarName) {
+  const { tenantId, company, ownerId, connectionId, calendarId, timeZone } =
+    selection;
+  const context = { tenantId, userId: ownerId, role: "owner" };
+  const account = {
+    tenantId,
+    ownerId,
+    connectionId,
+    calendars: [{ id: calendarId, name: calendarName }],
+  };
+  const store = openDemoStore(context, company);
+  try {
+    const office = bindings(
+      store,
+      context,
+      true,
+      new Map([[company, account]]),
+    );
+    // Simulated terms exercise the same eligibility checks as other fixtures.
+    // No merchant terms, permission or Google connection are established.
+    const sample = {
+      ...store.read(context, company).draft,
+      businessName: "Local calendar test",
+      zip: "00000",
+      feeCents: 0,
+      timeZone,
+      rule: "A",
+      calendarOwner: selection.crew,
+    };
+    const saved = store.withOfficeLock((db) => {
+      store.approveTrialLocked(context, company, sample, true);
+      const { version } = office.readLocked(db, company);
+      return office.writeLocked(db, company, { version, calendarId }, false);
+    });
+    let closed = false;
+    return Object.freeze({
+      selectionForCheck(slug) {
+        if (closed || slug !== company) return null;
+        return office.selectionForCheck(company);
+      },
+      disconnect() {
+        if (closed || !office.selectionForCheck(company)) return;
+        office.changeConnection(company, {
+          action: "disconnect",
+          version: saved.version,
+        });
+      },
+      close() {
+        if (closed) return;
+        store.close();
+        closed = true;
+      },
+    });
+  } catch (error) {
+    store.close();
+    throw error;
+  }
+}
+
+function bindings(store, context, recovery, catalog) {
   function officeSetup(company) {
     const { approved } = store.read(context, company);
-    const account = accounts.get(company);
+    const account = catalog.get(company);
     if (!account || context.tenantId !== account.tenantId)
       reject(404, "NOT_FOUND");
     return { account, approved };

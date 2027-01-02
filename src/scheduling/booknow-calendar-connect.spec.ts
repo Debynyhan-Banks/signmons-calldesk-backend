@@ -1,11 +1,14 @@
-import { startBookNowCalendarConnection } from "./booknow-calendar-connect";
+import {
+  BOOKNOW_CALENDAR_CALLBACK,
+  startBookNowCalendarConnection,
+} from "./booknow-calendar-connect";
 
 const local = globalThis.fetch;
 type Run = Awaited<ReturnType<typeof startBookNowCalendarConnection>>;
-function settings() {
+function settings(company = "cedar-air") {
   const selection = {
     tenantId: "11111111-1111-4111-8111-111111111111",
-    company: "cedar-air",
+    company,
     crew: "crew-1",
     ownerId: "cedar-calendar-owner",
     connectionId: "cedar-connection",
@@ -37,8 +40,12 @@ describe("BookNow operator calendar connection", () => {
   async function visit(path: string, init: RequestInit = {}) {
     const url = new URL(path, run.url);
     expect(url.origin).toBe(origin);
+    // A fresh operator can immediately reuse 4219. Do not pool across listeners.
+    const headers = new Headers(init.headers);
+    headers.set("connection", "close");
     return local(url, {
       ...init,
+      headers,
       redirect: "manual",
       signal: AbortSignal.timeout(3000),
     });
@@ -51,6 +58,9 @@ describe("BookNow operator calendar connection", () => {
     expect(response.status).toBe(303);
     const login = new URL(response.headers.get("location")!);
     expect(login.origin).toBe("https://accounts.google.com");
+    expect(login.searchParams.getAll("redirect_uri")).toEqual([
+      origin + "/oauth2/callback",
+    ]);
     return "/oauth2/callback?state=" + login.searchParams.get("state")!;
   }
   async function outcome(response: Response, value: string) {
@@ -81,7 +91,11 @@ describe("BookNow operator calendar connection", () => {
 
   it("refuses to listen without a fixed test target, valid port and web client", async () => {
     for (const invalid of [
+      settings("eternity"),
+      settings("unrecognized"),
+      { ...input, port: 4200 },
       { ...input, port: 65536 },
+      { ...input, calendarName: "Eternity-BookNow Test" as const },
       { ...input, client: { ...input.client, clientSecret: " " } },
       { ...input, client: { ...input.client, clientId: "wrong" } },
       { ...input, target: { ...input.target, googleCalendarId: "primary" } },
@@ -90,6 +104,55 @@ describe("BookNow operator calendar connection", () => {
       await expect(startBookNowCalendarConnection(invalid)).rejects.toThrow(
         "Calendar check unavailable",
       );
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+  it("uses the exact fixed web callback for both consent and exchange", async () => {
+    const expected = "http://127.0.0.1:4219/oauth2/callback";
+    expect(BOOKNOW_CALENDAR_CALLBACK).toBe(expected);
+    const { office, target, client } = settings("eternity");
+    run.close();
+    run = await startBookNowCalendarConnection({ office, target, client });
+    origin = new URL(run.url).origin;
+    expect(origin).toBe("http://127.0.0.1:4219");
+    const callback = await login();
+    expect((await visit(callback.replace("/oauth2/", "/wrong/"))).status).toBe(
+      404,
+    );
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    await outcome(await visit(callback + "&code=private-code"), "UNAVAILABLE");
+    const requests = jest.mocked(globalThis.fetch).mock.calls;
+    expect(requests).toHaveLength(1);
+    const [[url, init]] = requests;
+    expect(url).toBe("https://oauth2.googleapis.com/token");
+    if (typeof init?.body !== "string") throw new Error("Expected form data");
+    expect(new URLSearchParams(init.body).getAll("redirect_uri")).toEqual([
+      expected,
+    ]);
+  });
+  it("refuses a second fixed listener without falling back or disturbing the first", async () => {
+    const { office, target, client } = settings("eternity");
+    run.close();
+    run = await startBookNowCalendarConnection({ office, target, client });
+    origin = new URL(run.url).origin;
+    expect(origin).toBe("http://127.0.0.1:4219");
+    await expect(
+      startBookNowCalendarConnection({ office, target, client, port: 4219 }),
+    ).rejects.toMatchObject({ code: "EADDRINUSE" });
+    await outcome(await post("./cancel"), "CANCELLED");
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("will not display the pilot label for an unrelated selection on the operator port", async () => {
+    const { office, target, client } = settings("eternity");
+    await expect(
+      startBookNowCalendarConnection({
+        office,
+        target,
+        client,
+        calendarName: "Eternity-BookNow Test",
+      }),
+    ).rejects.toThrow("Calendar check unavailable");
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
   it("only serves the private path and requires an empty same-origin form", async () => {
     expect((await visit("/")).status).toBe(404);
