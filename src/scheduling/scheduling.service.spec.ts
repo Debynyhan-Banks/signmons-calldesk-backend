@@ -8,6 +8,7 @@ import type { PaymentRequestsService } from "../payments/payment-requests.servic
 import type { PrismaService } from "../prisma/prisma.service";
 import type { AppointmentReschedulingService } from "./appointment-rescheduling.service";
 import { SchedulingService } from "./scheduling.service";
+import type { CrewSchedule } from "./crew-openings";
 import type { AppointmentConfirmationService } from "./appointment-confirmation.service";
 import type { AppointmentCancellationService } from "./appointment-cancellation.service";
 
@@ -157,6 +158,146 @@ describe("SchedulingService", () => {
         address: "Unknown address",
       }),
     ).toBe(false);
+  });
+
+  describe("approved BookNow openings", () => {
+    const assignment = {
+      company: "cedar-air",
+      calendarOwner: "crew-1",
+      timeZone: "America/New_York",
+    };
+    const day = {
+      ...assignment,
+      date: "2027-01-05",
+      now: "2027-01-05T12:00:00Z",
+      workStart: "08:00",
+      workEnd: "12:00",
+      noticeMinutes: 120,
+      travelMinutes: 30,
+      stepMinutes: 30,
+      dailyLimit: 2,
+      officeWork: [
+        {
+          source: "phone" as const,
+          start: "2027-01-05T13:00:00Z",
+          end: "2027-01-05T14:30:00Z",
+        },
+      ],
+      calendarBusy: [
+        { start: "2027-01-05T13:00:00Z", end: "2027-01-05T14:00:00Z" },
+      ],
+      protectedTime: [
+        { start: "2027-01-05T16:00:00Z", end: "2027-01-05T17:00:00Z" },
+      ],
+    };
+    const approved = {
+      company: assignment.company,
+      serviceId: "primary",
+      revision: 2,
+      terms: {
+        rule: "A",
+        requestContact: null,
+        visitType: "service",
+        tradeId: "hvac",
+        templateId: "diagnostic-v1",
+        feeCents: 9900,
+        durationMinutes: 60,
+        calendarOwner: assignment.calendarOwner,
+        timeZone: assignment.timeZone,
+        zip: "44113",
+      },
+      address: {
+        company: assignment.company,
+        zip: "44113",
+        id: "cedar-home",
+        label: "101 Sample Lane",
+        propertyType: "RESIDENTIAL",
+        verified: true,
+      },
+      urgency: "STANDARD",
+      system: "HEATING",
+    };
+
+    it("returns only the on-site time, with no reservation, provider call or token", () => {
+      const calendar = jest
+        .spyOn(GoogleAuth.prototype, "getClient")
+        .mockRejectedValue(new Error("Unexpected Calendar call"));
+      const query = jest
+        .spyOn(global, "fetch")
+        .mockRejectedValue(new Error("Unexpected network call"));
+      prisma.job.findMany.mockClear();
+      const result = service.getBookNowOpenings(day, approved);
+      expect(result).toEqual({
+        date: day.date,
+        timeZone: day.timeZone,
+        openings: [
+          {
+            start: "2027-01-05T14:30:00.000Z",
+            end: "2027-01-05T15:30:00.000Z",
+          },
+        ],
+      });
+      expect(calendar).not.toHaveBeenCalled();
+      expect(query).not.toHaveBeenCalled();
+      expect(prisma.job.findMany).not.toHaveBeenCalled();
+      expect(prisma.job.updateMany).not.toHaveBeenCalled();
+      expect(notifications.enqueueAppointmentConfirmed).not.toHaveBeenCalled();
+    });
+
+    it("requires fresh capacity for the full trip on every read", () => {
+      const check = (changes: Partial<CrewSchedule>) =>
+        service.getBookNowOpenings({ ...day, ...changes }, approved).openings;
+      expect(check({ dailyLimit: 0 })).toEqual([]);
+      expect(check({})).toHaveLength(1);
+      const travel = {
+        start: "2027-01-05T15:45:00Z",
+        end: "2027-01-05T16:00:00Z",
+      };
+      expect(check({ calendarBusy: [travel] })).toEqual([]);
+      expect(
+        check({
+          officeWork: [...day.officeWork, { ...travel, source: "phone" }],
+        }),
+      ).toEqual([]);
+      expect(check({ protectedTime: [...day.protectedTime, travel] })).toEqual(
+        [],
+      );
+      expect(check({ workEnd: "10:59" })).toEqual([]);
+      expect(check({ workEnd: "11:00" })).toHaveLength(1);
+    });
+
+    it("rejects office, crew or time zone drift instead of reporting a checked, empty day", () => {
+      for (const changes of [
+        { company: "maple-air" },
+        { timeZone: "America/Chicago" },
+        { calendarOwner: "other" },
+        { calendarBusy: [{ start: "unavailable", end: "unavailable" }] },
+      ])
+        expect(() =>
+          service.getBookNowOpenings({ ...day, ...changes }, approved),
+        ).toThrow("Schedule unavailable");
+    });
+
+    it("requires explicit approval for instant diagnostics and a matching verified address", () => {
+      for (const changes of [
+        {
+          terms: {
+            ...approved.terms,
+            rule: "C",
+            requestContact: "office",
+            calendarOwner: null,
+          },
+        },
+        { terms: { ...approved.terms, templateId: "hvac-tuneup-v1" } },
+        { terms: { ...approved.terms, feeCents: 1.5 } },
+        { address: { ...approved.address, verified: false } },
+        { address: { ...approved.address, company: "maple-air" } },
+        { address: { ...approved.address, zip: "60601" } },
+      ])
+        expect(() =>
+          service.getBookNowOpenings(day, { ...approved, ...changes }),
+        ).toThrow("Schedule unavailable");
+    });
   });
 
   it("returns signed weekday windows after excluding calendar conflicts", async () => {

@@ -2,6 +2,31 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## G02 · Align BookNow and dispatch openings
+
+Use the existing [homeowner check](http://127.0.0.1:4203/eligibility-demo/cedar-air) and [crew controls](http://127.0.0.1:4203/capacity-demo/cedar-air) in two tabs. This isolated copy keeps the sample in memory. Use only the fictional details below. No sign-in, phone or calendar is needed.
+
+1. In **Overlapping visits** choose **Reset sample** if the day has changed. In the homeowner tab choose **Heating & cooling diagnostic**, enter **44113** and select **Check ZIP code**.
+2. Choose **101 Sample Lane**, **Residential**, **Heating** and **Standard visit**. Select **Check eligibility** and **Check openings**. Expect a $99 diagnostic on Tuesday, January 5, 2027 from **9:30 to 10:30 a.m. Eastern**. Travel occupies the crew until 11. The check reserves nothing.
+3. In the office choose **Pause online**. Select **Check again** as the homeowner. Expect no opening. **Resume online** and check again to see the time return.
+4. Select **Run both** under **Overlapping visits**. Only one competing visit fits alongside the original phone visit. **Check again** as the homeowner. The time is gone. Choose **Reset sample** to restore the day.
+
+If the links are closed, start the same setup server from the focused backend root with Node 24. Stop it with Ctrl+C to discard this sample.
+
+```sh
+node --input-type=module -e '
+import { createSetupServer } from "./booknow/setup-preview.mjs";
+import { CEDAR, openSetupStore } from "./booknow/setup-store.mjs";
+const store = openSetupStore(":memory:");
+const server = createSetupServer({ store, context: CEDAR });
+server.once("close", () => store.close());
+server.listen(4203, "127.0.0.1", () => console.log("Cedar on http://127.0.0.1:4203/eligibility-demo/cedar-air"));
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close());
+'
+```
+
+For the [compiled comparison](scheduling-compatibility.mjs) use `node booknow/scheduling-compatibility.mjs` after a clean backend build. It checks both calculations against the expected time, including a conflict during travel. The browser shows the preview side. See [G02 results and limits](../evidence/APP-035/g02.md).
+
 ## Sprint 10 · Rehearse operational failures
 
 Open the [calendar recovery drill](http://127.0.0.1:4202/operations.html). If closed, run `node booknow/operations-preview.mjs` with Node 24 from the focused backend root. No account, code or contact information is required. The local launcher creates a fresh pair of fictional offices. All tabs on this device share the same exercise.

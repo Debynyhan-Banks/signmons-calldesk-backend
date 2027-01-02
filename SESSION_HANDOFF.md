@@ -1,6 +1,14 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S10-T30` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G02` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · G02 ready for review.** Debynyhan Banks said “ok great i reviewed and approve” after the Sprint 10 assessment and recommendation to align the schedules locally. T30 and Sprint 10 accepted. The BookNow preview and compiled scheduler now agree on Cedar’s 9:30–10:30 a.m. diagnostic and protect travel until 11. G02 awaits owner review. No scope deviation.
+
+**Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence, with 3/3 multi-trade checks counted separately. G02 addresses an existing requirement. Connected scheduling, pilot and release remain on hold. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Local openings](http://127.0.0.1:4203/eligibility-demo/cedar-air) · [Crew controls](http://127.0.0.1:4203/capacity-demo/cedar-air) · [Evidence](evidence/APP-035/g02.md) · [Steps](booknow/README.md#g02--align-booknow-and-dispatch-openings)
+
+**Earlier T30 checkpoint**
 
 **January 1, 2027 · T30 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after T29 and the proposal for the final readiness assessment. T29 accepted. T30 and Sprint 10 await owner review. Hold the free Basic pilot and self-service release. The backend cannot generate the sample 9:30–10:30 a.m. visit. The first proposed change is local scheduling compatibility, subject to a new decision. No scope deviation.
 

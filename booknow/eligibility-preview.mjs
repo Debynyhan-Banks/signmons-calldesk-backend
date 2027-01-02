@@ -3,7 +3,7 @@
 import { getTemplate } from "./setup-catalog.mjs";
 import { CEDAR, isServiceId, openDemoStore } from "./setup-store.mjs";
 import { addressesFor, checkEligibility, zipDecision } from "./eligibility.mjs";
-import { calculateOpenings } from "./openings.mjs";
+import { getBookNowOpenings } from "../src/scheduling/crew-openings.ts";
 
 const zipKeys = ["serviceId", "revision", "zip"];
 const detailKeys = [
@@ -101,20 +101,22 @@ export function evaluatePreview(states, company, step, body, readSchedule) {
   });
   if (step !== "openings" || decision !== "ELIGIBLE") return { decision };
 
-  // The eligibility result on the screen confers no scheduling authority.
-  // Read this crew's day only after rechecking the current approved version.
-  const { calendarOwner, timeZone, durationMinutes } = terms;
+  // Eligibility matched this property against the office's address list.
+  // Resolve its label here before reading the approved crew's current day.
+  const address = addressesFor(company, zip).find(({ id }) => id === addressId);
+  if (!address) return { decision: "ADDRESS_UNVERIFIED" };
   try {
-    const schedule = readSchedule(company, calendarOwner);
-    return {
-      decision,
-      ...calculateOpenings(schedule, {
-        company,
-        calendarOwner,
-        timeZone,
-        durationMinutes,
-      }),
-    };
+    const schedule = readSchedule(company, terms.calendarOwner);
+    const { date, timeZone, openings } = getBookNowOpenings(schedule, {
+      company,
+      serviceId,
+      revision: current.revision,
+      terms,
+      address: { ...address, company, zip, propertyType, verified: true },
+      urgency,
+      system,
+    });
+    return { decision, date, timeZone, openings };
   } catch {
     // Unknown capacity must never be shown as a checked, empty day.
     return { code: "SCHEDULE_UNAVAILABLE", status: 503 };

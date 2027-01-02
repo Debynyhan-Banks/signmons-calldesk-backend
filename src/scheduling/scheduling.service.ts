@@ -18,6 +18,12 @@ import appConfig from "../config/app.config";
 import { AppointmentReschedulingService } from "./appointment-rescheduling.service";
 import { JobNotificationService } from "../jobs/job-notification.service";
 import type { JobRecord } from "../jobs/interfaces/job-repository.interface";
+import {
+  type ApprovedBookNowVisit,
+  type CrewOpenings,
+  type CrewSchedule,
+  getBookNowOpenings,
+} from "./crew-openings";
 import { LoggingService } from "../logging/logging.service";
 import { PaymentRequestsService } from "../payments/payment-requests.service";
 import { evaluatePaymentGate } from "../payments/payment-gate.policy";
@@ -137,6 +143,17 @@ export class SchedulingService {
       Boolean(job.address && job.address !== "Unknown address") &&
       ["HEATING", "COOLING"].includes(job.issueCategory)
     );
+  }
+
+  // An approved BookNow service supplies its own crew day and duration.
+  // This read issues no CallDesk slot token and does not query a provider.
+  getBookNowOpenings(
+    schedule: CrewSchedule,
+    visit: ApprovedBookNowVisit,
+  ): CrewOpenings {
+    if (!this.config.schedulingEnabled)
+      return { date: schedule.date, timeZone: schedule.timeZone, openings: [] };
+    return getBookNowOpenings(schedule, visit);
   }
 
   async getAvailableSlots(job: JobRecord): Promise<AppointmentSlot[]> {
