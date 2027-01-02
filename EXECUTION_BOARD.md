@@ -1,8 +1,16 @@
 # Signmons Backend Execution Board
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S08-T23` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S08-T24` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
+
+**January 1, 2027 · T24 ready for review.** Debynyhan Banks said “i reviewed and approved proceed” after the T23 result and the proposed concurrent changes test. T23 accepted. Four local requests competed for one appointment. A second move could not duplicate it, an outdated cancellation could not remove a moved visit and an office discrepancy kept its time protected. Open tabs now recheck changes and close obsolete cancellation prompts. T24 and Sprint 8 await owner review. No scope deviation.
+
+**Progress.** Sprint 8 has 3/3 tasks verified locally. BookNow has 24/30 planned tasks verified locally (80% by count) and 3/3 separate multi-trade checks. Stop before Sprint 9. The pilot and external actions remain on hold. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Evidence](evidence/APP-035/t24.md) · [Review steps](booknow/README.md#sprint-8--test-concurrent-changes) · [Decision](evidence/APP-035/concurrent-review-390.png) · [Missing reply](evidence/APP-035/concurrent-missing-390.png) · [Office](evidence/APP-035/concurrent-canceled-office-1440.png)
+
+**Earlier T23 checkpoint**
 
 **January 1, 2027 · T23 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after the T22 walkthrough and proposal for external calendar changes. T22 accepted. A simulated calendar edit or deletion now holds the original job for office review and stops its sample reminder. The homeowner sees a reference and no disputed time. T23 awaits owner review. No scope deviation.
 
@@ -1107,8 +1115,8 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 
 ## Now
 
-- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`)
-  - Sprint 8 T22 accepted. T23 verified locally. Stop for review before T24. Real pilot on hold.
+- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`)
+  - Sprint 8 T23 accepted. T24 and Sprint 8 verified locally. Stop for review before Sprint 9. Real pilot on hold.
 
 ## Next
 

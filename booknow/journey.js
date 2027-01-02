@@ -41,6 +41,7 @@ const conflicts = {
   SETUP_REQUIRED: "Approve this sample service in setup before trying it here.",
 };
 let saved;
+let cancellation;
 let busy = false;
 let calendarDemo;
 let invalidated = false;
@@ -125,6 +126,22 @@ function checkMove(data, action) {
         calendarVersion !== null,
     );
     match(alternative, nextTime);
+  }
+  if (calendarDemo && saved?.reference) {
+    // A tab can miss the move and go straight to a canceled new time.
+    // A cancellation itself is final, even after another refresh.
+    const changed = state !== saved.state || moved !== saved.move.moved;
+    check(
+      changed === (data.version !== saved.version) &&
+        !(changed && saved.state === "CANCELLED"),
+    );
+  }
+  if (calendarDemo && state === "CANCELLED") {
+    const label = visit.businessName + " · " + visit.serviceName;
+    check(
+      notice ===
+        `${label} canceled. Booking ${data.reference}. No payment is due.`,
+    );
   }
   if (state !== "BOOKED") return check(reminder === null);
   match(reminder, {
@@ -386,13 +403,17 @@ function outcome({
   calendarName,
   bookingSuspended,
 }) {
-  if (state === "CANCELLED")
+  if (state === "CANCELLED") {
+    const time = available
+      ? "The crew’s time is available again."
+      : "The time is unavailable.";
     return [
       "Test visit canceled",
-      available
-        ? "The crew’s time is available again. No payment is due."
-        : "The time is unavailable. No payment is due.",
+      time +
+        (calendarDemo ? " The sample email reminder has stopped." : "") +
+        " No payment is due.",
     ];
+  }
   if (state === "BOOKED" && move?.moved)
     return [
       "New time confirmed",
@@ -677,10 +698,16 @@ function render(data) {
     "I agree to this time and the " + price + " fee due at the visit.";
   by("reference").textContent = reference ?? "";
   showChange(data, false);
+  if (calendarDemo && state === "BOOKED")
+    by("question").textContent =
+      "Cancel the test visit on " +
+      localDate(visit.start) +
+      " at " +
+      clock.format(new Date(visit.start)) +
+      " Eastern?";
   by("impact").textContent = suspended
     ? "You can’t undo this cancellation. Online booking is paused, so you can’t book another time now."
     : "The crew can give this time to someone else. You can’t undo this cancellation.";
-  by("decision").hidden = true;
   by("records").hidden = !records;
   if (records)
     by("records")
@@ -706,8 +733,8 @@ function clearChange() {
   codeError(false, true);
 }
 
-// Send no booking data across tabs. After an office simulation (even a
-// lost reply), other tabs must recheck their own view, never repost.
+// Send no booking data across tabs. Even if a change loses its reply, other
+// tabs must fetch their own current view and discard any older reply.
 const updates =
   comparison && !maple && typeof BroadcastChannel === "function"
     ? new BroadcastChannel("booknow-calendar-demo")
@@ -728,17 +755,23 @@ async function update(action, fields, focus = true) {
   by("simulation").hidden = by("calendarReview").hidden = true;
   by("error").hidden = by("summary").hidden = by("records").hidden = true;
   by("loading").hidden = false;
+  cancellation = null;
+  by("decision").hidden = by("moveReview").hidden = true;
   by("accepted").checked = false;
   by("confirm").disabled = by("refresh").disabled = true;
   by("code").value = "";
   codeError(false);
   clearChange();
   let target;
+  const visitChange =
+    calendarDemo && !office && (action === "move" || action === "cancel");
   let warning = simulation(action)
     ? "We couldn’t verify the calendar change. Don’t submit it again."
     : action === "move"
       ? "We couldn’t verify the time change. Don’t submit it again."
-      : "We couldn’t verify the latest status.";
+      : visitChange
+        ? "We couldn’t verify the cancellation. Don’t submit it again."
+        : "We couldn’t verify the latest status.";
   let setup = false;
   try {
     const response = await fetch("/api" + location.pathname, {
@@ -758,6 +791,9 @@ async function update(action, fields, focus = true) {
     ) {
       if (action === "move" && data.code === "PAUSED")
         warning = "Time changes are paused. This change wasn’t saved.";
+      else if (data.code === "STALE" && (visitChange || simulation(action)))
+        warning =
+          "This page is out of date. This request didn’t change the visit.";
       else if (comparison && data.code === "SETUP_REQUIRED")
         warning = "The office hasn’t approved this service.";
       else {
@@ -793,7 +829,7 @@ async function update(action, fields, focus = true) {
     by("loading").hidden = true;
     by("main").setAttribute("aria-busy", "false");
     busy = false;
-    if (simulation(action)) updates?.postMessage("refresh");
+    if (simulation(action) || visitChange) updates?.postMessage("refresh");
     if (invalidated) {
       invalidated = false;
       target = null;
@@ -891,6 +927,9 @@ by("moveReview").onsubmit = (event) => {
   });
 };
 function decide(show) {
+  if (busy || office || saved?.state !== "BOOKED" || by("summary").hidden)
+    return;
+  cancellation = show ? saved : null;
   by("decision").hidden = !show;
   by("changeTime").hidden = show || !saved.move?.alternative;
   by("cancel").hidden = show;
@@ -898,8 +937,10 @@ function decide(show) {
 }
 by("cancel").onclick = () => decide(true);
 by("keep").onclick = () => decide(false);
-by("confirmCancel").onclick = () =>
-  update("cancel", { reference: saved.reference });
+by("confirmCancel").onclick = () => {
+  if (cancellation && cancellation === saved && !by("decision").hidden)
+    update("cancel", { reference: cancellation.reference });
+};
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) update(null, null, false);
 });

@@ -14,14 +14,18 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
+  // Keep the concurrency walkthrough independent of the saved T23 example.
+  const concurrent = process.argv[2] === "--concurrent";
+  const port = concurrent ? 4198 : 4197;
+  const example = concurrent ? "concurrent" : "external";
   const dir = fileURLToPath(
-    new URL("../tmp/booknow-s08/external/", import.meta.url),
+    new URL("../tmp/booknow-s08/" + example + "/", import.meta.url),
   );
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const server = externalPreview(dir);
-  server.listen(4197, "127.0.0.1", () =>
+  server.listen(port, "127.0.0.1", () =>
     console.log(
-      "Local BookNow preview at http://127.0.0.1:4197/company-demo/cedar-air/homeowner",
+      `Local BookNow preview at http://127.0.0.1:${port}/company-demo/cedar-air/homeowner`,
     ),
   );
   for (const signal of ["SIGINT", "SIGTERM"])

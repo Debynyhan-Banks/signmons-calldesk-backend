@@ -588,6 +588,58 @@ test("Deleting a moved event cannot release the visit or replay its confirmation
   assert.deepEqual(await (await open("external"))(desk), deleted);
 });
 
+test("An office pause protects a moved visit from an older cancellation and keeps the canceled time closed", async (t) => {
+  const { open, stop } = fixture(t);
+  const first = await open("external");
+  const booked = await reserve(first);
+  const office = await open("external");
+  const before = await office(desk);
+  const move = change(booked);
+  const cancel = ({ reference, version }) => ({
+    action: "cancel",
+    reference,
+    version,
+  });
+
+  // An office decision changes independently of the visit version.
+  const held = await office(settings, pause(await office(settings)));
+  assert.deepEqual(await first(customer, move, 409), { code: "PAUSED" });
+  assert.deepEqual((await office(desk)).records, before.records);
+  await office(settings, pause(held, "resume"));
+  assert.deepEqual(await first(customer, move, 409), { code: "STALE" });
+  const fresh = await first(customer);
+  assert.equal(fresh.version, booked.version);
+  assert.deepEqual(fresh.move.reminder, booked.move.reminder);
+
+  // Move before the next pause. Only an agreement on this date can cancel it.
+  const accepted = change(fresh);
+  const moved = await first(customer, accepted);
+  await office(settings, pause(await office(settings)));
+  assert.deepEqual(await first(customer, cancel(booked), 409), {
+    code: "STALE",
+  });
+  const current = await office(desk);
+  assert.equal(current.paused, true);
+  assert.equal(current.records.job.jobId, before.records.job.jobId);
+  assert.equal(current.records.job.start, accepted.start);
+  assert.equal(current.external.start, accepted.start);
+  assert.equal(current.move.reminder.due, "2027-01-18T14:30:00.000Z");
+  const canceled = await first(customer, cancel(moved));
+  assert.equal(canceled.state, "CANCELLED");
+  assert.equal(canceled.available, false);
+  assert.equal(canceled.move.reminder, null);
+  await stop();
+  const reopened = await open("external");
+  assert.deepEqual(await reopened(customer, accepted), canceled);
+  assert.deepEqual(await reopened(customer, cancel(moved)), canceled);
+  const final = await reopened(desk);
+  assert.equal(final.records.event.eventId, before.records.event.eventId);
+  assert.equal(final.records.event.state, "CANCELLED");
+  assert.equal(final.external, null);
+  assert.equal(final.move.reminder, null);
+  assert.equal(final.available, false);
+});
+
 test("Losing the review file after startup never recreates an opening or serves a cached receipt", async (t) => {
   const { open, stop, dir } = fixture(t);
   const call = await open("external");

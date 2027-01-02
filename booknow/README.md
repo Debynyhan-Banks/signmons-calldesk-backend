@@ -2,6 +2,19 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 8 · Test concurrent changes
+
+From the focused backend run `node booknow/external-preview.mjs --concurrent` on Node 24. This starts an independent copy of the local Cedar example on 4198. Keep it on loopback with synthetic data. The office and homeowner views share one sample visit. The change to the outside calendar is simulated. No messages, charges or real appointments.
+
+1. In the [first homeowner tab](http://127.0.0.1:4198/company-demo/cedar-air/homeowner), verify with **246810**, agree and select **Confirm test visit** for January 12. Open a second copy of the same link and the [office view](http://127.0.0.1:4198/company-demo/cedar-air/office) in the same browser profile. Compare the references.
+2. In the second homeowner tab choose **Cancel visit**. Leave the January 12 decision open. In the first tab choose **Change time**, enter **246810**, agree and select **Confirm new time**.
+3. Check the second tab. The old decision closes. Both homeowner tabs and the office should show one January 19 visit, 9:30–10:30 a.m. Eastern, the same reference and a January 18 sample reminder. Same-origin tabs use BroadcastChannel when supported. Elsewhere use **Refresh**. Trying to cancel the old date from a separate profile should show an out-of-date warning.
+4. Choose **Cancel visit** again. Check the date is now January 19 and select **Confirm cancellation**. Expect **Test visit canceled**, no scheduled reminder and the same reference in all three canceled office records. Refresh after a lost response to read the result without resubmitting.
+
+For simultaneous submissions run `node --test booknow/concurrent-changes.test.mjs`. It holds two moves to the same offered time, an office edit or deletion and a cancellation against the original booking. For the browser exercise run `node booknow/concurrent-browser-qa.mjs` using the [local checks](#local-checks) environment. Set `BOOKNOW_CONCURRENT_SHOTS=1` to capture screens. These tests use disposable samples. [T24 evidence](../evidence/APP-035/t24.md).
+
+To withdraw, stop the 4198 process. Preserve the whole stopped `tmp/booknow-s08/concurrent/` directory with SQLite sidecars. Restarting keeps the saved result. The earlier 4197 example has its own data.
+
 ## Sprint 8 · Check external calendar changes
 
 From the focused backend run `node booknow/external-preview.mjs` with Node 24. This local demo on 4197 compares one Cedar job with a separate simulated calendar event in the same SQLite database. The provider is fictional. There is no Google connection, real login, customer contact or charge.
@@ -288,6 +301,7 @@ node booknow/disconnect-browser-qa.mjs
 node booknow/comparison-browser-qa.mjs
 node booknow/reschedule-browser-qa.mjs
 node booknow/external-browser-qa.mjs
+node booknow/concurrent-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

@@ -305,14 +305,20 @@ body[data-office="maple-air"] {
   border-top: 1px solid var(--line);
 }
 #calendarAlert,
-[data-state="REVIEW"] #calendarCheck {
+#calendarCanceled,
+:is([data-state="REVIEW"], [data-state="ERROR"], [data-state="CANCELLED"])
+  #calendarCheck {
   display: none;
 }
-[data-state="REVIEW"] #calendarAlert {
+:is([data-state="REVIEW"], [data-state="ERROR"]) #calendarAlert,
+[data-state="CANCELLED"] #calendarCanceled {
   display: inline;
 }
-[data-state="REVIEW"] #calendarBadge {
+:is([data-state="REVIEW"], [data-state="ERROR"]) #calendarBadge {
   fill: #ffcb70;
+}
+[data-state="CANCELLED"] #calendarBadge {
+  fill: #fff5dc;
 }
 .reviewHeading {
   display: flex;
