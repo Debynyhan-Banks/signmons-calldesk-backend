@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import { beginGoogleAvailabilityConsent } from "./booknow-availability-oauth";
+import {
+  beginGoogleAvailabilityConsent,
+  type BookNowAvailabilityConsentFailureStage,
+} from "./booknow-availability-oauth";
 import {
   googleTestCalendarUrl,
   readGoogleTestCalendar,
@@ -90,15 +93,25 @@ describe("Private BookNow availability consent", () => {
     fetchMock
       .mockResolvedValueOnce(Response.json(grant))
       .mockResolvedValueOnce(Response.json(review));
+    const success = jest.fn<void, [BookNowAvailabilityConsentFailureStage]>();
+    const replay = jest.fn<void, [BookNowAvailabilityConsentFailureStage]>();
     const pending = first.exchange(
       "fictional-code",
       email,
       new AbortController().signal,
+      success,
     );
     await expect(
-      first.exchange("fictional-code", email, new AbortController().signal),
+      first.exchange(
+        "fictional-code",
+        email,
+        new AbortController().signal,
+        replay,
+      ),
     ).resolves.toBeNull();
+    expect(replay.mock.calls).toEqual([["CONSENT_INPUT"]]);
     const result = await pending;
+    expect(success).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       identity: { email, emailVerified: true, subject: review.sub },
       grantedScopes: scopes,
@@ -181,9 +194,11 @@ describe("Private BookNow availability consent", () => {
     ]) {
       fetchMock.mockClear().mockResolvedValueOnce(Response.json(invalid));
       const { exchange } = await start();
+      const report = jest.fn<void, [BookNowAvailabilityConsentFailureStage]>();
       await expect(
-        exchange("fictional-code", email, new AbortController().signal),
+        exchange("fictional-code", email, new AbortController().signal, report),
       ).resolves.toBeNull();
+      expect(report.mock.calls).toEqual([["GRANT_VALIDATION"]]);
       expect(fetchMock).toHaveBeenCalledTimes(1);
     }
     for (const bad of [
@@ -196,9 +211,11 @@ describe("Private BookNow availability consent", () => {
         .mockResolvedValueOnce(Response.json(grant))
         .mockResolvedValueOnce(Response.json(bad));
       const { exchange } = await start();
+      const report = jest.fn<void, [BookNowAvailabilityConsentFailureStage]>();
       await expect(
-        exchange("fictional-code", email, new AbortController().signal),
+        exchange("fictional-code", email, new AbortController().signal, report),
       ).resolves.toBeNull();
+      expect(report.mock.calls).toEqual([["IDENTITY_VALIDATION"]]);
       expect(fetchMock).toHaveBeenCalledTimes(2);
     }
   });
@@ -279,18 +296,135 @@ describe("Private BookNow availability consent", () => {
           resolve = done;
         }),
     );
+    const report = jest.fn<void, [BookNowAvailabilityConsentFailureStage]>();
     const pending = exchange(
       "fictional-code",
       email,
       new AbortController().signal,
+      report,
     );
     await jest.advanceTimersByTimeAsync(8000);
     await expect(pending).resolves.toBeNull();
+    expect(report.mock.calls).toEqual([["CONSENT_DEADLINE"]]);
     resolve(Response.json(grant));
     await jest.advanceTimersByTimeAsync(1);
+    expect(report.mock.calls).toEqual([["CONSENT_DEADLINE"]]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await expect(
       exchange("fictional-code", email, new AbortController().signal),
     ).resolves.toBeNull();
+  });
+
+  it("reports input rejection and swallows a throwing private observer without accessing the provider", async () => {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    for (const [code, owner, signal] of [
+      [" ", email, new AbortController().signal],
+      ["fictional-code", " ", new AbortController().signal],
+      ["fictional-code", email, preAborted.signal],
+    ] as const) {
+      const { exchange } = await start();
+      const report = jest.fn<void, [BookNowAvailabilityConsentFailureStage]>(
+        () => {
+          throw new Error("fictional private observer detail");
+        },
+      );
+      await expect(exchange(code, owner, signal, report)).resolves.toBeNull();
+      expect(report.mock.calls).toEqual([["CONSENT_INPUT"]]);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports only the exact failed transport stage for token and identity reads", async () => {
+    for (const stage of ["TOKEN_EXCHANGE", "IDENTITY_READ"] as const) {
+      for (const response of [
+        new Response("fictional private failure", { status: 403 }),
+        new Response("{"),
+        new Response(null),
+        null,
+      ]) {
+        fetchMock.mockClear();
+        if (stage === "IDENTITY_READ")
+          fetchMock.mockResolvedValueOnce(Response.json(grant));
+        if (response) fetchMock.mockResolvedValueOnce(response);
+        else
+          fetchMock.mockRejectedValueOnce(
+            new Error("fictional private transport error"),
+          );
+        const { exchange } = await start();
+        const report = jest.fn<
+          void,
+          [BookNowAvailabilityConsentFailureStage]
+        >();
+        await expect(
+          exchange(
+            "fictional-code",
+            email,
+            new AbortController().signal,
+            report,
+          ),
+        ).resolves.toBeNull();
+        expect(report.mock.calls).toEqual([[stage]]);
+        expect(fetchMock).toHaveBeenCalledTimes(
+          stage === "IDENTITY_READ" ? 2 : 1,
+        );
+      }
+    }
+  });
+
+  it("reports an identity deadline once and ignores subsequent responses", async () => {
+    const { exchange } = await start();
+    jest.useFakeTimers();
+    let release!: (response: Response) => void;
+    fetchMock
+      .mockResolvedValueOnce(Response.json(grant))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            release = resolve;
+          }),
+      );
+    const report = jest.fn<void, [BookNowAvailabilityConsentFailureStage]>();
+    const pending = exchange(
+      "fictional-code",
+      email,
+      new AbortController().signal,
+      report,
+    );
+    await jest.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(7999);
+    await expect(pending).resolves.toBeNull();
+    expect(report.mock.calls).toEqual([["CONSENT_DEADLINE"]]);
+    release(Response.json(review));
+    await jest.advanceTimersByTimeAsync(1);
+    expect(report.mock.calls).toEqual([["CONSENT_DEADLINE"]]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports an in-flight caller cancellation once, even when the transport ignores abort", async () => {
+    const controller = new AbortController();
+    const { exchange } = await start();
+    let release!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const report = jest.fn<void, [BookNowAvailabilityConsentFailureStage]>();
+    const pending = exchange(
+      "fictional-code",
+      email,
+      controller.signal,
+      report,
+    );
+    controller.abort();
+    await expect(pending).resolves.toBeNull();
+    expect(report.mock.calls).toEqual([["CONSENT_DEADLINE"]]);
+    release(Response.json(grant));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(report.mock.calls).toEqual([["CONSENT_DEADLINE"]]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -59,6 +59,14 @@ function ownData(
   return Object.fromEntries(fields);
 }
 
+export type BookNowAvailabilityConsentFailureStage =
+  | "CONSENT_INPUT"
+  | "TOKEN_EXCHANGE"
+  | "GRANT_VALIDATION"
+  | "IDENTITY_READ"
+  | "IDENTITY_VALIDATION"
+  | "CONSENT_DEADLINE";
+
 type GrantedAvailability = {
   identity: BookNowAvailabilityConnection["identity"];
   grantedScopes: string;
@@ -93,21 +101,37 @@ export async function beginGoogleAvailabilityConsent(
     code: string,
     expectedEmail: string,
     signal: AbortSignal,
+    onFailure?: (stage: BookNowAvailabilityConsentFailureStage) => void,
   ): Promise<GrantedAvailability | null> {
-    if (used) return null;
+    // A private operator may record one fixed terminal stage, never an
+    // upstream error, identity, token, authorization code or response body.
+    function failed(stage: BookNowAvailabilityConsentFailureStage): null {
+      try {
+        onFailure?.(stage);
+      } catch {
+        // Observer failure cannot propagate or turn failure into access.
+      }
+      return null;
+    }
+    if (used) return failed("CONSENT_INPUT");
     used = true;
+    let stage: BookNowAvailabilityConsentFailureStage = "CONSENT_INPUT";
     let timer: NodeJS.Timeout | undefined;
+    let abortSignal: AbortSignal | undefined;
+    let abortListener: (() => void) | undefined;
     try {
-      if (signal.aborted || !code.trim() || !expectedEmail.trim()) return null;
+      if (signal.aborted || !code.trim() || !expectedEmail.trim())
+        return failed(stage);
       const controller = new AbortController();
       const bounded = AbortSignal.any([signal, controller.signal]);
+      abortSignal = bounded;
       const deadline = new Promise<null>((resolve) => {
-        timer = setTimeout(() => {
-          controller.abort();
-          resolve(null);
-        }, 8000);
+        abortListener = () => resolve(null);
+        bounded.addEventListener("abort", abortListener, { once: true });
+        timer = setTimeout(() => controller.abort(), 8000);
       });
       async function obtain(): Promise<GrantedAvailability | null> {
+        stage = "TOKEN_EXCHANGE";
         const grant = await fetchGoogleJson(
           "https://oauth2.googleapis.com/token",
           {
@@ -124,6 +148,7 @@ export async function beginGoogleAvailabilityConsent(
             }).toString(),
           },
         );
+        stage = "GRANT_VALIDATION";
         const token = grant.access_token;
         if (
           bounded.aborted ||
@@ -139,6 +164,7 @@ export async function beginGoogleAvailabilityConsent(
           !exactGrant(grant.scope)
         )
           return null;
+        stage = "IDENTITY_READ";
         const user = await fetchGoogleJson(
           "https://openidconnect.googleapis.com/v1/userinfo",
           {
@@ -147,6 +173,7 @@ export async function beginGoogleAvailabilityConsent(
             headers: { Authorization: `Bearer ${token}` },
           },
         );
+        stage = "IDENTITY_VALIDATION";
         if (
           bounded.aborted ||
           "error" in user ||
@@ -275,11 +302,17 @@ export async function beginGoogleAvailabilityConsent(
           createSend,
         });
       }
-      return await Promise.race([obtain(), deadline]);
+      const access = await Promise.race([obtain(), deadline]);
+      // Only this terminal path reports. Late transport responses cannot
+      // publish or replace the stage selected by the bounded race.
+      if (bounded.aborted) return failed("CONSENT_DEADLINE");
+      return access ?? failed(stage);
     } catch {
-      return null;
+      return failed(abortSignal?.aborted ? "CONSENT_DEADLINE" : stage);
     } finally {
       clearTimeout(timer);
+      if (abortSignal && abortListener)
+        abortSignal.removeEventListener("abort", abortListener);
     }
   }
   return { url, state, exchange };

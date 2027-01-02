@@ -193,7 +193,10 @@ describe("BookNow guarded test availability", () => {
     for (const change of changes) {
       const f = fixture();
       change(f);
-      await expect(f.check()).resolves.toEqual({ outcome: "INELIGIBLE" });
+      await expect(f.check()).resolves.toEqual({
+        outcome: "INELIGIBLE",
+        failureStage: "INITIAL_SELECTION",
+      });
       expect(f.send).not.toHaveBeenCalled();
     }
   });
@@ -204,7 +207,10 @@ describe("BookNow guarded test availability", () => {
     ] as const) {
       const f = fixture();
       f.send.mockResolvedValueOnce(response);
-      await expect(f.check()).resolves.toEqual({ outcome });
+      await expect(f.check()).resolves.toEqual({
+        outcome,
+        failureStage: "METADATA_CHECK",
+      });
       expect(f.send).toHaveBeenCalledTimes(1);
     }
   });
@@ -225,7 +231,10 @@ describe("BookNow guarded test availability", () => {
           },
         }),
       );
-    await expect(f.check()).resolves.toEqual({ outcome: "UNAVAILABLE" });
+    await expect(f.check()).resolves.toEqual({
+      outcome: "UNAVAILABLE",
+      failureStage: "FREEBUSY_CHECK",
+    });
     expect(f.send).toHaveBeenCalledTimes(2);
   });
   it("fails closed on changes across either request, never exposing stale busy intervals", async () => {
@@ -274,7 +283,10 @@ describe("BookNow guarded test availability", () => {
         const response = phase === 1 ? Response.json(f.metadata) : f.reply();
         change(f);
         release(response);
-        await expect(result).resolves.toEqual({ outcome: "STALE" });
+        await expect(result).resolves.toEqual({
+          outcome: "STALE",
+          failureStage: "SELECTION_CHANGED",
+        });
         expect(f.send).toHaveBeenCalledTimes(phase);
       }
   });
@@ -292,16 +304,33 @@ describe("BookNow guarded test availability", () => {
       );
       const result = f.check();
       await jest.advanceTimersByTimeAsync(8_000);
-      await expect(result).resolves.toEqual({ outcome: "UNAVAILABLE" });
+      await expect(result).resolves.toEqual({
+        outcome: "UNAVAILABLE",
+        failureStage: "FREEBUSY_CHECK",
+      });
       expect(f.send).toHaveBeenCalledTimes(2);
       expect(f.send.mock.calls[1][1].signal?.aborted).toBe(true);
       release(f.reply());
       await jest.advanceTimersByTimeAsync(1);
-      await expect(result).resolves.toEqual({ outcome: "UNAVAILABLE" });
+      await expect(result).resolves.toEqual({
+        outcome: "UNAVAILABLE",
+        failureStage: "FREEBUSY_CHECK",
+      });
       expect(f.send).toHaveBeenCalledTimes(2);
     } finally {
       jest.useRealTimers();
     }
+  });
+  it("classifies an unexpected trusted selection read failure without exposing details", async () => {
+    const f = fixture();
+    f.read.mockImplementationOnce(() => {
+      throw new Error("fictional private failure");
+    });
+    await expect(f.check()).resolves.toEqual({
+      outcome: "UNAVAILABLE",
+      failureStage: "CHECK_FAILURE",
+    });
+    expect(f.send).not.toHaveBeenCalled();
   });
   it("times out without a second read or stale positive response", async () => {
     jest.useFakeTimers();
@@ -310,7 +339,10 @@ describe("BookNow guarded test availability", () => {
       f.send.mockImplementationOnce(() => new Promise<Response>(() => {}));
       const result = f.check();
       await jest.advanceTimersByTimeAsync(8_000);
-      await expect(result).resolves.toEqual({ outcome: "UNAVAILABLE" });
+      await expect(result).resolves.toEqual({
+        outcome: "UNAVAILABLE",
+        failureStage: "METADATA_CHECK",
+      });
       expect(f.send).toHaveBeenCalledTimes(1);
     } finally {
       jest.useRealTimers();

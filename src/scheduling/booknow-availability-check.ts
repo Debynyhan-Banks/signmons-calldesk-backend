@@ -20,13 +20,23 @@ export type BookNowAvailabilityConnection = BookNowCalendarConnection & {
   grantedScopes: string;
 };
 
+export type BookNowAvailabilityCheckFailureStage =
+  | "INITIAL_SELECTION"
+  | "SELECTION_CHANGED"
+  | "METADATA_CHECK"
+  | "FREEBUSY_CHECK"
+  | "CHECK_FAILURE";
+
 export type BookNowAvailabilityResult =
   | {
       outcome: "VERIFIED";
       window: BookNowAvailabilityWindow;
       busy: readonly { start: string; end: string }[];
     }
-  | { outcome: "INELIGIBLE" | "UNAVAILABLE" | "STALE" | "MISMATCH" };
+  | {
+      outcome: "INELIGIBLE" | "UNAVAILABLE" | "STALE" | "MISMATCH";
+      failureStage: BookNowAvailabilityCheckFailureStage;
+    };
 
 const selectionKeys = [
   "tenantId",
@@ -144,7 +154,7 @@ export async function checkBookNowAvailability(
       bound.ownerId !== expected.ownerId ||
       bound.connectionId !== expected.connectionId
     )
-      return { outcome: "INELIGIBLE" };
+      return { outcome: "INELIGIBLE", failureStage: "INITIAL_SELECTION" };
 
     let stale = false;
     function selectedNow(): BookNowCalendarSelection | null {
@@ -179,7 +189,8 @@ export async function checkBookNowAvailability(
       return stale ? null : selected;
     }
 
-    if (!selectedNow()) return { outcome: "INELIGIBLE" };
+    if (!selectedNow())
+      return { outcome: "INELIGIBLE", failureStage: "INITIAL_SELECTION" };
     const transport: BookNowCalendarConnection = Object.freeze({
       tenantId: bound.tenantId,
       ownerId: bound.ownerId,
@@ -195,21 +206,25 @@ export async function checkBookNowAvailability(
       selectedNow,
       transport,
     );
-    if (!selectedNow()) return { outcome: "STALE" };
-    if (metadata.outcome !== "MATCHED") return { outcome: metadata.outcome };
+    if (!selectedNow())
+      return { outcome: "STALE", failureStage: "SELECTION_CHANGED" };
+    if (metadata.outcome !== "MATCHED")
+      return { outcome: metadata.outcome, failureStage: "METADATA_CHECK" };
     const busy = await readGoogleTestFreeBusy(
       expected.googleCalendarId,
       interval,
       transport.send,
     );
-    if (!selectedNow()) return { outcome: "STALE" };
-    if (busy === null) return { outcome: "UNAVAILABLE" };
+    if (!selectedNow())
+      return { outcome: "STALE", failureStage: "SELECTION_CHANGED" };
+    if (busy === null)
+      return { outcome: "UNAVAILABLE", failureStage: "FREEBUSY_CHECK" };
     return {
       outcome: "VERIFIED",
       window: { timeMin: interval.timeMin, timeMax: interval.timeMax },
       busy,
     };
   } catch {
-    return { outcome: "UNAVAILABLE" };
+    return { outcome: "UNAVAILABLE", failureStage: "CHECK_FAILURE" };
   }
 }

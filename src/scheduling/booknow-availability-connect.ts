@@ -14,8 +14,12 @@ import {
 import {
   checkBookNowAvailability,
   type BookNowAvailabilityResult,
+  type BookNowAvailabilityCheckFailureStage,
 } from "./booknow-availability-check";
-import { beginGoogleAvailabilityConsent } from "./booknow-availability-oauth";
+import {
+  beginGoogleAvailabilityConsent,
+  type BookNowAvailabilityConsentFailureStage,
+} from "./booknow-availability-oauth";
 import { isTestCalendarId } from "./google-calendar-list-reader";
 import {
   isBookNowAvailabilityWindow,
@@ -66,12 +70,35 @@ type Settings = {
   window: BookNowAvailabilityWindow;
   port?: number;
 };
+export type BookNowAvailabilityOperatorFailureStage =
+  | BookNowAvailabilityCheckFailureStage
+  | BookNowAvailabilityConsentFailureStage
+  | "CONSENT_START"
+  | "CANCELLED_BEFORE_START"
+  | "CALLBACK_REJECTED"
+  | "CALLBACK_DENIED"
+  | "CALLBACK_UNAVAILABLE"
+  | "OPERATION_DEADLINE"
+  | "OPERATOR_CLOSED"
+  | "LISTENER_DEADLINE"
+  | "TRANSPORT_SETUP";
+
+const consentFailures: readonly BookNowAvailabilityConsentFailureStage[] = [
+  "CONSENT_INPUT",
+  "TOKEN_EXCHANGE",
+  "GRANT_VALIDATION",
+  "IDENTITY_READ",
+  "IDENTITY_VALIDATION",
+  "CONSENT_DEADLINE",
+];
+
 export type BookNowAvailabilityOperatorResult =
   | { outcome: "VERIFIED"; intervalCount: number }
   | {
       outcome:
         | Exclude<BookNowAvailabilityResult["outcome"], "VERIFIED">
         | "CANCELLED";
+      failureStage: BookNowAvailabilityOperatorFailureStage;
     };
 type Consent = Awaited<ReturnType<typeof beginGoogleAvailabilityConsent>>;
 type PageStage = BookNowAvailabilityOperatorResult | { outcome: "START" };
@@ -231,12 +258,14 @@ export async function startBookNowAvailabilityConnection(settings: Settings) {
       close();
     });
   });
-  function close() {
+  function close(
+    failureStage: "OPERATOR_CLOSED" | "LISTENER_DEADLINE" = "OPERATOR_CLOSED",
+  ) {
     clearTimeout(timer);
     controller.abort();
     consent = undefined;
     phase = "done";
-    if (!verdict) finish({ outcome: "CANCELLED" });
+    if (!verdict) finish({ outcome: "CANCELLED", failureStage });
     server.close();
     server.closeAllConnections();
   }
@@ -249,7 +278,7 @@ export async function startBookNowAvailabilityConnection(settings: Settings) {
     consent = undefined;
     verdict = Object.freeze(value);
     clearTimeout(timer);
-    timer = setTimeout(close, 60_000);
+    timer = setTimeout(() => close(), 60_000);
     timer.unref();
     finish(verdict);
     reply(res, 303, "", resultPath);
@@ -259,11 +288,33 @@ export async function startBookNowAvailabilityConnection(settings: Settings) {
     grant: Consent,
     signal: AbortSignal,
   ): Promise<BookNowAvailabilityOperatorResult> {
-    if (!selectedNow()) return { outcome: "STALE" };
-    const access = await grant.exchange(code, target!.dataOwner, signal);
-    if (!access || signal.aborted) return { outcome: "UNAVAILABLE" };
-    if (!selectedNow()) return { outcome: "STALE" };
-    const send = access.createSend(target!.googleCalendarId, window!);
+    if (!selectedNow())
+      return { outcome: "STALE", failureStage: "SELECTION_CHANGED" };
+    let consentFailure: BookNowAvailabilityConsentFailureStage | undefined;
+    const access = await grant.exchange(
+      code,
+      target!.dataOwner,
+      signal,
+      (stage) => {
+        if (!consentFailure && consentFailures.includes(stage))
+          consentFailure = stage;
+      },
+    );
+    if (signal.aborted)
+      return { outcome: "UNAVAILABLE", failureStage: "OPERATION_DEADLINE" };
+    if (!access)
+      return {
+        outcome: "UNAVAILABLE",
+        failureStage: consentFailure ?? "CHECK_FAILURE",
+      };
+    if (!selectedNow())
+      return { outcome: "STALE", failureStage: "SELECTION_CHANGED" };
+    let send;
+    try {
+      send = access.createSend(target!.googleCalendarId, window!);
+    } catch {
+      return { outcome: "UNAVAILABLE", failureStage: "TRANSPORT_SETUP" };
+    }
     const checked = await checkBookNowAvailability(
       target!,
       selectedNow,
@@ -277,12 +328,15 @@ export async function startBookNowAvailabilityConnection(settings: Settings) {
       },
       window!,
     );
-    if (signal.aborted) return { outcome: "UNAVAILABLE" };
-    if (!selectedNow() || checked.outcome === "INELIGIBLE")
-      return { outcome: "STALE" };
+    if (signal.aborted)
+      return { outcome: "UNAVAILABLE", failureStage: "OPERATION_DEADLINE" };
+    if (!selectedNow())
+      return { outcome: "STALE", failureStage: "SELECTION_CHANGED" };
+    if (checked.outcome === "INELIGIBLE")
+      return { outcome: "STALE", failureStage: checked.failureStage };
     return checked.outcome === "VERIFIED"
       ? { outcome: "VERIFIED", intervalCount: checked.busy.length }
-      : { outcome: checked.outcome };
+      : { outcome: checked.outcome, failureStage: checked.failureStage };
   }
   let origin = "";
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -304,17 +358,32 @@ export async function startBookNowAvailabilityConnection(settings: Settings) {
       (path === start || path === root + "/cancel")
     ) {
       if (req.headers.origin !== origin) return reply(res, 403);
-      if (path !== start) return complete(res, { outcome: "CANCELLED" });
+      if (path !== start)
+        return complete(res, {
+          outcome: "CANCELLED",
+          failureStage: "CANCELLED_BEFORE_START",
+        });
       phase = "checking";
       try {
-        if (!selectedNow()) return complete(res, { outcome: "STALE" });
+        if (!selectedNow())
+          return complete(res, {
+            outcome: "STALE",
+            failureStage: "SELECTION_CHANGED",
+          });
         consent = await beginGoogleAvailabilityConsent(
           client!,
           disposable ? origin + callback : BOOKNOW_AVAILABILITY_CALLBACK,
         );
-        if (!selectedNow()) return complete(res, { outcome: "STALE" });
+        if (!selectedNow())
+          return complete(res, {
+            outcome: "STALE",
+            failureStage: "SELECTION_CHANGED",
+          });
       } catch {
-        return complete(res, { outcome: "UNAVAILABLE" });
+        return complete(res, {
+          outcome: "UNAVAILABLE",
+          failureStage: "CONSENT_START",
+        });
       }
       if (controller.signal.aborted) return;
       phase = "waiting";
@@ -343,6 +412,12 @@ export async function startBookNowAvailabilityConnection(settings: Settings) {
           query.get("error") === "access_denied" && !codes.length
             ? "CANCELLED"
             : "UNAVAILABLE",
+        failureStage:
+          query.getAll("error").length === 1 && !codes.length
+            ? query.get("error") === "access_denied"
+              ? "CALLBACK_DENIED"
+              : "CALLBACK_UNAVAILABLE"
+            : "CALLBACK_REJECTED",
       });
     // Actual Google callbacks may include observational scope/authuser/prompt keys.
     // Only state and code are passed to the exchange; caller settings are never taken from the URL.
@@ -352,7 +427,10 @@ export async function startBookNowAvailabilityConnection(settings: Settings) {
           !["state", "code", "scope", "authuser", "prompt", "hd"].includes(key),
       )
     )
-      return complete(res, { outcome: "UNAVAILABLE" });
+      return complete(res, {
+        outcome: "UNAVAILABLE",
+        failureStage: "CALLBACK_REJECTED",
+      });
     const operation = new AbortController();
     const signal = AbortSignal.any([
       controller.signal,
@@ -363,7 +441,11 @@ export async function startBookNowAvailabilityConnection(settings: Settings) {
       (resolve) => {
         signal.addEventListener(
           "abort",
-          () => resolve({ outcome: "UNAVAILABLE" }),
+          () =>
+            resolve({
+              outcome: "UNAVAILABLE",
+              failureStage: "OPERATION_DEADLINE",
+            }),
           { once: true },
         );
       },
@@ -374,7 +456,7 @@ export async function startBookNowAvailabilityConnection(settings: Settings) {
         await Promise.race([verify(codes[0], grant, signal), deadline]),
       );
     } catch {
-      complete(res, { outcome: "UNAVAILABLE" });
+      complete(res, { outcome: "UNAVAILABLE", failureStage: "CHECK_FAILURE" });
     } finally {
       operation.abort();
     }
@@ -382,7 +464,7 @@ export async function startBookNowAvailabilityConnection(settings: Settings) {
 
   server.listen(port, loopback);
   await once(server, "listening");
-  server.on("error", close);
+  server.on("error", () => close());
   const address = server.address();
   if (
     !address ||
@@ -394,6 +476,6 @@ export async function startBookNowAvailabilityConnection(settings: Settings) {
     throw new Error("Availability check unavailable");
   }
   origin = `http://${loopback}:${address.port}`;
-  timer = setTimeout(close, 5 * 60_000);
-  return { url: origin + start, result, close };
+  timer = setTimeout(() => close("LISTENER_DEADLINE"), 5 * 60_000);
+  return { url: origin + start, result, close: () => close() };
 }
