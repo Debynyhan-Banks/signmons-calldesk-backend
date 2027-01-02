@@ -4,7 +4,7 @@ Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`
 
 ## G03 · Prepare the Eternity test office
 
-The local office selects **Eternity-BookNow Test** for Crew 1 in Eastern time. Review the [desktop](../evidence/APP-035/g03-office-desktop.png) and [phone](../evidence/APP-035/g03-office-mobile.png) screens. The operator can check the destination before continuing. The label is local; the lead separately verified the dedicated test calendar and data owner, but BookNow access to that calendar is still unverified.
+The local office selects **Eternity-BookNow Test** for Crew 1 in Eastern time. Review the [desktop](../evidence/APP-035/g03-office-desktop.png) and [phone](../evidence/APP-035/g03-office-mobile.png) screens. The operator can check the destination before continuing. The label is local. An attended read-only test on January 2 matched the exact independently reviewed dedicated calendar and data owner; that one-time grant was removed. No current connected booking or event authority.
 
 Use Node 24 in a disposable checkout with backend dependencies installed. The build replaces `dist`. To see the settings without opening a browser or starting a listener, run these commands from the backend root.
 
@@ -13,7 +13,7 @@ npm run build
 node booknow/eternity-calendar.mjs
 ```
 
-Look for the office, test calendar, **http://127.0.0.1:4219/oauth2/callback** and **Google access unverified. Booking disabled.** This exact redirect is registered for the dedicated Web application client in the isolated Google test project. The local command did not register it and does not read production or test credentials. Leave Firebase unchanged.
+Look for the office, test calendar, **http://127.0.0.1:4219/oauth2/callback** and **Google access unverified. Booking disabled.** This exact redirect is registered for the dedicated Web application client in the isolated Google test project. The local command did not register it and does not read production or test credentials. Its unverified-access message describes this offline preview, not the prior one-time metadata verdict. Leave Firebase unchanged.
 
 For the [offline checks](../evidence/APP-035/g03-office.md), run the following commands in order. The final command uses local Playwright and Chromium as described [below](#g03--check-the-office-connection).
 
@@ -40,7 +40,7 @@ Expect 15 focused tests and **Synthetic trusted-caller comparison passed**. The 
 
 Any subsequent real use requires a separate owner decision for an independently verified exact test calendar and data owner (an owner role by itself does not establish the data-owner identity), private credential use in memory, the three scopes `openid`, `email` and `https://www.googleapis.com/auth/calendar.calendarlist.readonly`, one read-only metadata check, owner consent, and temporary grant cleanup. The Google CalendarList scope permits subscribed-calendar metadata; BookNow must enforce only the one exact CalendarList GET and no list-all or event access. See [Google Calendar scopes](https://developers.google.com/workspace/calendar/api/auth) and [CalendarList.get](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/get). Do not launch with real settings, publish, start booking, or retry uncertain live work. No token or verdict is persisted; if a temporary grant cannot be removed under the separate approval, tell the owner. G03 remains open.
 
-**Attended attempt, January 2.** Separately approved metadata scopes were declared in the isolated Testing application; they are not evidence of a user grant. The lead verified the intended dedicated test calendar and data owner. The single attended attempt reached Google account selection, but the owner chose an account outside the approved test-user audience and Google returned 403 access_denied before consent. The listener and disposable checkout were cleaned up; a fresh approved-test-account connection check found no exact app connection. No positive BookNow metadata result. No automatic retry or user-list expansion is permitted. A new one-time attended attempt requires fresh owner approval and the owner must personally select the existing approved test account. See [attempt and cleanup evidence](../evidence/APP-035/g03-local-connection.md#attended-read-only-attempt--january-2).
+**Attended check, January 2.** The first attempt was denied before consent after an unapproved account was selected; its cleanup was verified. Under fresh one-time owner authorization, the same isolated Testing app, exact dedicated calendar and data owner were reviewed and the same three scope declarations saved and confirmed. The owner selected the existing approved tester and completed consent. BookNow returned MATCHED for the exact secondary CalendarList metadata; the temporary app connection was removed, fresh account search found no exact connection, and local listener/disposable checkout cleanup was verified. This is a point-in-time metadata match, not a persistent connection, isolation proof or booking/event permission. G03 remains open. See [connected match and cleanup evidence](../evidence/APP-035/g03-local-connection.md#attended-read-only-metadata-match--january-2).
 
 ## G03 · Check the office connection
 
