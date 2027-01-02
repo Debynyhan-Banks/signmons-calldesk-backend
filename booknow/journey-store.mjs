@@ -80,7 +80,7 @@ export function openJourneyStore(filename = ":memory:", fixture) {
       crew === "crew-1",
   );
   // Approval and household agreement must refer to the same saved request.
-  const snapshot = (requestId, officeVersion) =>
+  const snapshot = (requestId, officeVersion, calendarVersion) =>
     JSON.stringify({
       rule,
       serviceId,
@@ -90,6 +90,7 @@ export function openJourneyStore(filename = ":memory:", fixture) {
       exclusions,
       requestId,
       officeVersion,
+      calendarVersion,
     });
   const db = new DatabaseSync(filename);
   try {
@@ -101,9 +102,19 @@ export function openJourneyStore(filename = ":memory:", fixture) {
       .all()
       .map((row) => row.name);
     if (names.length)
-      ensure(["journey", ...tables].every((name) => names.includes(name)));
+      ensure(
+        ["journey", ...tables].every((name) => names.includes(name)) &&
+          names.includes("calendar_destination") === Boolean(fixture.calendar),
+      );
     const ledger = createVisitLedger(db, fixture);
     if (!names.length) {
+      if (fixture.calendar)
+        db.exec(`CREATE TABLE calendar_destination (
+          eventId TEXT PRIMARY KEY REFERENCES calendar_events(eventId),
+          company TEXT NOT NULL, crew TEXT NOT NULL,
+          connectionId TEXT NOT NULL, ownerId TEXT NOT NULL,
+          calendarId TEXT NOT NULL, version TEXT NOT NULL, name TEXT NOT NULL
+        ) STRICT`);
       for (const table of tables)
         db.exec(
           "ALTER TABLE " +
@@ -148,6 +159,14 @@ function prepare(db, ledger, fixture, snapshot) {
     "CANCELLED",
   ];
   const get = db.prepare("SELECT * FROM journey WHERE id=1");
+  const destination =
+    fixture.calendar &&
+    db.prepare("SELECT * FROM calendar_destination LIMIT 2");
+  const assign =
+    fixture.calendar &&
+    db.prepare(`INSERT INTO calendar_destination
+    (eventId, company, crew, connectionId, ownerId, calendarId, version, name)
+    VALUES ($eventId,$company,$crew,$connectionId,$ownerId,$calendarId,$version,$name)`);
   const refresh = db.prepare(
     "UPDATE journey SET version=?,snapshot=? WHERE id=1",
   );
@@ -165,11 +184,11 @@ function prepare(db, ledger, fixture, snapshot) {
     ),
   );
 
-  function load() {
+  function load(control) {
     const row = get.get();
     ensure(row);
     const { version, state, requestId, reference, jobId, eventId } = row;
-    const officeVersion = JSON.parse(row.snapshot)?.officeVersion;
+    const { officeVersion, calendarVersion } = JSON.parse(row.snapshot);
     ensure(
       row.serviceId === serviceId &&
         row.revision === visit.revision &&
@@ -177,7 +196,13 @@ function prepare(db, ledger, fixture, snapshot) {
           (state === review &&
             typeof officeVersion === "string" &&
             uuid.test(officeVersion))) &&
-        row.snapshot === snapshot(requestId, officeVersion),
+        (calendarVersion === undefined ||
+          (fixture.calendar &&
+            (state === review || reference) &&
+            (calendarVersion === null ||
+              (typeof calendarVersion === "string" &&
+                uuid.test(calendarVersion))))) &&
+        row.snapshot === snapshot(requestId, officeVersion, calendarVersion),
     );
     const history = JSON.parse(row.history);
     ensure(
@@ -192,6 +217,22 @@ function prepare(db, ledger, fixture, snapshot) {
       rule === "C" && history.length >= path.indexOf("REQUESTED");
     ensure(requested ? request.test(requestId) : requestId === null);
     const records = ledger.read();
+    // Compare the immutable routing decision to this event, its receipt and
+    // the office's saved version. A later selection cannot move an old visit.
+    let calendarName;
+    if (destination) {
+      const rows = destination.all();
+      ensure(rows.length === Number(Boolean(records)));
+      if (records) {
+        const { eventId: routed, ...saved } = rows[0];
+        ensure(
+          routed === eventId &&
+            saved.version === calendarVersion &&
+            control.verify(saved) === true,
+        );
+        calendarName = saved.name;
+      }
+    }
     if (state === "BOOKED" || state === "CANCELLED") {
       ensure(
         records &&
@@ -213,22 +254,39 @@ function prepare(db, ledger, fixture, snapshot) {
       reference,
       records,
       officeVersion,
+      calendarVersion,
+      calendarName,
     };
   }
 
   // Bind only the final agreement to the office decision. A pause and
   // resume between visits, or a legacy review with no binding, requires
   // fresh agreement without repeating verification or office approval.
-  function loadReview(officeVersion) {
-    const row = load();
-    if (row.state !== review || row.officeVersion === officeVersion) return row;
+  function loadReview(control) {
+    const row = load(control);
+    const officeVersion = control.version;
+    const calendarVersion = fixture.calendar
+      ? (control.destination?.version ?? null)
+      : undefined;
+    if (
+      row.state !== review ||
+      (row.officeVersion === officeVersion &&
+        row.calendarVersion === calendarVersion)
+    )
+      return row;
     const version = randomUUID();
     ensure(
-      refresh.run(version, snapshot(row.requestId, officeVersion)).changes ===
-        1,
+      refresh.run(
+        version,
+        snapshot(row.requestId, officeVersion, calendarVersion),
+      ).changes === 1,
     );
-    const saved = load();
-    ensure(saved.version === version && saved.officeVersion === officeVersion);
+    const saved = load(control);
+    ensure(
+      saved.version === version &&
+        saved.officeVersion === officeVersion &&
+        saved.calendarVersion === calendarVersion,
+    );
     return saved;
   }
 
@@ -268,9 +326,15 @@ function prepare(db, ledger, fixture, snapshot) {
     if (action === "request")
       requestId = "RQ-" + randomBytes(4).toString("hex").toUpperCase();
     if (action === "confirm") {
+      if (fixture.calendar && !control.destination) reject(409, "UNAVAILABLE");
       if (!available()) reject(409, "UNAVAILABLE");
       ledger.book(version, visit.revision);
       records = ledger.read();
+      if (assign)
+        ensure(
+          assign.run({ eventId: records.event.eventId, ...control.destination })
+            .changes === 1,
+        );
     }
     if (action === "cancel") {
       ensure(state === "BOOKED");
@@ -279,29 +343,35 @@ function prepare(db, ledger, fixture, snapshot) {
     }
     const fresh = randomUUID();
     const officeVersion = target === review ? control.version : undefined;
+    const calendarVersion =
+      fixture.calendar && target === review
+        ? (control.destination?.version ?? null)
+        : current.calendarVersion;
     ensure(
       save.run(
         target,
         fresh,
         JSON.stringify([...history, version]),
         requestId,
-        snapshot(requestId, officeVersion),
+        snapshot(requestId, officeVersion, calendarVersion),
         records?.booking.reference ?? null,
         records?.job.jobId ?? null,
         records?.event.eventId ?? null,
       ).changes === 1,
     );
-    const saved = load();
+    const saved = load(control);
     ensure(
       saved.state === target &&
         saved.version === fresh &&
         saved.officeVersion === officeVersion &&
+        saved.calendarVersion === calendarVersion &&
         saved.requestId === requestId,
     );
     return saved;
   }
 
-  function present(view, row, current, paused) {
+  function present(view, row, current, control) {
+    const { paused } = control;
     const { version, state, reference, requestId, records } = row;
     const result = {
       version,
@@ -313,9 +383,17 @@ function prepare(db, ledger, fixture, snapshot) {
       reference,
       requestId,
       paused,
-      available: !paused && current && state !== "BOOKED" && available(),
+      available:
+        !paused &&
+        current &&
+        (!fixture.calendar || Boolean(control.destination)) &&
+        state !== "BOOKED" &&
+        available(),
       current,
     };
+    if (view === "office" && fixture.calendar)
+      result.calendarName =
+        row.calendarName ?? control.destination?.name ?? null;
     if (view === "office")
       result.records = records
         ? {
@@ -338,13 +416,15 @@ function prepare(db, ledger, fixture, snapshot) {
     );
     db.exec("BEGIN IMMEDIATE");
     try {
-      const row = loadReview(control.version);
+      if (fixture.calendar && control.destination !== null)
+        ensure(control.verify(control.destination) === true);
+      const row = loadReview(control);
       const current = isCurrent() === true;
       const result = present(
         view,
         target ? apply(row, body, target, current, control) : row,
         current,
-        control.paused,
+        control,
       );
       db.exec("COMMIT");
       return result;

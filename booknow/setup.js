@@ -9,8 +9,7 @@ const zones = by("timeZone");
 const trade = by("tradeId");
 const template = by("templateId");
 const api = "/api/setup/" + company;
-by("checkEligibility").href = "/eligibility/" + company;
-if (company === "cedar-air") {
+function showStandaloneDemos() {
   by("capacityDemo").textContent = "Try the Cedar & Air capacity demo ↗";
   by("capacityDemo").href = "/capacity-demo/cedar-air";
   by("capacityDemo").hidden = false;
@@ -32,9 +31,6 @@ if (company === "cedar-air") {
   by("reminderDemo").textContent = "Test Cedar & Air visit reminders ↗";
   by("reminderDemo").href = "/reminder-demo/cedar-air";
   by("reminderDemo").hidden = false;
-  by("dayDemo").textContent = "Open the Cedar & Air office day ↗";
-  by("dayDemo").href = "/day-demo/cedar-air/office";
-  by("dayDemo").hidden = false;
 }
 const serviceList = by("serviceList");
 const primary = "primary";
@@ -74,7 +70,8 @@ function money(cents) {
 }
 
 function displayList() {
-  by("checkEligibility").hidden = !services.some((item) => item.approved);
+  by("checkEligibility").hidden =
+    !by("calendarDemo").hidden || !services.some((item) => item.approved);
   by("addService").hidden = !!addingFrom;
   by("cancelService").hidden = !addingFrom;
   serviceList.replaceChildren(
@@ -181,7 +178,24 @@ async function loadCatalog(signal) {
   const response = await fetch(api + "/catalog", { signal });
   if ([403, 404].includes(response.status)) throw new Error("access");
   if (!response.ok) throw new Error("catalog");
-  const { trades: items, questions: prompts, journey } = await response.json();
+  const {
+    trades: items,
+    questions: prompts,
+    journey,
+    calendar,
+  } = await response.json();
+  if (calendar === true) {
+    by("calendarDemo").href = "/calendar-demo/" + company;
+    by("calendarDemo").hidden = false;
+  } else {
+    by("checkEligibility").href = "/eligibility/" + company;
+    if (company === "cedar-air") showStandaloneDemos();
+  }
+  if (company === "cedar-air") {
+    by("dayDemo").textContent = "Open the Cedar & Air office day ↗";
+    by("dayDemo").href = "/day-demo/cedar-air/office";
+    by("dayDemo").hidden = false;
+  }
   if (journey === true && company === "cedar-air") {
     by("journeyDemo").textContent =
       "Follow a test visit from start to finish ↗";

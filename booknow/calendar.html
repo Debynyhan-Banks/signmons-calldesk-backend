@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Crew calendar | BookNow</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/visit.css" />
+    <link rel="stylesheet" href="/calendar.css" />
+    <script defer src="/calendar.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+          <rect width="42" height="42" rx="13" fill="currentColor" />
+          <path
+            d="M9 16h10a4 4 0 1 0-4-4M7 21h22a4 4 0 1 0-4-4M12 26h10a4 4 0 1 1-4 4"
+            fill="none"
+            stroke="white"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          />
+        </svg>
+        <span id="brand">BookNow</span>
+      </div>
+      <span class="badge">Local demo</span>
+    </header>
+    <main id="main" aria-busy="true">
+      <div class="banner">
+        <h1>Crew calendar</h1>
+        <p>
+          Office setup<span id="assignment" hidden>
+            · <span id="crew"></span
+          ></span>
+        </p>
+        <svg viewBox="0 0 450 148" aria-hidden="true">
+          <defs>
+            <path
+              id="fir"
+              d="M0 0-12 27h6L-19 53h9L-27 81h24v18h6V81h24L10 53h9L6 27h6Z"
+            />
+          </defs>
+          <circle cx="308" cy="81" r="70" fill="#ffcb70" />
+          <path
+            d="M0 148Q55 91 129 88T305 82Q391 34 450 47V148"
+            fill="#9ec7a6"
+          />
+          <path d="M62 148Q170 75 254 108T450 71V148" fill="#539270" />
+          <path
+            d="M126 34q10-6 18 1q5-9 14-8m-54 24q6-4 11 0q4-5 10-5"
+            fill="none"
+            stroke="#fff2cb"
+            stroke-width="2.5"
+            stroke-linecap="round"
+          />
+          <use
+            href="#fir"
+            fill="#23634f"
+            transform="translate(177 53) scale(.8)"
+          />
+          <use
+            href="#fir"
+            fill="#215141"
+            transform="translate(352 47) scale(.91)"
+          />
+          <use href="#fir" fill="#215141" transform="translate(421 42)" />
+          <use
+            href="#fir"
+            fill="#103d33"
+            transform="translate(390 19) scale(1.19)"
+          />
+          <use
+            href="#fir"
+            fill="#103d33"
+            transform="translate(144 72) scale(.62)"
+          />
+          <path d="M0 148Q55 122 194 119T450 97V148" fill="#103d33" />
+          <g
+            stroke="#103d33"
+            stroke-width="4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <rect
+              x="213"
+              y="30"
+              width="112"
+              height="99"
+              rx="14"
+              fill="#fff5dc"
+            />
+            <path d="M213 58V44q0-14 14-14h84q14 0 14 14v14Z" fill="#ffb663" />
+            <path d="M238 21v19m62-19v19" stroke-width="6" />
+            <path
+              d="M235 77h9m19 0h9m19 0h9m-65 20h9m19 0h9"
+              stroke="#418264"
+              stroke-width="7"
+            />
+            <circle cx="314" cy="109" r="27" fill="#abe2b9" />
+            <path d="M302 109h24m-9-9 9 9-9 9" fill="none" />
+          </g>
+        </svg>
+      </div>
+      <noscript
+        ><p class="notice">
+          Enable JavaScript to choose a test calendar.
+        </p></noscript
+      >
+      <p id="loading" role="status">Checking calendar settings…</p>
+      <p id="error" class="notice" tabindex="-1" role="alert" hidden></p>
+      <div id="summary" hidden>
+        <section aria-labelledby="details">
+          <h2 id="details">Calendar details</h2>
+          <dl>
+            <dt>Test connection</dt>
+            <dd id="connection"></dd>
+            <dt>Calendar owner</dt>
+            <dd id="owner"></dd>
+          </dl>
+          <div class="destination">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="16" rx="3" />
+              <path d="M7 3v4m10-4v4M3 10h18M8 15l3 3 5-5" />
+            </svg>
+            <div>
+              <p>Saved calendar</p>
+              <strong id="current"></strong>
+            </div>
+          </div>
+          <p class="note">
+            This demo uses sample calendars. No Google account is connected.
+          </p>
+        </section>
+        <section class="terms" aria-labelledby="choice">
+          <form id="form" autocomplete="off">
+            <fieldset aria-describedby="effect">
+              <legend id="choice">Choose a calendar</legend>
+              <p id="effect"></p>
+              <div id="options"></div>
+            </fieldset>
+            <button type="submit" id="save" aria-describedby="status" disabled>
+              Save calendar
+            </button>
+            <p id="status" role="status" tabindex="-1"></p>
+          </form>
+        </section>
+      </div>
+      <nav aria-label="Calendar actions">
+        <button type="button" id="refresh" disabled>Refresh</button>
+        <div id="review" hidden>
+          <a id="homeowner">Try a test visit</a>
+          <a id="office">Office view</a>
+        </div>
+      </nav>
+    </main>
+    <footer>
+      <span>Signmons <b>BookNow</b> · Basic</span>
+      <span>Sample data only · No messages or charges</span>
+    </footer>
+  </body>
+</html>

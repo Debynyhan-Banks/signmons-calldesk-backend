@@ -1,6 +1,14 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S06-PAUSE` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S07-T19` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T19 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after the shared pause review. The repair is accepted. Sprint 7 began with one local section. The office can choose its own test calendar. Both Cedar booking paths check the saved choice. Changing it requires fresh agreement for an open review and preserves the original destination of a booked visit. T19 awaits owner review. No scope deviation.
+
+**Progress.** Sprint 7 has 1/3 tasks verified locally. BookNow has 19/30 planned tasks verified locally (63% by count) and 3/3 separate multi-trade checks. T20 disconnect recovery and T21 comparison remain planned. Stop for T19 review. Live pilot and Google work remain on hold. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Calendar evidence](evidence/APP-035/t19.md) · [Review steps](booknow/README.md#sprint-7--bind-each-calendar) · [Settings](evidence/APP-035/calendar-settings.png) · [Phone](evidence/APP-035/calendar-mobile.png) · [Office](evidence/APP-035/calendar-office.png)
+
+**Earlier shared pause checkpoint**
 
 **January 1, 2027 · Shared booking pause ready for review.** Debynyhan Banks said “we need to addressing the shared booking pause before pilot. i reviewed and approve proceed” after T18. Sprint 6 accepted. The owner approved this local repair within APP-035 before the pilot. The new office control blocks both booking paths. The repair awaits owner review. BookNow stays at 18/30 planned tasks and 3/3 separate multi-trade checks. T19 remains planned. Real use stays on hold. No scope deviation.
 

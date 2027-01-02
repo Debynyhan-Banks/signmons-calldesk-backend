@@ -2,6 +2,17 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 7 · Bind each calendar
+
+Start the isolated reviewer from this root with Node 24 and `node booknow/journey-preview.mjs --calendar`. Use port **4192** throughout. The office identity, calendars, code and visits are fictional. Leave real accounts and contact information out of the demo.
+
+1. Open [Crew calendar](http://127.0.0.1:4192/calendar-demo/cedar-air). Check **Cedar & Air**, **Crew 1**, **Cedar office** and **Casey Reed**. A fresh office has no selection. [Office review](http://127.0.0.1:4192/journey-demo/cedar-air/a/office) asks for a calendar before confirmation.
+2. Choose **Cedar service visits** and select **Save calendar**. Refresh and check the saved name. Select **Try a test visit**, enter **246810**, select **Verify code**, review the $99 terms, check the agreement and select **Confirm test visit**.
+3. Open **Office view**. Compare the booking, job and event references. Under **Original calendar** expect **Cedar service visits**. Go to **Calendar settings**, save **Cedar overflow** and return to **Office view**. The confirmed diagnostic keeps its original calendar.
+4. Select **Tune-up**. Its new review should show **Cedar overflow**. The homeowner must still request the visit, obtain office approval and agree to the current terms. A changed calendar invalidates an open final review. Refresh and check the details again. **Manage online booking** pauses both paths for this sample office.
+
+The server retains choices and visits across restarts. Keep the stopped `tmp/booknow-s07/calendar/` directory together. Never mix it with earlier previews or remove one file to reset it. Run `node booknow/calendar-browser-qa.mjs` using the [local checks](#local-checks) environment for fresh disposable examples. See [T19 evidence](../evidence/APP-035/t19.md) for the access, restart and failure cases.
+
 ## Sprint 6 · Shared booking pause
 
 Run `node booknow/journey-preview.mjs --shared-pause` from the focused backend with Node 24. Use only the links on **4191** for this walkthrough. This creates a separate synthetic office and leaves earlier samples intact. No login, account, message, appointment with a real customer or charge.
@@ -228,6 +239,7 @@ node booknow/reminder-browser-qa.mjs
 node booknow/day-browser-qa.mjs
 node booknow/journey-browser-qa.mjs
 node booknow/shared-pause-browser-qa.mjs
+node booknow/calendar-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

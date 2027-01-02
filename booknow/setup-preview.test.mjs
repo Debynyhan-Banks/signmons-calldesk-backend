@@ -718,7 +718,7 @@ async function visitHost(file, journey) {
     ? `
     import { journeyPreview } from ${JSON.stringify(runner.href)};
     import { dirname } from "node:path";
-    const server = journeyPreview(dirname(process.argv[1]));
+    const server = journeyPreview(dirname(process.argv[1]),{calendar:${journey === "calendar"}});
     process.once("disconnect",()=>server.close());
     server.listen(0,"127.0.0.1",()=>process.send(server.address().port));`
     : `import { createSetupServer } from ${JSON.stringify(preview.href)};
@@ -1723,6 +1723,184 @@ async function changeBooking(call, action, { version }) {
   assert.equal(result.data.paused, action === "pause");
   return result.data;
 }
+
+const calendarPath = "/api/calendar-demo/cedar-air";
+async function selectCalendar(call, { version }, calendarId) {
+  const reply = await call(calendarPath, "PUT", { version, calendarId });
+  assert.equal(reply.status, 200);
+  assert.equal(reply.data.calendarId, calendarId);
+  return reply.data;
+}
+
+test("Calendar endpoints honor the current office even after another company saves its selection", async (t) => {
+  const store = openSetupStore(":memory:");
+  const context = { ...MAPLE, role: "admin" };
+  const server = createSetupServer({ store, context, calendar: true }).listen(
+    0,
+    "127.0.0.1",
+  );
+  await once(server, "listening");
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    store.close();
+  });
+  const call = client(server.address().port);
+  const maple = "/api/calendar-demo/maple-air";
+  const body = {
+    version: (await call(maple)).data.version,
+    calendarId: "maple-main",
+  };
+  const saved = await call(maple, "PUT", body);
+  assert.equal(saved.data.calendarId, "maple-main");
+  assert.doesNotMatch(JSON.stringify(saved.data), /cedar/i);
+  Object.assign(context, CEDAR);
+  for (const result of [
+    await call(maple),
+    await call("/calendar-demo/maple-air"),
+    await call(maple, "PUT", body),
+  ]) {
+    assert.equal(result.status, 404);
+    assert.deepEqual(result.data, { code: "NOT_FOUND" });
+  }
+  const original = (await call(calendarPath)).data;
+  assert.equal(original.calendarId, null);
+  assert.doesNotMatch(JSON.stringify(original), /maple/i);
+  const own = { version: original.version, calendarId: "cedar-main" };
+  assert.equal(
+    (await call(calendarPath, "PUT", { ...own, calendarId: "maple-main" }))
+      .status,
+    404,
+  );
+  assert.equal(
+    (
+      await call(calendarPath, "PUT", {
+        ...own,
+        ownerId: "maple-calendar-owner",
+      })
+    ).status,
+    400,
+  );
+  assert.deepEqual((await call(calendarPath)).data, original);
+  context.role = "viewer";
+  assert.equal((await call(calendarPath)).status, 403);
+  assert.equal((await call(calendarPath, "PUT", own)).status, 403);
+  Object.assign(context, MAPLE);
+  assert.deepEqual((await call(maple)).data, saved.data);
+});
+
+test("Calendar changes invalidate both open journeys without moving a single confirmed or cancelled event", async (t) => {
+  const { file, open, stop } = visitProcesses(t, "calendar");
+  const { call } = await open();
+  const desk = (await open()).call;
+  const initial = (await desk(calendarPath)).data;
+  const a = (await call(pathA, "POST", verifyPath((await call(pathA)).data)))
+    .data;
+  const c = await requestReview(call);
+  const paths = [pathA, pathC];
+  for (const [path, row] of [
+    [pathA, a],
+    [pathC, c],
+  ]) {
+    assert.equal(row.available, false);
+    assert.equal(
+      (await call(path, "POST", confirmPath(row))).data.code,
+      "UNAVAILABLE",
+    );
+  }
+  assert.equal((await call(homeDay)).status, 404);
+  const first = await selectCalendar(desk, initial, "cedar-main");
+  assert.equal((await call(pathC, "POST", confirmPath(c))).data.code, "STALE");
+  const reviews = await Promise.all(
+    paths.map(async (path) => confirmPath((await call(path)).data)),
+  );
+  const next = await selectCalendar(desk, first, "cedar-overflow");
+  const back = await selectCalendar(desk, next, "cedar-main");
+  assert.notEqual(first.version, back.version);
+  const before = (await desk(officeDay)).data;
+  for (const [i, path] of paths.entries()) {
+    assert.equal((await call(path, "POST", reviews[i])).data.code, "STALE");
+    assert.deepEqual(savedVisitRows(file + (i ? ".c" : ".a")), [[], [], []]);
+    reviews[i] = confirmPath((await call(path)).data);
+  }
+  const paused = await changeBooking(desk, "pause", before);
+  for (const [i, path] of paths.entries())
+    assert.equal((await call(path, "POST", reviews[i])).data.code, "PAUSED");
+  await changeBooking(desk, "resume", paused);
+  const confirm = confirmPath((await call(pathC)).data);
+  const booked = (await call(pathC, "POST", confirm)).data;
+  assert.equal(booked.state, "BOOKED");
+  await selectCalendar(desk, back, "cedar-overflow");
+  const other = (
+    await call(pathA, "POST", confirmPath((await call(pathA)).data))
+  ).data;
+  assert.equal(other.state, "BOOKED");
+  await stop();
+  const restart = (await open()).call;
+  assert.equal(
+    (await restart(startPath + "a/office")).data.calendarName,
+    "Cedar overflow",
+  );
+  assert.equal(
+    (await restart(officeC)).data.calendarName,
+    "Cedar service visits",
+  );
+  assert.deepEqual((await restart(pathC, "POST", confirm)).data, booked);
+  const cancelled = (await restart(pathC, "POST", cancelPath(booked))).data;
+  assert.equal(cancelled.state, "CANCELLED");
+  assert.equal(
+    (await restart(officeC)).data.calendarName,
+    "Cedar service visits",
+  );
+  assert.doesNotMatch(
+    JSON.stringify([booked, cancelled, other]),
+    /calendar|cedar-main|cedar-overflow|Casey Reed/i,
+  );
+  for (const suffix of [".a", ".c"])
+    assert.deepEqual(
+      savedVisitRows(file + suffix).map((rows) => rows.length),
+      [1, 1, 1],
+    );
+});
+
+test("Calendar routing failure rolls back the appointment and a mismatched owner blocks readback on restart", async (t) => {
+  const { file, open, stop } = visitProcesses(t, "calendar");
+  const { call } = await open();
+  await selectCalendar(call, (await call(calendarPath)).data, "cedar-main");
+  const a = (await call(pathA, "POST", verifyPath((await call(pathA)).data)))
+    .data;
+  const name = file + ".a";
+  const db = new DatabaseSync(name);
+  try {
+    db.exec(
+      "CREATE TRIGGER fail_route BEFORE INSERT ON calendar_destination BEGIN SELECT RAISE(ABORT,'unavailable'); END",
+    );
+    assert.equal((await call(pathA, "POST", confirmPath(a))).status, 503);
+    assert.deepEqual(savedVisitRows(name), [[], [], []]);
+    db.exec("DROP TRIGGER fail_route");
+    assert.equal(
+      (await call(pathA, "POST", confirmPath(a))).data.state,
+      "BOOKED",
+    );
+    await stop();
+    assert.equal(
+      db
+        .prepare(
+          "UPDATE calendar_destination SET ownerId='maple-calendar-owner'",
+        )
+        .run().changes,
+      1,
+    );
+  } finally {
+    db.close();
+  }
+  const restart = (await open()).call;
+  for (const path of [pathA, startPath + "a/office"]) {
+    const result = await restart(path);
+    assert.equal(result.status, 503);
+    assert.doesNotMatch(JSON.stringify(result.data), /maple|cedar/i);
+  }
+  assert.equal((await restart(calendarPath)).data.calendarId, "cedar-main");
+});
 
 test("One office blocks all three open reviews across processes and restart, including an unseen pause and resume", async (t) => {
   const { file, open, stop } = visitProcesses(t, true);

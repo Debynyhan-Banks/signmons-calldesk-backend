@@ -25,7 +25,7 @@ function select(rows, rule) {
   return options.length === 1 ? options[0] : null;
 }
 
-export function journeySessions(store, context, base, sampleDay) {
+export function journeySessions(store, context, base, sampleDay, bindings) {
   const sessions = new Map();
   const services = () => store.list(context, company);
 
@@ -49,6 +49,7 @@ export function journeySessions(store, context, base, sampleDay) {
       ...journeyVisit(approval),
       rule,
       serviceId,
+      calendar: Boolean(bindings),
       color,
       exclusions,
       isCurrent() {
@@ -64,10 +65,17 @@ export function journeySessions(store, context, base, sampleDay) {
   return {
     handle(key, view, body) {
       const day = sampleDay();
-      return store.withOfficeLock(() => {
+      return store.withOfficeLock((db) => {
         // Recheck the trusted local office even when the store is cached.
         const rows = services();
         const control = day.control();
+        if (bindings) {
+          // Crew 1 is the only qualified crew in these two sample offers.
+          // Re-read inside the same lock on every access, including retries.
+          control.destination = bindings.forVisit(db, company, "crew-1");
+          control.verify = (saved) =>
+            bindings.verifyDestination(db, company, "crew-1", saved);
+        }
         if (!sessions.has(key)) sessions.set(key, open(key, rows));
         const session = sessions.get(key);
         return body === undefined

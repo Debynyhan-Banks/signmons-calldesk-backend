@@ -39,7 +39,13 @@ function validate(data, action) {
     data;
   const booked = state === "BOOKED";
   check(
-    Object.keys(data).length === (office ? 7 : 4) + Number(shared === true) &&
+    Object.keys(data).length ===
+      (office ? 7 : 4) +
+        Number(shared === true) +
+        Number(data.calendarSetup === true) &&
+      (data.calendarSetup === undefined ||
+        (shared && data.calendarSetup === true)) &&
+      (!saved || saved.calendarSetup === data.calendarSetup) &&
       (shared === undefined || (office && shared === true)) &&
       (!saved || shared === saved.shared) &&
       typeof version === "string" &&
@@ -121,7 +127,15 @@ function appointment(row, index) {
   return card;
 }
 
-function showOffice({ visits, requests, visit, state, paused, shared }) {
+function showOffice({
+  visits,
+  requests,
+  visit,
+  state,
+  paused,
+  shared,
+  calendarSetup,
+}) {
   by("visits").replaceChildren(...visits.map(appointment));
   by("bookedCount").textContent = visits.length + " booked";
   const [request] = requests;
@@ -134,7 +148,13 @@ function showOffice({ visits, requests, visit, state, paused, shared }) {
     ? "Resume online booking"
     : "Pause online booking";
   by("journeys").hidden = !shared;
-  if (shared)
+  if (calendarSetup) {
+    by("switch").href = "/calendar-demo/cedar-air";
+    by("switch").textContent = "Calendar settings";
+    by("impact").textContent = paused
+      ? "Both services are paused. Existing visits and requests stay in place."
+      : "Pause to stop new bookings for both services. Existing visits and requests stay in place.";
+  } else if (shared)
     by("impact").textContent = paused
       ? "This day and both services below are paused for new bookings. After you resume, customers must review the time and fee again."
       : "Stop direct bookings and confirmations of approved requests for this day and both services below. Existing visits and requests stay in place.";
@@ -151,8 +171,10 @@ function showOffice({ visits, requests, visit, state, paused, shared }) {
     ],
     BOOKED: ["0 openings", "Today’s online time is booked."],
   }[state];
-  by("count").textContent = count;
-  by("slot").textContent = slot;
+  by("count").textContent = calendarSetup ? "Crew 1" : count;
+  by("slot").textContent = calendarSetup
+    ? "Open a service above to check its visit and calendar."
+    : slot;
   by("office").hidden = false;
 }
 
@@ -231,6 +253,10 @@ async function update(action, focus = true) {
     check(reply.status === 200);
     validate(data, action);
     saved = data;
+    if (!data.calendarSetup) {
+      by("switch").href = url + (office ? "homeowner" : "office");
+      by("switch").textContent = office ? "Homeowner view" : "Office view";
+    }
     if (office) showOffice(data);
     else showHomeowner(data);
     by("main").dataset.state = data.state;
@@ -263,8 +289,6 @@ async function update(action, focus = true) {
 
 by("title").textContent = office ? "Office day" : "Your visit";
 document.title = by("title").textContent + " | Cedar & Air";
-by("switch").href = url + (office ? "homeowner" : "office");
-by("switch").textContent = office ? "Homeowner view" : "Office view";
 by("toggle").onclick = () => update(saved.paused ? "resume" : "pause");
 by("refresh").onclick = () => update();
 by("accepted").onchange = () => {

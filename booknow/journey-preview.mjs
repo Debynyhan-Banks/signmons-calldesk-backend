@@ -7,7 +7,7 @@ import { sampleApprovals } from "./eligibility-preview.mjs";
 import { CEDAR, openSetupStore } from "./setup-store.mjs";
 import { createSetupServer } from "./setup-preview.mjs";
 
-export function journeyPreview(dir) {
+export function journeyPreview(dir, { calendar = false } = {}) {
   const setup = join(dir, "setup.sqlite");
   const journeyFile = join(dir, "visit.sqlite");
   const fresh = !existsSync(setup);
@@ -42,7 +42,12 @@ export function journeyPreview(dir) {
         );
       }
     }
-    const server = createSetupServer({ store, context: CEDAR, journeyFile });
+    const server = createSetupServer({
+      store,
+      context: CEDAR,
+      journeyFile,
+      calendar,
+    });
     server.once("close", () => store.close());
     return server;
   } catch (error) {
@@ -58,17 +63,25 @@ if (
   // Use a separate office to review the repair alongside a running T17
   // preview. Never let two versions of the server write the same records.
   const review = process.argv[2] === "--shared-pause";
-  const port = review ? 4191 : 4190;
+  const calendar = process.argv[2] === "--calendar";
+  const port = calendar ? 4192 : review ? 4191 : 4190;
   const folder = review ? "shared-pause" : "journey";
   const dir = fileURLToPath(
-    new URL("../tmp/booknow-s06/" + folder + "/", import.meta.url),
+    new URL(
+      calendar
+        ? "../tmp/booknow-s07/calendar/"
+        : "../tmp/booknow-s06/" + folder + "/",
+      import.meta.url,
+    ),
   );
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const server = journeyPreview(dir);
+  const server = journeyPreview(dir, { calendar });
   server.listen(port, "127.0.0.1", () => {
-    const path = review
-      ? "/day-demo/cedar-air/office"
-      : "/journey-demo/cedar-air/a/homeowner";
+    const path = calendar
+      ? "/calendar-demo/cedar-air"
+      : review
+        ? "/day-demo/cedar-air/office"
+        : "/journey-demo/cedar-air/a/homeowner";
     console.log("Local BookNow preview at http://127.0.0.1:" + port + path);
   });
   for (const signal of ["SIGINT", "SIGTERM"])

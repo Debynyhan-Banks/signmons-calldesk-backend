@@ -16,6 +16,7 @@ import { openInboxStore } from "./inbox-store.mjs";
 import { openReminderStore } from "./reminder-store.mjs";
 import { openDayStore, sharedDay } from "./day-store.mjs";
 import { journeySessions } from "./journey.mjs";
+import { calendarBindings } from "./calendar-store.mjs";
 import {
   evaluatePreview,
   isDemoCompany,
@@ -29,6 +30,8 @@ const questions = Object.fromEntries(
 );
 
 const assets = new Map([
+  ["/calendar.css", ["calendar.css", "text/css"]],
+  ["/calendar.js", ["calendar.js", "text/javascript"]],
   ["/journey.css", ["journey.css", "text/css"]],
   ["/journey.js", ["journey.js", "text/javascript"]],
   ["/day.css", ["day.css", "text/css"]],
@@ -68,6 +71,7 @@ const cedarPages = new Map([
   ["/day-demo/cedar-air/homeowner", "day.html"],
 ]);
 const dayRoute = /^\/api\/day-demo\/cedar-air\/(office|homeowner)$/;
+const calendarRoute = /^(\/api)?\/calendar-demo\/(cedar-air|maple-air)$/;
 const journeyRoute =
   /^(\/api)?\/journey-demo\/cedar-air\/(a|c)\/(office|homeowner)$/;
 const reminderRoute = /^\/api\/reminder-demo\/cedar-air\/(basic|plus)$/;
@@ -141,8 +145,10 @@ export function createSetupServer({
   reminderFile,
   dayFile,
   journeyFile,
+  calendar = false,
   readDayCapacity,
 }) {
+  const bindings = calendar ? calendarBindings(store, context) : null;
   const samples = new Map();
   // Only Cedar's fictional office and the matching homeowner demo share
   // these days. Private offers and all saved setup data stay independent.
@@ -163,10 +169,11 @@ export function createSetupServer({
   let day;
   const sampleDay = () =>
     (day ??= journeyFile
-      ? sharedDay(store, context, readDayCapacity)
+      ? sharedDay(store, context, calendar ? () => false : readDayCapacity)
       : openDayStore(dayFile, readDayCapacity));
   const journeys =
-    journeyFile && journeySessions(store, context, journeyFile, sampleDay);
+    journeyFile &&
+    journeySessions(store, context, journeyFile, sampleDay, bindings);
   const sampleReminders = () => (reminders ??= openReminderStore(reminderFile));
   const scenarios = [
     [recoveryRoute, officeRecovery, "INVALID_RECOVERY"],
@@ -201,11 +208,13 @@ export function createSetupServer({
         req.url,
       );
     const journey = journeys && journeyRoute.exec(req.url);
+    const settings = bindings && calendarRoute.exec(req.url);
+    const calendarPage = get && settings && !settings[1];
     const cedarPage =
       get &&
       (journey && !journey[1] ? "journey.html" : cedarPages.get(req.url));
     const navigation =
-      (page || cedarPage) &&
+      (page || cedarPage || calendarPage) &&
       req.headers["sec-fetch-mode"] === "navigate" &&
       req.headers["sec-fetch-dest"] === "document";
     if (
@@ -220,6 +229,34 @@ export function createSetupServer({
     try {
       if (get && assets.has(req.url))
         return await asset(res, ...assets.get(req.url));
+      if (calendarPage) {
+        store.read(context, settings[2]);
+        return await asset(res, "calendar.html", "text/html");
+      }
+      if (settings?.[1]) {
+        if (!get && req.method !== "PUT")
+          return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
+        const company = settings[2];
+        return json(
+          res,
+          200,
+          get
+            ? bindings.read(company)
+            : bindings.save(company, await input(req)),
+        );
+      }
+      // The calendar reviewer only accepts visits through the two complete
+      // journeys. The separate day retains its office pause control.
+      if (
+        bindings &&
+        !journey &&
+        req.url !== "/day-demo/cedar-air/office" &&
+        req.url !== "/api/day-demo/cedar-air/office" &&
+        !offer.test(req.url) &&
+        !collection.test(req.url) &&
+        !/^\/setup\/(cedar-air|maple-air)$/.test(req.url)
+      )
+        return json(res, 404, { code: "NOT_FOUND" });
       if (cedarPage) {
         store.read(context, "cedar-air");
         return await asset(res, cedarPage, "text/html");
@@ -256,9 +293,12 @@ export function createSetupServer({
           return json(res, 405, { code: "METHOD_NOT_ALLOWED" });
         const body = get ? null : await input(req);
         store.read(context, "cedar-air");
-        if (get) return json(res, 200, sample().read(scenario));
-        if (!body) return json(res, 400, { code });
-        return json(res, 200, sample().act(scenario, body));
+        if (!get && !body) return json(res, 400, { code });
+        const result = get
+          ? sample().read(scenario)
+          : sample().act(scenario, body);
+        if (bindings && route === dayRoute) result.calendarSetup = true;
+        return json(res, 200, result);
       }
       const visitMatch = visitRoute.exec(req.url);
       if (visitMatch) {
@@ -343,6 +383,7 @@ export function createSetupServer({
         return json(res, 200, {
           trades,
           questions,
+          ...(bindings && { calendar: true }),
           ...(journeys && index[1] === "cedar-air" ? { journey: true } : {}),
         });
       }

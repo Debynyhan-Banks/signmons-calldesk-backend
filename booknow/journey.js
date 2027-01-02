@@ -60,10 +60,18 @@ function validate(data, action) {
     exclusions,
   } = data;
   const confirmed = state === "BOOKED" || state === "CANCELLED";
+  const calendar = Object.hasOwn(data, "calendarName");
   const requested =
     requestOnly && path.indexOf(state) >= path.indexOf("REQUESTED");
   check(
-    Object.keys(data).length === (office ? 12 : 11) &&
+    Object.keys(data).length === (office ? 12 : 11) + Number(calendar) &&
+      (!calendar ||
+        (office &&
+          (data.calendarName === null
+            ? !confirmed && !available
+            : ["Cedar service visits", "Cedar overflow"].includes(
+                data.calendarName,
+              )))) &&
       data.rule === rule.toUpperCase() &&
       path.includes(state) &&
       typeof version === "string" &&
@@ -107,6 +115,8 @@ function validate(data, action) {
     match(visit, saved.visit);
     check(
       color === saved.color &&
+        calendar === Object.hasOwn(saved, "calendarName") &&
+        (!saved.reference || data.calendarName === saved.calendarName) &&
         exclusions === saved.exclusions &&
         (!saved.requestId || requestId === saved.requestId) &&
         (!saved.reference || reference === saved.reference) &&
@@ -157,7 +167,7 @@ function brand(color, name) {
   document.title = by("title").textContent + " | " + name;
 }
 
-function outcome({ state, current, available, paused }) {
+function outcome({ state, current, available, paused, calendarName }) {
   if (state === "CANCELLED")
     return [
       "Test visit canceled",
@@ -180,6 +190,11 @@ function outcome({ state, current, available, paused }) {
       "Online booking paused",
       (requestOnly ? "The request is still approved. " : "") +
         "No time is reserved. Select Refresh later to check availability.",
+    ];
+  if (office && calendarName === null && (!requestOnly || state === "APPROVED"))
+    return [
+      "Calendar needed",
+      "Choose a test calendar for Crew 1 before the homeowner can confirm a time.",
     ];
   if ((!requestOnly || state === "APPROVED") && !available)
     return [
@@ -300,6 +315,11 @@ function render(data) {
   by("exclusions").textContent = exclusions;
   by("source").hidden = !office;
   by("pauseControl").hidden = !office;
+  by("destination").hidden = !office || !Object.hasOwn(data, "calendarName");
+  by("calendarLabel").textContent = reference
+    ? "Original calendar"
+    : "Crew 1 calendar";
+  by("calendarName").textContent = data.calendarName ?? "None selected";
   by("pauseControl").textContent = paused
     ? "Manage online booking (paused)"
     : "Manage online booking";

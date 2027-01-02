@@ -1,8 +1,16 @@
 # Signmons Backend Execution Board
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S06-PAUSE` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S07-T19` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
+
+**January 1, 2027 · T19 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after the shared pause review. The repair is accepted. Sprint 7 began with one local section. The office can choose its own test calendar. Both Cedar booking paths check the saved choice. Changing it requires fresh agreement for an open review and preserves the original destination of a booked visit. T19 awaits owner review. No scope deviation.
+
+**Progress.** Sprint 7 has 1/3 tasks verified locally. BookNow has 19/30 planned tasks verified locally (63% by count) and 3/3 separate multi-trade checks. T20 disconnect recovery and T21 comparison remain planned. Stop for T19 review. Live pilot and Google work remain on hold. APP-013 stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Calendar evidence](evidence/APP-035/t19.md) · [Review steps](booknow/README.md#sprint-7--bind-each-calendar) · [Settings](evidence/APP-035/calendar-settings.png) · [Phone](evidence/APP-035/calendar-mobile.png) · [Office](evidence/APP-035/calendar-office.png)
+
+**Earlier shared pause checkpoint**
 
 **January 1, 2027 · Shared booking pause ready for review.** Debynyhan Banks said “we need to addressing the shared booking pause before pilot. i reviewed and approve proceed” after T18. Sprint 6 accepted. The owner approved this local repair within APP-035 before the pilot. The new office control blocks both booking paths. The repair awaits owner review. BookNow stays at 18/30 planned tasks and 3/3 separate multi-trade checks. T19 remains planned. Real use stays on hold. No scope deviation.
 
@@ -1067,8 +1075,8 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 
 ## Now
 
-- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`)
-  - Sprint 6 accepted. The shared pause repair blocks both local booking paths and awaits review. Real pilot on hold. T19 remains planned.
+- [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`)
+  - Sprint 6 and shared pause accepted. Sprint 7 T19 test calendar selection verified locally, awaiting review. T20 and T21 remain planned. No live pilot.
 
 ## Next
 
