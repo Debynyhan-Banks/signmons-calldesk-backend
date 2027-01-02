@@ -4,7 +4,7 @@
 
 **January 1, 2027 · BookNow first.** Debynyhan Banks accepted the standalone product recommendation and requested user research, design best practices and marketing-informed implementation. APP-035 takes priority ahead of the unchanged CallDesk sequence. Begin with one local homeowner booking through the office view and Google partner preparation. Preserve APP-013 at 3A / P08 / SA1, 4/8 walkthrough milestones accepted, AUTH_OUTCOME_UNKNOWN. Its separate cloud decision stays parked. No live providers, sales, outreach, submissions, customer data, deployment, fees or appointments. Earlier sequencing below is historical. See governance TICKETS/APP-035.md.
 
-**January 2, 2027 · G03 connection ready for review.** Debynyhan Banks said “i approve proceed” after the test calendar metadata review. The team implemented the one-time office sign-in and read-only metadata check locally. All Google replies in this section were simulated. The earlier connected account check identified Eternity-BookNow Test. BookNow access and isolation remain unverified. Keep Dispatch out of testing. No scope deviation.
+**January 2, 2027 · G03 client review.** The owner’s screenshots show a Google web client with a Signmons Firebase redirect. No matching BookNow callback is visible. The current office reader has no Eternity entry. Leave Firebase unchanged. BookNow access and calendar isolation remain unverified. Keep Dispatch excluded. Pilot and release remain on hold.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The 3/3 multi-trade checks stay separate. Nine decisions remain open including G03. Pilot activation and release stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
@@ -1198,7 +1198,7 @@ Global pointer: `/Users/debynyhanbanks/Web Projects/signmons-governance/GLOBAL_E
 ## Now
 
 - [ ] APP-035 Signmons BookNow standalone booking (`SCR-BN-001`, `SCR-BN-002`, `SCR-BN-003`, `SCR-BN-004`, `SCR-BN-005`, `SCR-BN-006`, `SCR-BN-007`, `SCR-BN-008`, `SCR-BN-009`, `SCR-BN-010`, `SCR-BN-011`, `SCR-BN-012`, `SCR-BN-013`, `SCR-BN-014`, `SCR-BN-015`, `SCR-BN-016`, `SCR-BN-017`, `SCR-BN-018`, `SCR-BN-019`, `SCR-BN-020`, `SCR-BN-021`, `SCR-BN-022`, `SCR-BN-023`)
-  - G03 office sign-in and read-only calendar check ready for local review. Eternity-BookNow Test identified earlier. BookNow access and isolation still open. Keep Dispatch excluded and pilot activation on hold.
+  - G03 client review found a Firebase redirect. No BookNow callback confirmed and no Eternity office mapping in the current reader. Keep Dispatch excluded and the pilot on hold.
 
 ## Next
 

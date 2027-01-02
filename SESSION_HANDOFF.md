@@ -2,7 +2,7 @@
 
 **Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G03-CONNECT` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
 
-**January 2, 2027 · G03 connection ready for review.** Debynyhan Banks said “i approve proceed” after the test calendar metadata review. The team implemented the one-time office sign-in and read-only metadata check locally. All Google replies in this section were simulated. The earlier connected account check identified Eternity-BookNow Test. BookNow access and isolation remain unverified. Keep Dispatch out of testing. No scope deviation.
+**January 2, 2027 · G03 client review.** The owner’s screenshots show a Google web client with a Signmons Firebase redirect. No matching BookNow callback is visible. The current office reader has no Eternity entry. Leave Firebase unchanged. BookNow access and calendar isolation remain unverified. Keep Dispatch excluded. Pilot and release remain on hold.
 
 **Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The 3/3 multi-trade checks stay separate. Nine decisions remain open including G03. Pilot activation and release stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
 
@@ -12,11 +12,11 @@
 
 **Review.** Compare the desktop and mobile screenshots in the evidence. In a disposable Node 24 checkout with dependencies installed, run `npm run build`, then `node booknow/calendar-connection-compatibility.mjs`, then `node booknow/calendar-connection-browser-qa.mjs` with local Playwright and Chromium. Expect the fictional office pass and passes at 1440, 390 and 320 px. Never enter a credential during review.
 
-**Checks.** Independent QA and the lead verified five compiled outcomes with 11 simulated requests. The lead verified 12 browser cases across three widths. Passed 2,805 backend tests in 140 suites, 274 BookNow tests twice, 32 Chrome suites, four compiled comparisons, 33 governance tests, Prisma validation, lint, formatting, clean build, architecture, frozen baseline, paired documentation, link and whitespace checks. Three optional database tests skipped. Existing SQLite and module detection warnings remain.
+**Earlier implementation checks.** Independent QA and the lead verified five compiled outcomes with 11 simulated requests. The lead verified 12 browser cases across three widths. Passed 2,805 backend tests in 140 suites, 274 BookNow tests twice, 32 Chrome suites, four compiled comparisons, 33 governance tests, Prisma validation, lint, formatting, clean build, architecture, frozen baseline, paired documentation, link and whitespace checks. Three optional database tests skipped. Existing SQLite and module detection warnings remain.
 
 **Scope and rollback.** The connector runs only when a trusted caller supplies the office reader, reviewed mapping, client and loopback port. No launcher, default credentials, public endpoint, schema change, scheduled job or stored connection. Closing the local listener ends the check. The existing sample offices remain fictional. The planner is unchanged because no decision closed. Stripe remains deferred.
 
-**Handoff.** Stop for owner review. The earlier local verifier at `aa71268` and the connected account metadata recorded at `3acb483` established different facts. This section adds no connected result. The next decision is whether to authorize a read-only check for an existing BookNow Google web client, its registered callback and an approved office mapping for Eternity-BookNow Test. Do not read secrets, create settings or repeat the account list check. A later BookNow read must independently match the account, secondary ID, data owner, role and zone. Confirm isolation before any separately approved event test.
+**Handoff.** The earlier account check at `3acb483` identified the test calendar. The local sign-in at `29cff6f` used simulated replies. This review adds owner-supplied configuration evidence only. Documentation, baseline, architecture and whitespace checks passed with 33 governance tests. No runtime changes. No live BookNow read or new consent. The next decision is whether to prepare the Eternity office mapping and a fixed local port for a dedicated BookNow test web client. Confirm the nonproduction project before any separate client setup. Preserve existing Firebase settings. No credential handling, provider changes, event test or pilot activation authorized.
 
 **Earlier G03 metadata checkpoint**
 
