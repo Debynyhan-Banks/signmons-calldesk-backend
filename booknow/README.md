@@ -2,6 +2,24 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## G03 · Check the office connection
+
+Start with the [desktop sign-in page](../evidence/APP-035/g03-connect-desktop.png) and the simulated mobile results for a [match](../evidence/APP-035/g03-connect-match.png) and a [changed selection](../evidence/APP-035/g03-connect-stale.png). A match verifies calendar details for one check. It never enables booking. Review the [evidence and limits](../evidence/APP-035/g03-connect.md).
+
+To reproduce offline, use a disposable checkout with backend dependencies installed and Node 24. The build replaces `dist`. The last command uses an installed Playwright and Chromium. If those are outside the checkout, set `PLAYWRIGHT_MODULE` to the installed Playwright module and `CHROME_PATH` to the local Chrome executable. No Google setup, credentials or appointment data are needed.
+
+```sh
+npm run build
+node booknow/calendar-connection-compatibility.mjs
+node booknow/calendar-connection-browser-qa.mjs
+```
+
+1. Expect **Calendar connection checks passed using a fictional office and simulated Google replies.** The test reads the current office selection from memory, intercepts the Google redirect and exercises one-use callbacks.
+2. Expect passes at 1440, 390 and 320 px. The browser test replaces the Google redirect with a local callback and supplies fictional responses. For screenshots set `BOOKNOW_CONNECT_SHOTS` to an empty local directory.
+3. Compare the matching screen with the changed-selection screen. A different account stops before a calendar lookup. Cancel ends the check without a sign-in. No test should open Google or ask for credentials.
+
+The [operator entry point](../src/scheduling/booknow-calendar-connect.ts) has no default launcher, public route or link from the sample offices. A trusted caller supplies the reviewed target, an authorized office reader, a Google web client and a loopback port. The browser cannot select a tenant or provide a calendar ID. Future connected use needs an independently verified office mapping, a matching registered callback and separate authorization. Never supply real settings to the examples.
+
 ## G03 · Verify the test calendar selection
 
 Review the [offline results](../evidence/APP-035/g03.md) first. There is no new screen or connection button. This check pairs one saved office selection with one dedicated test calendar. The two fictional offices demonstrate separation. The test supplies every Google reply.

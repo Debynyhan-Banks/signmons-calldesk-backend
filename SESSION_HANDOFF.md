@@ -1,6 +1,24 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G03-PREP` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-G03-CONNECT` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 2, 2027 · G03 connection ready for review.** Debynyhan Banks said “i approve proceed” after the test calendar metadata review. The team implemented the one-time office sign-in and read-only metadata check locally. All Google replies in this section were simulated. The earlier connected account check identified Eternity-BookNow Test. BookNow access and isolation remain unverified. Keep Dispatch out of testing. No scope deviation.
+
+**Progress.** APP-035 remains the sole Now ticket. All 30 baseline tasks have local evidence. The 3/3 multi-trade checks stay separate. Nine decisions remain open including G03. Pilot activation and release stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Local evidence](evidence/APP-035/g03-connect.md) · [Review steps](booknow/README.md#g03--check-the-office-connection) · [Compiled comparison](booknow/calendar-connection-compatibility.mjs)
+
+**Result.** The operator can continue to Google or cancel. BookNow checks the reviewed account and one exact secondary calendar against the current office selection. A mismatch, changed version or disconnect cannot produce a match. A match does not connect the scheduler, prove isolation or authorize a booking. No live sign-in, credential access, calendar read, event, website change or deployment.
+
+**Review.** Compare the desktop and mobile screenshots in the evidence. In a disposable Node 24 checkout with dependencies installed, run `npm run build`, then `node booknow/calendar-connection-compatibility.mjs`, then `node booknow/calendar-connection-browser-qa.mjs` with local Playwright and Chromium. Expect the fictional office pass and passes at 1440, 390 and 320 px. Never enter a credential during review.
+
+**Checks.** Independent QA and the lead verified five compiled outcomes with 11 simulated requests. The lead verified 12 browser cases across three widths. Passed 2,805 backend tests in 140 suites, 274 BookNow tests twice, 32 Chrome suites, four compiled comparisons, 33 governance tests, Prisma validation, lint, formatting, clean build, architecture, frozen baseline, paired documentation, link and whitespace checks. Three optional database tests skipped. Existing SQLite and module detection warnings remain.
+
+**Scope and rollback.** The connector runs only when a trusted caller supplies the office reader, reviewed mapping, client and loopback port. No launcher, default credentials, public endpoint, schema change, scheduled job or stored connection. Closing the local listener ends the check. The existing sample offices remain fictional. The planner is unchanged because no decision closed. Stripe remains deferred.
+
+**Handoff.** Stop for owner review. The earlier local verifier at `aa71268` and the connected account metadata recorded at `3acb483` established different facts. This section adds no connected result. The next decision is whether to authorize a read-only check for an existing BookNow Google web client, its registered callback and an approved office mapping for Eternity-BookNow Test. Do not read secrets, create settings or repeat the account list check. A later BookNow read must independently match the account, secondary ID, data owner, role and zone. Confirm isolation before any separately approved event test.
+
+**Earlier G03 metadata checkpoint**
 
 **January 2, 2027 · Test calendar details checked.** The approved read found one **Eternity-BookNow Test** entry. Its identifier fits the G03 format, it is secondary, the connected account has the `owner` role and the zone is `America/New_York`. Keep Eternity Dispatch out of testing. BookNow access and isolation remain unverified. G03 stays open. Pilot activation and release remain on hold. No scope deviation.
 
