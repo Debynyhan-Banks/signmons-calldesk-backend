@@ -55,16 +55,22 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
+  // Use a separate office to review the repair alongside a running T17
+  // preview. Never let two versions of the server write the same records.
+  const review = process.argv[2] === "--shared-pause";
+  const port = review ? 4191 : 4190;
+  const folder = review ? "shared-pause" : "journey";
   const dir = fileURLToPath(
-    new URL("../tmp/booknow-s06/journey/", import.meta.url),
+    new URL("../tmp/booknow-s06/" + folder + "/", import.meta.url),
   );
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const server = journeyPreview(dir);
-  server.listen(4190, "127.0.0.1", () =>
-    console.log(
-      "Local BookNow journey at http://127.0.0.1:4190/journey-demo/cedar-air/a/homeowner",
-    ),
-  );
+  server.listen(port, "127.0.0.1", () => {
+    const path = review
+      ? "/day-demo/cedar-air/office"
+      : "/journey-demo/cedar-air/a/homeowner";
+    console.log("Local BookNow preview at http://127.0.0.1:" + port + path);
+  });
   for (const signal of ["SIGINT", "SIGTERM"])
     process.once(signal, () => server.close());
 }

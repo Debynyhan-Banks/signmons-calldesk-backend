@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createSetupServer } from "./setup-preview.mjs";
@@ -1438,7 +1438,11 @@ function agreeToDay({ version, visit }) {
 }
 
 function addedToday(file) {
-  const db = new DatabaseSync(file + ".day", { readOnly: true });
+  return savedVisitRows(file + ".day");
+}
+
+function savedVisitRows(file) {
+  const db = new DatabaseSync(file, { readOnly: true });
   try {
     return ["bookings", "jobs", "calendar_events"].map((table) =>
       db
@@ -1691,6 +1695,187 @@ test("Journey concurrent C retries cannot skip approval or hold time and resolve
   assert.deepEqual((await call(pathC, "POST", request)).data, booked);
   assert.deepEqual((await call(officeC, "POST", approve)).data, saved);
   assert.deepEqual((await call(pathC, "POST", confirm)).data, booked);
+});
+
+async function requestReview(call) {
+  const start = (await call(pathC)).data;
+  const verified = (await call(pathC, "POST", verifyPath(start))).data;
+  const pending = (
+    await call(pathC, "POST", {
+      action: "request",
+      version: verified.version,
+      revision: verified.visit.revision,
+    })
+  ).data;
+  const result = await call(officeC, "POST", {
+    action: "approve",
+    version: pending.version,
+    requestId: pending.requestId,
+  });
+  assert.equal(result.data.state, "APPROVED");
+  return result.data;
+}
+
+async function changeBooking(call, action, { version }) {
+  const result = await call(officeDay, "POST", { action, version });
+  assert.equal(result.status, 200);
+  assert.equal(result.data.shared, true);
+  assert.equal(result.data.paused, action === "pause");
+  return result.data;
+}
+
+test("One office blocks all three open reviews across processes and restart, including an unseen pause and resume", async (t) => {
+  const { file, open, stop } = visitProcesses(t, true);
+  const desk = await open();
+  const { call } = await open();
+  const before = (await desk.call(officeDay)).data;
+  const day = (await call(homeDay)).data;
+  assert(!Object.hasOwn(day, "shared"));
+  const a = (await call(pathA, "POST", verifyPath((await call(pathA)).data)))
+    .data;
+  const c = await requestReview(call);
+  const reviews = [
+    [pathA, confirmPath(a)],
+    [pathC, confirmPath(c)],
+    [homeDay, agreeToDay(day)],
+  ];
+  const rejectAll = async (send, code) => {
+    const results = await Promise.all(
+      reviews.map(([path, body]) => send(path, "POST", body)),
+    );
+    for (const result of results) {
+      assert.equal(result.status, 409);
+      assert.deepEqual(result.data, { code });
+    }
+    for (const name of [
+      file + ".a",
+      file + ".c",
+      join(dirname(file), "setup.sqlite"),
+    ])
+      assert.deepEqual(savedVisitRows(name), [[], [], []]);
+  };
+  const paused = await changeBooking(desk.call, "pause", before);
+  await rejectAll(call, "PAUSED");
+  await stop();
+  const restart = await open();
+  assert.deepEqual((await restart.call(officeDay)).data, paused);
+  await rejectAll(restart.call, "PAUSED");
+  const resumed = await changeBooking(restart.call, "resume", paused);
+  assert.deepEqual(resumed.visits, before.visits);
+  assert.deepEqual(resumed.requests, before.requests);
+  await rejectAll(restart.call, "STALE");
+  const fresh = (await restart.call(pathC)).data;
+  assert.equal(fresh.requestId, c.requestId);
+  assert.equal(fresh.state, "APPROVED");
+  const again = await changeBooking(restart.call, "pause", resumed);
+  await changeBooking(restart.call, "resume", again);
+  // No journey read while paused. The original agreement is still invalid.
+  assert.equal(
+    (await restart.call(pathC, "POST", confirmPath(fresh))).data.code,
+    "STALE",
+  );
+  const updated = (await restart.call(pathC)).data;
+  assert.notEqual(updated.version, fresh.version);
+  assert.equal(
+    (await restart.call(pathC, "POST", confirmPath(updated))).data.state,
+    "BOOKED",
+  );
+});
+
+test("An unrelated day booking preserves both reviews. A real pause protects the booked day and rejects changed terms on resume", async (t) => {
+  const { open, stop } = visitProcesses(t, true);
+  const { call } = await open();
+  const a = (await call(pathA, "POST", verifyPath((await call(pathA)).data)))
+    .data;
+  const c = await requestReview(call);
+  const booked = (
+    await call(homeDay, "POST", agreeToDay((await call(homeDay)).data))
+  ).data;
+  assert.equal(booked.state, "BOOKED");
+  assert.deepEqual((await call(pathA)).data, a);
+  assert.deepEqual((await call(officeC)).data, c);
+  const pause = await changeBooking(call, "pause", booked);
+  assert.equal(pause.state, "BOOKED");
+  const change = await approvePrice(call, 11500);
+  assert.equal((await call(route + "/approve", "POST", change)).status, 200);
+  await stop();
+  const next = await open();
+  assert.equal(
+    (await next.call(pathC, "POST", confirmPath(c))).data.code,
+    "PAUSED",
+  );
+  const resume = await changeBooking(next.call, "resume", pause);
+  assert.equal(resume.reference, booked.reference);
+  assert.equal(
+    (await next.call(pathC, "POST", confirmPath(c))).data.code,
+    "STALE",
+  );
+  const changed = (await next.call(pathA)).data;
+  assert.equal(changed.current, false);
+  assert.equal(changed.available, false);
+  assert.equal(
+    (await next.call(pathA, "POST", confirmPath(changed))).data.code,
+    "REVIEW_CHANGED",
+  );
+  assert.equal((await next.call(officeC)).data.records, null);
+});
+
+test("A racing pause orders both processes. Only a booking committed first may replay and cancel during pause", async (t) => {
+  const { file, open } = visitProcesses(t, true);
+  const desk = await open(),
+    home = await open();
+  const review = await requestReview(home.call);
+  const confirm = confirmPath(review);
+  const day = (await desk.call(officeDay)).data;
+  const [paused, attempt] = await Promise.all([
+    changeBooking(desk.call, "pause", day),
+    home.call(pathC, "POST", confirm),
+  ]);
+  assert.equal(paused.paused, true);
+  const retry = await desk.call(pathC, "POST", confirm);
+  if (attempt.status === 409) {
+    assert.equal(attempt.data.code, "PAUSED");
+    assert.equal(retry.data.code, "PAUSED");
+    assert.deepEqual(savedVisitRows(file + ".c"), [[], [], []]);
+  } else {
+    assert.equal(attempt.status, 200);
+    assert.equal(attempt.data.state, "BOOKED");
+    assert.deepEqual(retry.data, { ...attempt.data, paused: true });
+    const canceled = (await home.call(pathC, "POST", cancelPath(attempt.data)))
+      .data;
+    assert.equal(canceled.state, "CANCELLED");
+    assert.equal(canceled.reference, attempt.data.reference);
+    assert.deepEqual((await desk.call(pathC, "POST", confirm)).data, canceled);
+  }
+  assert.deepEqual((await home.call(officeDay)).data, paused);
+});
+
+test("Missing office controls after a pause cannot initialize a new open office", async (t) => {
+  const { file, open, stop } = visitProcesses(t, true);
+  const { call } = await open();
+  const review = await requestReview(call);
+  await changeBooking(call, "pause", (await call(officeDay)).data);
+  await stop();
+  const db = new DatabaseSync(join(dirname(file), "setup.sqlite"));
+  try {
+    db.exec(
+      "DROP TABLE office_day; DROP TABLE calendar_events; DROP TABLE jobs; DROP TABLE bookings",
+    );
+  } finally {
+    db.close();
+  }
+  const next = await open();
+  for (const args of [
+    [officeDay],
+    [pathA],
+    [officeC],
+    [pathC, "POST", confirmPath(review)],
+  ]) {
+    const result = await next.call(...args);
+    assert.equal(result.status, 503);
+    assert.deepEqual(result.data, { code: "SETUP_UNAVAILABLE" });
+  }
+  assert.deepEqual(savedVisitRows(file + ".c"), [[], [], []]);
 });
 
 test("Office day keeps the phone visit and website request private and rejects wrong actions or service revisions", async (t) => {

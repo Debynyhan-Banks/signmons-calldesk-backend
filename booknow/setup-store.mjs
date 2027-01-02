@@ -418,14 +418,17 @@ function prepareStore(db) {
     list,
     read,
     readApproval,
-    // Keep the approved service stable until the local visit transaction
-    // finishes. This store is always locked before the journey database.
-    withApprovalLock(run) {
+    // The shared office day lives alongside the approved services. Acquire
+    // this lock before any journey file and keep it through the visit commit.
+    withOfficeLock(run) {
       db.exec("BEGIN IMMEDIATE");
       try {
-        return run();
-      } finally {
-        db.exec("ROLLBACK");
+        const result = run(db);
+        db.exec("COMMIT");
+        return result;
+      } catch (error) {
+        if (db.isTransaction) db.exec("ROLLBACK");
+        throw error;
       }
     },
     save: (context, company, body, serviceId) =>

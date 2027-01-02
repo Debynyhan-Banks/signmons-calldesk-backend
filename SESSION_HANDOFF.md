@@ -1,6 +1,20 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S06-T18` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S06-PAUSE` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · Shared booking pause ready for review.** Debynyhan Banks said “we need to addressing the shared booking pause before pilot. i reviewed and approve proceed” after T18. Sprint 6 accepted. The owner approved this local repair within APP-035 before the pilot. The new office control blocks both booking paths. The repair awaits owner review. BookNow stays at 18/30 planned tasks and 3/3 separate multi-trade checks. T19 remains planned. Real use stays on hold. No scope deviation.
+
+[Shared pause evidence](evidence/APP-035/shared-pause.md) · [Review steps](booknow/README.md#sprint-6--shared-booking-pause) · [Office](evidence/APP-035/pause-office-1440.png) · [Approved request](evidence/APP-035/pause-tune-up-390.png)
+
+**Result.** One saved office decision now stops the sample day, direct diagnostic and approved tune-up at confirmation. Earlier tabs cannot reserve a visit after a pause or silently confirm after reopening. The customer must refresh, review the current terms and time, and agree again. The office can review requests without holding a time. Existing bookings and cancellation remain available. A separate day booking alone leaves the other reviews valid.
+
+**Review.** On 4191, open the office and both customer reviews. Verify with 246810, request and approve the tune-up and leave both agreements open. Pause at the office. Both old submissions must refuse without creating work. Refresh to see the pause and the original request. Resume and refresh. Each agreement must be unchecked. Confirm only a fictional example.
+
+**Checks.** Passed 179 BookNow tests, 18 Chrome suites, 2,746 backend tests across 134 suites, and 33 governance tests. Three optional database tests skipped. Passed lint, formatting, build, Prisma validation, architecture, baselines, paired documents, links and whitespace. Compiled eligibility agreed on 5,940 cases across 132 service versions and 16 time checks. No connected result.
+
+**Handoff.** Stop for review of the repair. No local blocker. Sprint 7 T19, binding a test calendar to the right business and role, remains unstarted. The hosted pause and recovery drill, provider evidence, messaging consent and delivery, monitoring and support handoff, merchant terms and pilot permissions remain open. No pilot date established. No live access, appointments, spending or deployment. CallDesk stays parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No change to its overall estimate.
+
+**Earlier T18 checkpoint**
 
 **January 1, 2027 · T18 ready for review. Live pilot on hold.** Debynyhan Banks said “i reviewed and appprove proceed to the next section” after T17. T17 accepted. Tests row 24 required a documented proceed or hold decision. The assessment is complete. Sprint 6 has local evidence for 3/3 sections and awaits owner review. BookNow has evidence for 18/30 original tasks and 3/3 separate multi-trade checks. APP-035 remains the sole Now ticket. CallDesk remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN. No scope deviation.
 

@@ -80,7 +80,7 @@ export function openJourneyStore(filename = ":memory:", fixture) {
       crew === "crew-1",
   );
   // Approval and household agreement must refer to the same saved request.
-  const snapshot = (requestId) =>
+  const snapshot = (requestId, officeVersion) =>
     JSON.stringify({
       rule,
       serviceId,
@@ -89,6 +89,7 @@ export function openJourneyStore(filename = ":memory:", fixture) {
       color,
       exclusions,
       requestId,
+      officeVersion,
     });
   const db = new DatabaseSync(filename);
   try {
@@ -138,6 +139,7 @@ export function openJourneyStore(filename = ":memory:", fixture) {
 
 function prepare(db, ledger, fixture, snapshot) {
   const { visit, rule, serviceId, color, exclusions, isCurrent } = fixture;
+  const review = rule === "A" ? "VERIFIED" : "APPROVED";
   const path = [
     "READY",
     "VERIFIED",
@@ -146,6 +148,9 @@ function prepare(db, ledger, fixture, snapshot) {
     "CANCELLED",
   ];
   const get = db.prepare("SELECT * FROM journey WHERE id=1");
+  const refresh = db.prepare(
+    "UPDATE journey SET version=?,snapshot=? WHERE id=1",
+  );
   const save = db.prepare(
     `UPDATE journey SET state=?,version=?,history=?,requestId=?,snapshot=?,reference=?,jobId=?,eventId=? WHERE id=1`,
   );
@@ -162,14 +167,19 @@ function prepare(db, ledger, fixture, snapshot) {
 
   function load() {
     const row = get.get();
+    ensure(row);
+    const { version, state, requestId, reference, jobId, eventId } = row;
+    const officeVersion = JSON.parse(row.snapshot)?.officeVersion;
     ensure(
-      row &&
-        row.serviceId === serviceId &&
+      row.serviceId === serviceId &&
         row.revision === visit.revision &&
-        row.snapshot === snapshot(row.requestId),
+        (officeVersion === undefined ||
+          (state === review &&
+            typeof officeVersion === "string" &&
+            uuid.test(officeVersion))) &&
+        row.snapshot === snapshot(requestId, officeVersion),
     );
     const history = JSON.parse(row.history);
-    const { version, state, requestId, reference, jobId, eventId } = row;
     ensure(
       Array.isArray(history) &&
         history.length === path.indexOf(state) &&
@@ -195,7 +205,31 @@ function prepare(db, ledger, fixture, snapshot) {
       ensure(
         !records && reference === null && jobId === null && eventId === null,
       );
-    return { state, version, history, requestId, reference, records };
+    return {
+      state,
+      version,
+      history,
+      requestId,
+      reference,
+      records,
+      officeVersion,
+    };
+  }
+
+  // Bind only the final agreement to the office decision. A pause and
+  // resume between visits, or a legacy review with no binding, requires
+  // fresh agreement without repeating verification or office approval.
+  function loadReview(officeVersion) {
+    const row = load();
+    if (row.state !== review || row.officeVersion === officeVersion) return row;
+    const version = randomUUID();
+    ensure(
+      refresh.run(version, snapshot(row.requestId, officeVersion)).changes ===
+        1,
+    );
+    const saved = load();
+    ensure(saved.version === version && saved.officeVersion === officeVersion);
+    return saved;
   }
 
   // Only the currently approved service may create work. An unverified
@@ -208,7 +242,7 @@ function prepare(db, ledger, fixture, snapshot) {
     }
   }
 
-  function apply(current, body, target, active) {
+  function apply(current, body, target, active, control) {
     const { state, history, version } = current;
     const { action } = body;
     const next = path.indexOf(target);
@@ -223,6 +257,8 @@ function prepare(db, ledger, fixture, snapshot) {
     // late confirmation cannot revive an already canceled booking.
     if (action !== "verify" && history[next - 1] === body.version)
       return current;
+    if (action === "confirm" && !current.records && control.paused)
+      reject(409, "PAUSED");
     if (version !== body.version || next !== history.length + 1)
       reject(409, "STALE");
     if (!active && action !== "cancel") reject(409, "REVIEW_CHANGED");
@@ -242,13 +278,14 @@ function prepare(db, ledger, fixture, snapshot) {
         ensure(cancel.run(current.reference).changes === 1);
     }
     const fresh = randomUUID();
+    const officeVersion = target === review ? control.version : undefined;
     ensure(
       save.run(
         target,
         fresh,
         JSON.stringify([...history, version]),
         requestId,
-        snapshot(requestId),
+        snapshot(requestId, officeVersion),
         records?.booking.reference ?? null,
         records?.job.jobId ?? null,
         records?.event.eventId ?? null,
@@ -258,12 +295,13 @@ function prepare(db, ledger, fixture, snapshot) {
     ensure(
       saved.state === target &&
         saved.version === fresh &&
+        saved.officeVersion === officeVersion &&
         saved.requestId === requestId,
     );
     return saved;
   }
 
-  function present(view, row, current) {
+  function present(view, row, current, paused) {
     const { version, state, reference, requestId, records } = row;
     const result = {
       version,
@@ -274,7 +312,8 @@ function prepare(db, ledger, fixture, snapshot) {
       state,
       reference,
       requestId,
-      available: current && state !== "BOOKED" && available(),
+      paused,
+      available: !paused && current && state !== "BOOKED" && available(),
       current,
     };
     if (view === "office")
@@ -288,17 +327,24 @@ function prepare(db, ledger, fixture, snapshot) {
     return result;
   }
 
-  function transact(view, body) {
+  function transact(view, body, control) {
     if (view !== "office" && view !== "homeowner") reject();
     const target = body === undefined ? null : validate(view, body, path);
-    db.exec(target ? "BEGIN IMMEDIATE" : "BEGIN");
+    // The caller holds the office writer lock until this transaction ends.
+    ensure(
+      typeof control?.paused === "boolean" &&
+        typeof control.version === "string" &&
+        uuid.test(control.version),
+    );
+    db.exec("BEGIN IMMEDIATE");
     try {
-      const row = load();
+      const row = loadReview(control.version);
       const current = isCurrent() === true;
       const result = present(
         view,
-        target ? apply(row, body, target, current) : row,
+        target ? apply(row, body, target, current, control) : row,
         current,
+        control.paused,
       );
       db.exec("COMMIT");
       return result;
@@ -308,8 +354,8 @@ function prepare(db, ledger, fixture, snapshot) {
     }
   }
   return {
-    read: (view) => transact(view),
-    act: (view, body) => transact(view, body ?? null),
+    read: (view, control) => transact(view, undefined, control),
+    act: (view, body, control) => transact(view, body ?? null, control),
     close: () => db.close(),
   };
 }

@@ -398,6 +398,7 @@ async function exercise(browser, width, height) {
           reference,
           requestId,
           available: state !== "BOOKED",
+          paused: false,
           current: true,
           ...(office ? { records } : {}),
         });

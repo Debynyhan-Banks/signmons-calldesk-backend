@@ -46,21 +46,47 @@ export function openDayStore(filename = ":memory:", readCapacity = () => true) {
     db.exec(
       "PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON; BEGIN IMMEDIATE",
     );
-    const tables = db
-      .prepare("SELECT name FROM sqlite_master WHERE type='table'")
-      .all()
-      .map(({ name }) => name);
-    const fresh = tables.length === 0;
-    // A missing control or ledger table must never be treated as a fresh day.
-    if (!fresh)
-      ensure(
-        ["office_day", "bookings", "jobs", "calendar_events"].every((name) =>
-          tables.includes(name),
-        ),
-      );
-    const ledger = createVisitLedger(db, "day");
-    if (fresh)
-      db.exec(`
+    const store = prepareDay(db, readCapacity, false);
+    db.exec("COMMIT");
+    return { ...store, close: () => db.close() };
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    db.close();
+    throw error;
+  }
+}
+
+// The setup store owns this connection and its lifetime. An older reviewer
+// has only setup tables. Record initialization atomically so that loss of a
+// control or ledger can never silently initialize an open office on restart.
+export function sharedDay(store, context, readCapacity = () => true) {
+  return store.withOfficeLock((db) => {
+    store.read(context, "cedar-air");
+    return prepareDay(db, readCapacity, true);
+  });
+}
+
+function prepareDay(db, readCapacity, shared) {
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+    .all()
+    .map(({ name }) => name);
+  const required = ["office_day", "bookings", "jobs", "calendar_events"];
+  let fresh = tables.length === 0;
+  if (shared) {
+    const { user_version } = db.prepare("PRAGMA user_version").get();
+    ensure(tables.includes("setup_companies") && [0, 1].includes(user_version));
+    fresh = user_version === 0;
+    if (fresh) {
+      ensure(!required.some((name) => tables.includes(name)));
+      db.exec("PRAGMA user_version=1");
+    }
+  }
+  // A missing control or ledger table must never be treated as a fresh day.
+  if (!fresh) ensure(required.every((name) => tables.includes(name)));
+  const ledger = createVisitLedger(db, "day");
+  if (fresh)
+    db.exec(`
       CREATE TABLE office_day (
         company TEXT PRIMARY KEY CHECK (company = 'cedar-air'),
         version TEXT NOT NULL,
@@ -71,17 +97,10 @@ export function openDayStore(filename = ":memory:", readCapacity = () => true) {
         CHECK ((confirmedVersion IS NULL) = (reference IS NULL))
       ) STRICT;
     `);
-    const store = prepare(db, ledger, readCapacity, fresh);
-    db.exec("COMMIT");
-    return store;
-  } catch (error) {
-    if (db.isTransaction) db.exec("ROLLBACK");
-    db.close();
-    throw error;
-  }
+  return prepare(db, ledger, readCapacity, fresh, shared);
 }
 
-function prepare(db, ledger, readCapacity, fresh) {
+function prepare(db, ledger, readCapacity, fresh, shared) {
   const { visit } = ledger;
   const { existing, waiting } = dayFixtures();
   const load = db.prepare("SELECT * FROM office_day WHERE company=?");
@@ -89,7 +108,7 @@ function prepare(db, ledger, readCapacity, fresh) {
     ON CONFLICT(company) DO UPDATE SET version=excluded.version,paused=excluded.paused,
     confirmedVersion=excluded.confirmedVersion,reference=excluded.reference,snapshot=excluded.snapshot`);
 
-  function snapshot(version, paused, confirmedVersion, reference) {
+  function snapshot(version, paused, confirmedVersion, reference, decision) {
     return JSON.stringify({
       version,
       paused,
@@ -99,6 +118,7 @@ function prepare(db, ledger, readCapacity, fresh) {
       existing,
       waiting,
       online,
+      decision,
     });
   }
 
@@ -106,8 +126,17 @@ function prepare(db, ledger, readCapacity, fresh) {
     const row = load.get(visit.company);
     ensure(row && uuid.test(row.version));
     const { version, paused, confirmedVersion, reference } = row;
+    const decision = shared ? JSON.parse(row.snapshot).decision : undefined;
+    // Booking the separate January 28 opening changes its own review, but
+    // must not invalidate agreements for either of the other crew days.
+    if (shared)
+      ensure(
+        decision === version ||
+          (confirmedVersion && decision === confirmedVersion && !paused),
+      );
     ensure(
-      row.snapshot === snapshot(version, paused, confirmedVersion, reference),
+      row.snapshot ===
+        snapshot(version, paused, confirmedVersion, reference, decision),
     );
     const records = ledger.read();
     ensure(
@@ -118,15 +147,23 @@ function prepare(db, ledger, readCapacity, fresh) {
     return {
       version,
       paused,
+      decision,
       confirmedVersion,
       reference,
       booking: records?.booking,
     };
   }
 
-  function save(paused, confirmedVersion, reference) {
+  function save(paused, confirmedVersion, reference, previousDecision) {
     const version = randomUUID();
-    const value = snapshot(version, paused, confirmedVersion, reference);
+    const decision = shared ? (previousDecision ?? version) : undefined;
+    const value = snapshot(
+      version,
+      paused,
+      confirmedVersion,
+      reference,
+      decision,
+    );
     write.run(
       visit.company,
       version,
@@ -138,6 +175,7 @@ function prepare(db, ledger, readCapacity, fresh) {
     const saved = current();
     ensure(
       saved.version === version &&
+        saved.decision === decision &&
         saved.paused === paused &&
         saved.confirmedVersion === confirmedVersion &&
         saved.reference === reference,
@@ -173,7 +211,7 @@ function prepare(db, ledger, readCapacity, fresh) {
     if (version !== day.version) reject(409, "STALE");
     if (!available()) reject(409, "UNAVAILABLE");
     const booking = ledger.book(version, revision);
-    return save(0, version, booking.reference);
+    return save(0, version, booking.reference, day.decision);
   }
 
   function present(view, day) {
@@ -191,6 +229,7 @@ function prepare(db, ledger, readCapacity, fresh) {
       reference: day.reference,
     };
     if (view === "office") {
+      if (shared) result.shared = true;
       result.paused = Boolean(day.paused);
       result.visits = [{ ...existing }];
       if (day.booking) result.visits.push({ ...day.booking, ...online });
@@ -222,6 +261,10 @@ function prepare(db, ledger, readCapacity, fresh) {
   return {
     read: (view) => transact(view),
     act: (view, body) => transact(view, body ?? null),
-    close: () => db.close(),
+    control() {
+      ensure(shared && db.isTransaction);
+      const { paused, decision } = current();
+      return { paused: Boolean(paused), version: decision };
+    },
   };
 }

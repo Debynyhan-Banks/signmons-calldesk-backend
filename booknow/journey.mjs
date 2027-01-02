@@ -1,5 +1,5 @@
-// Bind the approved editor revision to one local journey. The setup writer
-// lock spans the cross-file check and the visit commit, in that order.
+// The office writer lock protects both the approved editor revision and
+// the pause decision until the visit commits in its own file.
 import { isDeepStrictEqual } from "node:util";
 import { journeyApproval, openJourneyStore } from "./journey-store.mjs";
 import { journeyVisit } from "./visit-sample.mjs";
@@ -25,7 +25,7 @@ function select(rows, rule) {
   return options.length === 1 ? options[0] : null;
 }
 
-export function journeySessions(store, context, base) {
+export function journeySessions(store, context, base, sampleDay) {
   const sessions = new Map();
   const services = () => store.list(context, company);
 
@@ -63,14 +63,16 @@ export function journeySessions(store, context, base) {
 
   return {
     handle(key, view, body) {
-      return store.withApprovalLock(() => {
+      const day = sampleDay();
+      return store.withOfficeLock(() => {
         // Recheck the trusted local office even when the store is cached.
         const rows = services();
+        const control = day.control();
         if (!sessions.has(key)) sessions.set(key, open(key, rows));
         const session = sessions.get(key);
         return body === undefined
-          ? session.read(view)
-          : session.act(view, body);
+          ? session.read(view, control)
+          : session.act(view, body, control);
       });
     },
     close() {

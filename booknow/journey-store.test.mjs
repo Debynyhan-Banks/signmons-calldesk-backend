@@ -11,6 +11,7 @@ import { visitSample } from "./visit-sample.mjs";
 const invalid = { status: 400, code: "INVALID_JOURNEY" };
 const stale = { status: 409, code: "STALE" };
 const changed = { status: 409, code: "REVIEW_CHANGED" };
+const paused = { status: 409, code: "PAUSED" };
 const verify = ({ version }) => ({ version, action: "verify", code: "246810" });
 const request = ({ version, visit }) => ({
   version,
@@ -40,6 +41,7 @@ function fixture(t, rule = "A") {
   assert.equal(journeyApproval(file), null);
   const sample = visitSample(rule === "A" ? 1 : "inbox");
   const signals = { current: true, free: true };
+  const control = { paused: false, version: randomUUID() };
   const source = Object.freeze({
     ...sample,
     rule,
@@ -60,17 +62,24 @@ function fixture(t, rule = "A") {
     rmSync(dir, { recursive: true, force: true });
   });
   const home = (body) =>
-    body ? store.act("homeowner", body) : store.read("homeowner");
+    body
+      ? store.act("homeowner", body, control)
+      : store.read("homeowner", control);
   const office = (body) =>
-    body ? store.act("office", body) : store.read("office");
+    body ? store.act("office", body, control) : store.read("office", control);
   return {
     file,
     signals,
+    control,
+    setPaused(paused) {
+      control.paused = paused;
+      control.version = randomUUID();
+    },
     source,
     db,
     home,
     office,
-    act: (view, body) => store.act(view, body),
+    act: (view, body) => store.act(view, body, control),
     restart() {
       store.close();
       store = openJourneyStore(file, source);
@@ -91,7 +100,10 @@ for (const rule of ["A", "C"])
     rule +
       " verifies a phone before agreement and keeps one booking, job and event through retries, restart and cancellation",
     (t) => {
-      const { file, source, home, office, rows, restart } = fixture(t, rule);
+      const { file, source, home, office, rows, restart, control } = fixture(
+        t,
+        rule,
+      );
       const { color, exclusions, serviceId, visit, crew } = source;
       assert.deepEqual(journeyApproval(file), {
         serviceId,
@@ -108,6 +120,7 @@ for (const rule of ["A", "C"])
         reference: null,
         requestId: null,
         current: true,
+        paused: false,
         available: true,
       };
       assert.deepEqual(start, before);
@@ -170,7 +183,7 @@ for (const rule of ["A", "C"])
         reference: receipt.reference,
         available: false,
       });
-      assert.deepEqual(second.act("homeowner", confirm), receipt);
+      assert.deepEqual(second.act("homeowner", confirm, control), receipt);
       assert.throws(() => home(agree(receipt)), stale);
       assert.throws(() => home({ ...confirm, revision: 4 }), changed);
       restart();
@@ -198,7 +211,7 @@ for (const rule of ["A", "C"])
         stale,
       );
       assert.throws(() => home({ ...stop, version: review.version }), stale);
-      const done = second.act("homeowner", stop);
+      const done = second.act("homeowner", stop, control);
       assert.deepEqual(done, {
         ...receipt,
         version: done.version,
@@ -217,6 +230,133 @@ for (const rule of ["A", "C"])
 function otherId(original) {
   return original.slice(0, -1) + (original.endsWith("A") ? "B" : "A");
 }
+
+for (const rule of ["A", "C"])
+  test(
+    rule +
+      " requires fresh review after a pause and allows exact receipt retries and cancellation while paused",
+    (t) => {
+      const { home, office, setPaused, restart, rows, signals } = fixture(
+        t,
+        rule,
+      );
+      const verified = home(verify(home()));
+      if (rule === "C") office(approve(home(request(verified))));
+      const review = home();
+      setPaused(true);
+      restart();
+      assert.throws(() => home({ ...agree(review), revision: 1 }), changed);
+      assert.throws(() => home(agree(review)), paused);
+      const held = home();
+      assert.notEqual(held.version, review.version);
+      assert.deepEqual(held, {
+        ...review,
+        paused: true,
+        available: false,
+        version: held.version,
+      });
+      assert.deepEqual(office(), { ...held, records: null });
+      assert.throws(() => home(agree(held)), paused);
+      restart();
+      assert.deepEqual(home(), held);
+      setPaused(false);
+      for (const earlier of [review, held])
+        assert.throws(() => home(agree(earlier)), stale);
+      const refreshed = home();
+      assert.notEqual(refreshed.version, held.version);
+      assert.notEqual(refreshed.version, review.version);
+      assert.deepEqual(refreshed, { ...review, version: refreshed.version });
+      signals.free = false;
+      const confirm = agree(refreshed);
+      assert.throws(() => home(confirm), { status: 409, code: "UNAVAILABLE" });
+      signals.free = true;
+      signals.current = false;
+      assert.throws(() => home(confirm), changed);
+      assert.deepEqual(rows(), [[], [], []]);
+      signals.current = true;
+      const receipt = home(confirm);
+      const booked = rows();
+      setPaused(true);
+      restart();
+      assert.deepEqual(home(confirm), { ...receipt, paused: true });
+      assert.deepEqual(rows(), booked);
+      const canceled = home(cancel(receipt));
+      assert.equal(canceled.state, "CANCELLED");
+      assert.equal(canceled.available, false);
+      assert.deepEqual(home(confirm), canceled);
+      for (const [record] of rows()) {
+        assert.equal(record.state, "CANCELLED");
+        assert.equal(record.reference, receipt.reference);
+      }
+    },
+  );
+
+test("a pause and resume between requests invalidates an untouched review, including a legacy snapshot", (t) => {
+  const { db, home, setPaused, restart, rows } = fixture(t);
+  const before = home(verify(home()));
+  setPaused(true);
+  setPaused(false);
+  restart();
+  assert.throws(() => home(agree(before)), stale);
+  const fresh = home();
+  assert.notEqual(fresh.version, before.version);
+  db.exec(
+    "UPDATE journey SET snapshot=json_remove(snapshot,'$.officeVersion')",
+  );
+  restart();
+  assert.throws(() => home(agree(fresh)), stale);
+  assert.deepEqual(rows(), [[], [], []]);
+  const reviewed = home();
+  assert.notEqual(reviewed.version, fresh.version);
+  assert.equal(home(agree(reviewed)).state, "BOOKED");
+});
+
+test("a paused office can still review requests without creating a booking", (t) => {
+  const { home, office, setPaused, rows } = fixture(t, "C");
+  setPaused(true);
+  const sent = home(request(home(verify(home()))));
+  assert.equal(sent.state, "REQUESTED");
+  assert.equal(sent.available, false);
+  const approved = office(approve(sent));
+  assert.equal(approved.state, "APPROVED");
+  assert.equal(approved.requestId, sent.requestId);
+  assert.equal(approved.records, null);
+  assert.throws(() => home(agree(approved)), paused);
+  setPaused(false);
+  assert.throws(() => home(agree(approved)), stale);
+  const review = home();
+  assert.equal(review.requestId, sent.requestId);
+  assert.deepEqual(office(approve(sent)), { ...review, records: null });
+  assert.deepEqual(rows(), [[], [], []]);
+});
+
+test("missing or inconsistent office checks fail closed and callers cannot supply their own", (t) => {
+  const { file, source, home, rows, db, control } = fixture(t);
+  const confirm = agree(home(verify(home())));
+  const second = openJourneyStore(file, source);
+  t.after(second.close);
+  for (const decision of [
+    undefined,
+    null,
+    {},
+    { paused: 0, version: control.version },
+    { paused: false, version: "" },
+    { paused: false, version: [control.version] },
+  ]) {
+    assert.throws(() => second.read("office", decision), /Unverified/);
+    assert.throws(
+      () => second.act("homeowner", confirm, decision),
+      /Unverified/,
+    );
+  }
+  assert.throws(() => home({ ...confirm, paused: false }), invalid);
+  db.exec(
+    "UPDATE journey SET snapshot=json_set(snapshot,'$.officeVersion','bad')",
+  );
+  assert.throws(home, /Unverified/);
+  assert.throws(() => home(confirm), /Unverified/);
+  assert.deepEqual(rows(), [[], [], []]);
+});
 
 test("both views reject unrecognized actions, wrong roles, extra fields, missing consent and malformed inputs", (t) => {
   const { home, act, rows } = fixture(t, "C");
@@ -332,7 +472,7 @@ test("the office can review a request without reserving time, but confirmation r
 });
 
 test("the original fixture identity, brand and price cannot be substituted after restart", (t) => {
-  const { file, source, home } = fixture(t);
+  const { file, source, home, control } = fixture(t);
   const before = home();
   for (const patch of [
     { rule: "C" },
@@ -342,7 +482,7 @@ test("the original fixture identity, brand and price cannot be substituted after
   ]) {
     const wrong = openJourneyStore(file, { ...source, ...patch });
     try {
-      assert.throws(() => wrong.read("office"), /Unverified/);
+      assert.throws(() => wrong.read("office", control), /Unverified/);
     } finally {
       wrong.close();
     }

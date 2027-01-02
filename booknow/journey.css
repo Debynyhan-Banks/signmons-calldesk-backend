@@ -92,6 +92,13 @@ body {
 #status {
   color: var(--pine);
 }
+#pauseNote {
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  background: #fff4dc;
+  color: #704107;
+}
 [data-state="REQUESTED"] #status {
   color: #754205;
 }

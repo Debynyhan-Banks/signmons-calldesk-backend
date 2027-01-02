@@ -14,7 +14,7 @@ import { openCancelStore } from "./cancel-store.mjs";
 import { openContactStore } from "./contact-store.mjs";
 import { openInboxStore } from "./inbox-store.mjs";
 import { openReminderStore } from "./reminder-store.mjs";
-import { openDayStore } from "./day-store.mjs";
+import { openDayStore, sharedDay } from "./day-store.mjs";
 import { journeySessions } from "./journey.mjs";
 import {
   evaluatePreview,
@@ -143,7 +143,6 @@ export function createSetupServer({
   journeyFile,
   readDayCapacity,
 }) {
-  const journeys = journeyFile && journeySessions(store, context, journeyFile);
   const samples = new Map();
   // Only Cedar's fictional office and the matching homeowner demo share
   // these days. Private offers and all saved setup data stay independent.
@@ -162,7 +161,12 @@ export function createSetupServer({
   let inbox;
   let reminders;
   let day;
-  const sampleDay = () => (day ??= openDayStore(dayFile, readDayCapacity));
+  const sampleDay = () =>
+    (day ??= journeyFile
+      ? sharedDay(store, context, readDayCapacity)
+      : openDayStore(dayFile, readDayCapacity));
+  const journeys =
+    journeyFile && journeySessions(store, context, journeyFile, sampleDay);
   const sampleReminders = () => (reminders ??= openReminderStore(reminderFile));
   const scenarios = [
     [recoveryRoute, officeRecovery, "INVALID_RECOVERY"],
@@ -375,7 +379,8 @@ export function createSetupServer({
       contacts,
       inbox,
       reminders,
-      day,
+      // Shared days borrow the setup connection, which the caller closes.
+      journeys ? undefined : day,
       journeys,
     ])
       demo?.close();

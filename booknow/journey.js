@@ -23,6 +23,7 @@ const targets = {
 };
 const conflicts = {
   INVALID_CODE: "That code didn’t match the sample.",
+  PAUSED: "Online booking is paused. This attempt didn’t reserve a time.",
   REVIEW_CHANGED: "The approved service changed.",
   STALE: "This page is out of date.",
   UNAVAILABLE: "The crew is no longer available at this time.",
@@ -53,6 +54,7 @@ function validate(data, action) {
     requestId,
     records,
     current,
+    paused,
     available,
     color,
     exclusions,
@@ -61,14 +63,15 @@ function validate(data, action) {
   const requested =
     requestOnly && path.indexOf(state) >= path.indexOf("REQUESTED");
   check(
-    Object.keys(data).length === (office ? 11 : 10) &&
+    Object.keys(data).length === (office ? 12 : 11) &&
       data.rule === rule.toUpperCase() &&
       path.includes(state) &&
       typeof version === "string" &&
       uuid.test(version) &&
       typeof current === "boolean" &&
+      typeof paused === "boolean" &&
       typeof available === "boolean" &&
-      (!available || (current && state !== "BOOKED")) &&
+      (!available || (!paused && current && state !== "BOOKED")) &&
       typeof color === "string" &&
       /^#[0-9a-f]{6}$/i.test(color) &&
       typeof exclusions === "string" &&
@@ -154,7 +157,7 @@ function brand(color, name) {
   document.title = by("title").textContent + " | " + name;
 }
 
-function outcome({ state, current, available }) {
+function outcome({ state, current, available, paused }) {
   if (state === "CANCELLED")
     return [
       "Test visit canceled",
@@ -171,6 +174,12 @@ function outcome({ state, current, available }) {
     return [
       "Service changed",
       "These terms are out of date. No time is reserved.",
+    ];
+  if (paused && (!requestOnly || state === "APPROVED"))
+    return [
+      "Online booking paused",
+      (requestOnly ? "The request is still approved. " : "") +
+        "No time is reserved. Select Refresh later to check availability.",
     ];
   if ((!requestOnly || state === "APPROVED") && !available)
     return [
@@ -191,7 +200,9 @@ function outcome({ state, current, available }) {
       ],
       REQUESTED: [
         "Request received",
-        "After approval, we’ll check for a time the homeowner can review. No time is reserved.",
+        paused
+          ? "Approval lets the homeowner review a time later. No time is reserved."
+          : "After approval, we’ll check for a time the homeowner can review. No time is reserved.",
       ],
       APPROVED: [
         "Request approved",
@@ -254,6 +265,7 @@ function render(data) {
     color,
     exclusions,
     available,
+    paused,
     current,
     reference,
     requestId,
@@ -268,7 +280,7 @@ function render(data) {
     ? reference || state === "APPROVED"
       ? "Office approved"
       : "Office approval required"
-    : state === "READY"
+    : state === "READY" && !paused
       ? "Book after phone verification"
       : "Direct booking";
   by("service").textContent = visit.serviceName;
@@ -287,6 +299,16 @@ function render(data) {
   by("fee").textContent = price;
   by("exclusions").textContent = exclusions;
   by("source").hidden = !office;
+  by("pauseControl").hidden = !office;
+  by("pauseControl").textContent = paused
+    ? "Manage online booking (paused)"
+    : "Manage online booking";
+  by("pauseNote").hidden =
+    !paused || !requestOnly || !!reference || state === "APPROVED" || !current;
+  by("status").setAttribute(
+    "aria-describedby",
+    by("pauseNote").hidden ? "message" : "message pauseNote",
+  );
   const [title, message] = outcome(data);
   by("status").textContent = title;
   by("message").textContent = message;
@@ -304,6 +326,9 @@ function render(data) {
   by("receipt").hidden = !reference;
   by("reference").textContent = reference ?? "";
   by("cancel").hidden = office || state !== "BOOKED";
+  by("impact").textContent = paused
+    ? "You can’t undo this cancellation. Online booking is paused, so you can’t book another time now."
+    : "The crew can give this time to someone else. You can’t undo this cancellation.";
   by("decision").hidden = true;
   by("records").hidden = !records;
   if (records)

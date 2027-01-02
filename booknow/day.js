@@ -35,10 +35,13 @@ function same(row, expected) {
 }
 
 function validate(data, action) {
-  const { version, state, reference, visit, visits, requests, paused } = data;
+  const { version, state, reference, visit, visits, requests, paused, shared } =
+    data;
   const booked = state === "BOOKED";
   check(
-    Object.keys(data).length === (office ? 7 : 4) &&
+    Object.keys(data).length === (office ? 7 : 4) + Number(shared === true) &&
+      (shared === undefined || (office && shared === true)) &&
+      (!saved || shared === saved.shared) &&
       typeof version === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
         version,
@@ -118,7 +121,7 @@ function appointment(row, index) {
   return card;
 }
 
-function showOffice({ visits, requests, visit, state, paused }) {
+function showOffice({ visits, requests, visit, state, paused, shared }) {
   by("visits").replaceChildren(...visits.map(appointment));
   by("bookedCount").textContent = visits.length + " booked";
   const [request] = requests;
@@ -130,9 +133,15 @@ function showOffice({ visits, requests, visit, state, paused }) {
   by("toggle").textContent = paused
     ? "Resume online booking"
     : "Pause online booking";
-  by("impact").textContent = paused
-    ? "Resume to allow new bookings when a time is available."
-    : "Pausing stops new online bookings. Existing visits and requests stay in place.";
+  by("journeys").hidden = !shared;
+  if (shared)
+    by("impact").textContent = paused
+      ? "This day and both services below are paused for new bookings. After you resume, customers must review the time and fee again."
+      : "Stop direct bookings and confirmations of approved requests for this day and both services below. Existing visits and requests stay in place.";
+  else
+    by("impact").textContent = paused
+      ? "Resume to allow new bookings on this sample day only."
+      : "Pausing affects this sample day only. Existing visits and requests stay in place.";
   const [count, slot] = {
     OPEN: ["1 opening", interval(visit) + " · " + fee(visit) + " diagnostic"],
     PAUSED: ["Online booking paused", "No new online visits while paused."],

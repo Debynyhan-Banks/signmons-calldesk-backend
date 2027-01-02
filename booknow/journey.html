@@ -140,6 +140,7 @@
           </div>
           <p id="exclusions"></p>
           <p class="note" id="source" hidden>Source · Website (sample)</p>
+          <a id="pauseControl" href="/day-demo/cedar-air/office" hidden></a>
         </section>
         <section class="terms" aria-labelledby="status">
           <h2
@@ -149,6 +150,10 @@
             aria-describedby="message"
           ></h2>
           <p id="message"></p>
+          <p id="pauseNote" hidden>
+            Online booking is paused. The office can still receive and review
+            requests.
+          </p>
           <form id="verification" autocomplete="off" hidden novalidate>
             <label for="code"
               >6-digit sample code <strong id="example">246810</strong></label
@@ -192,10 +197,7 @@
           <button id="cancel" hidden>Cancel visit</button>
           <div id="decision" hidden>
             <h3 id="question">Cancel this test visit?</h3>
-            <p id="impact">
-              The crew can give this time to someone else. You can’t undo this
-              cancellation.
-            </p>
+            <p id="impact"></p>
             <button id="keep" aria-describedby="question">Keep visit</button>
             <button id="confirmCancel" aria-describedby="impact">
               Confirm cancellation

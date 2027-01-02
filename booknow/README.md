@@ -2,6 +2,19 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 6 · Shared booking pause
+
+Run `node booknow/journey-preview.mjs --shared-pause` from the focused backend with Node 24. Use only the links on **4191** for this walkthrough. This creates a separate synthetic office and leaves earlier samples intact. No login, account, message, appointment with a real customer or charge.
+
+1. Open [Office day](http://127.0.0.1:4191/day-demo/cedar-air/office) and [Diagnostic](http://127.0.0.1:4191/journey-demo/cedar-air/a/homeowner) in separate tabs. Verify with **246810** and check the $99 agreement. Leave it unsubmitted.
+2. Open [Tune-up](http://127.0.0.1:4191/journey-demo/cedar-air/c/homeowner). Verify with **246810**, select **Request a visit**, switch to **Office view**, then **Approve request**. Return to **Homeowner view** and check the $129 agreement. Leave it unsubmitted.
+3. In Office day, select **Pause online booking**. Try **Confirm test visit** in each old tab. Both must refuse. Select **Refresh** in each. Check for the pause notice, no selectable time, the same request ID and no booking reference. Existing phone work and waiting requests stay visible to the office.
+4. Select **Resume online booking**. Refresh each customer tab. Review the time and fee again. Only a fresh agreement can confirm if the time and terms are still available. An existing visit stays visible and cancelable even during another pause.
+
+The pause survives restart in the same reviewer directory. Pages check on load, action or refresh. No background updates. The shared control covers this office day and these two full booking paths. Earlier isolated examples have their own records. Repeating the walkthrough after booking needs a fresh example. Run `node booknow/shared-pause-browser-qa.mjs` with the [local checks](#local-checks) environment for disposable cases.
+
+Keep the stopped `tmp/booknow-s06/shared-pause/` directory together. The setup database owns approvals and the shared day. The two visit files retain their own records. Never run old and new server versions against the same directory. The standard journey launcher also uses the shared control when started with this code. [Results and screenshots](../evidence/APP-035/shared-pause.md).
+
 ## Sprint 6 · Verify the complete path
 
 With Node 24 run `node booknow/journey-preview.mjs` from the backend root. This starts a separate loopback reviewer on 4190. Leave any earlier previews and their saved data in place. In [setup](http://127.0.0.1:4190/setup/cedar-air), check the two approved sample services. Select **Follow a test visit from start to finish**. Only this link uses the editor approvals for both full journeys. Older examples have independent records.
@@ -214,6 +227,7 @@ node booknow/inbox-browser-qa.mjs
 node booknow/reminder-browser-qa.mjs
 node booknow/day-browser-qa.mjs
 node booknow/journey-browser-qa.mjs
+node booknow/shared-pause-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.
