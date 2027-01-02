@@ -2,6 +2,18 @@
 
 Run from the focused backend root in Node 22–24 with `node booknow/server.mjs`. The preview listens on IPv4 loopback only. It needs no install, credentials, database, provider or calendar. Keep the server local. The office list is intentionally unauthenticated and contains only synthetic records. Never publish this server.
 
+## Sprint 10 · Repeat the full journey
+
+From the focused backend root with Node 24, run `node booknow/full-journey-preview.mjs` if the [two-office walkthrough](http://127.0.0.1:4201/full-journey.html) is closed. Each start creates two fictional offices and one shared setup in a new temporary directory. Follow the six links on this page. They open new tabs on this run’s ports. Keep the page open to return to the instructions. The code is **246810**. No phone or Google account is needed.
+
+1. **Maple Air** — Open **Maple calendar** and select **Simulate disconnect**. Open **Maple homeowner**, verify the code and select **Request a visit**. In **Maple office**, select **Approve request**. Record the request number. The fee is $125 and no time is reserved.
+2. **Cedar & Air** — Open **Cedar homeowner**, verify the code, agree to the $99 fee and confirm January 12 at 9:30 a.m. Eastern. Match the reference in **Cedar office**. Choose **Change time** as the homeowner, enter the code again, agree and confirm January 19. Match the same reference on the booking, job and calendar event. Choose **Cancel visit**, check the date and select **Confirm cancellation**. Refresh the office and check the canceled records and stopped sample reminder.
+3. **Return to Maple** — Choose **Maple overflow** in the disconnected calendar and select **Check and reconnect**. Refresh the homeowner and office tabs. The same approved request can now be reviewed for January 21 at 9:30 a.m. Central. Leave the agreement unchecked. The office still has no booking.
+
+If a reply is missing, choose **Refresh** before taking another action. This example has one household per company and only Cedar supports one move. Anyone on this device can open both offices. Never expose the launcher publicly. Close the tabs and press Ctrl+C in the launcher to discard this run. A forced exit may leave its own `tmp/full-journey-*` folder. Never reuse or replace the saved previews with these files.
+
+[Results and screenshots](../evidence/APP-035/t28.md) · [Local checks](#local-checks). Set `BOOKNOW_FULL_SHOTS=1` with `node booknow/full-journey-browser-qa.mjs` to capture fresh desktop and phone examples under `tmp/`.
+
 ## Sprint 9 · Check accessibility and recovery
 
 Open [guided setup](http://127.0.0.1:4199/guided-demo/cedar-air) with `node booknow/guided-preview.mjs` if needed. This private preview remembers saves. To start fresh without touching saved examples, run `node booknow/usability-preview.mjs` and open its **C owner**, **B receipt** and **B office** links. Use fictional details only. Close those tabs and stop the disposable launcher with Ctrl+C when done.
@@ -341,6 +353,7 @@ node booknow/guided-browser-qa.mjs
 node booknow/usability-browser-qa.mjs
 node booknow/accessibility-browser-qa.mjs
 node booknow/guided-access-browser-qa.mjs
+node booknow/full-journey-browser-qa.mjs
 ```
 
 After a fresh backend build, run `node booknow/eligibility-compatibility.mjs` to compare T07 and T08 with compiled ZIP, eligibility and time-overlap checks. This check uses in-memory approvals and synthetic jobs. No database connection or calendar is required.

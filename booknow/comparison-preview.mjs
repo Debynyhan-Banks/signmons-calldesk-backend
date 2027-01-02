@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CEDAR, MAPLE, openSetupStore } from "./setup-store.mjs";
 import { calendarBindings } from "./calendar-store.mjs";
@@ -24,6 +25,26 @@ const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 function reject(status, code) {
   throw Object.assign(new Error(code), { status, code });
+}
+
+// The two offices share settings storage, never a visit policy. Only Cedar
+// has a second time, reminder and simulated external calendar to compare.
+function visitMode(mode, company) {
+  if (!mode.fullJourney) return mode;
+  const cedar = company === "cedar-air";
+  return { reschedule: cedar, external: cedar };
+}
+
+function ledgerPath(dir, company) {
+  return join(
+    dir,
+    company + ".sqlite." + offices.get(company).rule.toLowerCase(),
+  );
+}
+
+function identity(file) {
+  const { dev, ino } = statSync(file, { bigint: true });
+  return dev + "/" + ino;
 }
 
 function seed(store, dir, mode) {
@@ -60,8 +81,7 @@ function seed(store, dir, mode) {
   }
   // Never recreate a missing decision or reapply the defaults on restart.
   store.withOfficeLock((db) => {
-    if (mode.external) db.exec("PRAGMA application_id = 23");
-    else if (mode.reschedule) db.exec("PRAGMA application_id = 22");
+    db.exec("PRAGMA application_id = " + mode.applicationId);
     db.exec(`CREATE TABLE comparison_offices(
       tenant_id TEXT PRIMARY KEY REFERENCES setup_companies(tenant_id),
       company TEXT NOT NULL UNIQUE, version TEXT NOT NULL UNIQUE,
@@ -89,7 +109,7 @@ function seed(store, dir, mode) {
       () => office,
       calendarBindings(store, owner, { recovery: true }),
       company,
-      mode,
+      visitMode(mode, company),
     );
     try {
       sessions.handle(office.key, "office");
@@ -97,6 +117,18 @@ function seed(store, dir, mode) {
       sessions.close();
     }
   }
+  // Bind both files in one transaction only after both first reads pass.
+  // A partial initialization or a different run's ledger needs inspection.
+  if (mode.fullJourney)
+    store.withOfficeLock((db) => {
+      db.exec(`CREATE TABLE full_journey_ledgers(
+        company TEXT PRIMARY KEY REFERENCES comparison_offices(company),
+        identity TEXT UNIQUE NOT NULL
+      ) STRICT`);
+      const bind = db.prepare("INSERT INTO full_journey_ledgers VALUES (?,?)");
+      for (const [company] of examples)
+        bind.run(company, identity(ledgerPath(dir, company)));
+    });
 }
 
 function notice({ state, visit, reference, requestId }) {
@@ -214,11 +246,9 @@ function comparisonOffice(store, context, company, checkFiles) {
 // These files open at different times. Losing either file before a first
 // read or while a handle is cached must not reopen a previously held time.
 function watchFile(path) {
-  const original = statSync(path, { bigint: true });
+  const original = identity(path);
   return () => {
-    const current = statSync(path, { bigint: true });
-    if (current.dev !== original.dev || current.ino !== original.ino)
-      reject(503, "SETUP_UNAVAILABLE");
+    if (identity(path) !== original) reject(503, "SETUP_UNAVAILABLE");
   };
 }
 
@@ -226,22 +256,39 @@ export function comparisonPreview(
   dir,
   company,
   context = offices.get(company)?.owner,
-  { reschedule = false, external = false } = {},
+  { reschedule = false, external = false, fullJourney = false } = {},
 ) {
+  if (fullJourney && (reschedule || external))
+    throw new Error("Choose one office example");
   if (external && !reschedule)
     throw new Error("External changes require the rescheduling example");
-  const mode = { reschedule, external };
+  const applicationId = fullJourney ? 28 : external ? 23 : reschedule ? 22 : 0;
+  const mode = { reschedule, external, fullJourney, applicationId };
   if (!offices.has(company) || (reschedule && company !== "cedar-air"))
     reject(404, "NOT_FOUND");
   const setup = join(dir, "setup.sqlite");
   const fresh = !existsSync(setup);
   if (
     fresh &&
-    [...offices].some(([slug, { rule }]) =>
-      existsSync(join(dir, slug + ".sqlite." + rule.toLowerCase())),
-    )
+    [...offices.keys()].some((slug) => existsSync(ledgerPath(dir, slug)))
   )
     throw new Error("Missing comparison setup");
+  // Check an existing file before setup initialization can write any defaults.
+  if (!fresh) {
+    const db = new DatabaseSync(setup, { readOnly: true });
+    try {
+      // Independent preview sessions may be committing a calendar selection.
+      // Use the same bounded wait as the setup and journey connections.
+      db.exec("PRAGMA busy_timeout=3000");
+      if (
+        db.prepare("PRAGMA application_id").get().application_id !==
+        applicationId
+      )
+        throw new Error("Wrong saved office example");
+    } finally {
+      db.close();
+    }
+  }
   const store = openSetupStore(setup);
   try {
     const checkSetup = watchFile(setup);
@@ -251,18 +298,26 @@ export function comparisonPreview(
     const example = store.withOfficeLock(
       (db) => db.prepare("PRAGMA application_id").get().application_id,
     );
-    if (example !== (external ? 23 : reschedule ? 22 : 0))
+    if (example !== applicationId)
       throw new Error("Wrong saved office example");
     const journeyFile = join(dir, company + ".sqlite");
-    const ledger = journeyFile + "." + offices.get(company).rule.toLowerCase();
+    const ledger = ledgerPath(dir, company);
     if (!journeyApproval(ledger))
       throw new Error("Missing saved comparison visit for " + company);
     const checkVisit = watchFile(ledger);
+    if (fullJourney)
+      store.withOfficeLock((db) => {
+        const row = db
+          .prepare("SELECT identity FROM full_journey_ledgers WHERE company=?")
+          .get(company);
+        if (row?.identity !== identity(ledger))
+          throw new Error("Wrong saved visit for " + company);
+      });
     const comparison = comparisonOffice(store, context, company, () => {
       checkSetup();
       checkVisit();
     });
-    comparison.mode = mode;
+    comparison.mode = visitMode(mode, company);
     const server = createSetupServer({
       store,
       context,

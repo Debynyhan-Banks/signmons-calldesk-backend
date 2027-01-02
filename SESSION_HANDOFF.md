@@ -1,6 +1,14 @@
 # Backend Session Handoff
 
-**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S09-T27` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+**Active checkpoint** `APP-035 / 1A / P01 / BOOKNOW-S10-T28` · **Work** `LOCAL_ONLY` · **External actions** `HOLD` · **Release** `DISABLED`
+
+**January 1, 2027 · T28 ready for review.** Debynyhan Banks said “i reviewed and approve proceed” after T27 and the proposal for Sprint 10. T27 and Sprint 9 accepted. In one local walkthrough, Maple kept an approved request without a reservation while Cedar booked, moved and canceled one visit. Each office saw its own records. T28 awaits owner review. No scope deviation.
+
+**Progress.** Sprint 10 has 1/3 tasks verified locally. BookNow has 28/30 planned tasks verified locally (93% by count) and 3/3 separate multi-trade checks. Stop before T29. The pilot and external actions stay on hold. APP-013 remains parked at 4/8 accepted walkthrough milestones with AUTH_OUTCOME_UNKNOWN.
+
+[Open both offices](http://127.0.0.1:4201/full-journey.html) · [Steps](booknow/README.md#sprint-10--repeat-the-full-journey) · [Evidence](evidence/APP-035/t28.md) · [Cedar after the move](evidence/APP-035/t28-moved-office-390.png) · [Maple after reconnection](evidence/APP-035/t28-reconnected-390.png)
+
+**Earlier T27 checkpoint**
 
 **January 1, 2027 · T27 ready for review.** Debynyhan Banks said “proceed” after T26 and the proposal for Sprint 9 accessibility and recovery. T26 accepted. A keyboard user can correct a fee or ZIP on a short screen and recover a delayed confirmation without submitting it twice. The office still shows the same visit after Eastern midnight. T27 and Sprint 9 await owner review. No scope deviation.
 
